@@ -370,7 +370,7 @@ class Linker {
     // aapt2 looks for a macro to put its contents in place of the reference, in any package, and
     // says so when there is none.
     if (name.otherType == "macro") {
-      diag_.error(source, "failed to find definition for " + written(name) + lookedIn(name));
+      diag_.error(source, "failed to find definition for " + written(name));
       return std::nullopt;
     }
     const std::string what = described(name, naming);

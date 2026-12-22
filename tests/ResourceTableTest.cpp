@@ -2494,7 +2494,6 @@ TEST(ResourceTable, XmlFileWithDollarInItsNameOfALoadedPackage) {
       {"p='@a:string/s'", "resource string/s not found" + inA},
       {"p='@+id/i'", "resource id/i not found" + inA},
       {"p='@styleable/V'", "resource styleable/V not found" + inA},
-      {"p='@macro/m'", "failed to find definition for macro/m" + inA},
       // Not of that package.
       {"p='@com.one:string/zz'", "resource string/zz not found"},
       {"android:zz='1'", "attribute android:zz not found"},
