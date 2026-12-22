@@ -250,8 +250,8 @@ inline void Diagnostics::error(const Source& where, std::string message) {
 }
 
 // aapt2's ResourceUtils::IsValidResourceEntryName for ASCII: letters, digits, '_', '.' and '-',
-// not starting with a digit. aapt2 takes the other characters that the host's iswalnum calls
-// letters or digits ("é", "가", but not "€"), which this takes them all for.
+// not starting with a digit, '.' or '-' (#336). aapt2 takes the other characters that the host's
+// iswalnum calls letters or digits ("é", "가", but not "€"), which this takes them all for.
 bool isValidEntryName(std::string_view name);
 
 // The id resource that @+id/`name`, in a values file or an attribute of an XML file, or an <enum>

@@ -1005,6 +1005,48 @@ TEST(ResourceTable, SymbolNamesAreChecked) {
   }
 }
 
+// Nor does a name start with '-' or '.' (#336), wherever it is checked. Every error aapt2 37.0.0
+// compile gives of each, in order.
+TEST(ResourceTable, NamesDoNotStartWithADashOrADot) {
+  using Files = std::vector<std::pair<std::string, std::string>>;
+  const auto values = [](const std::string& body) {
+    return Files{{"values/v.xml", "<resources>" + body + "</resources>"}};
+  };
+  const std::vector<std::pair<Files, std::vector<std::pair<int, std::string>>>> cases = {
+      {values("<string name='-a'>x</string>\n<public type='string' name='.b'/>\n"
+              "<item type='id' name='-'/>\n<attr name='.c'><enum name='-d' value='1'/></attr>\n"
+              "<java-symbol type='id' name='-e'/>\n<id name='.'/>"),
+       {{1, "resource 'string/-a' has invalid entry name '-a'"},
+        {2, "resource 'string/.b' has invalid entry name '.b'"},
+        {3, "resource 'id/-' has invalid entry name '-'"},
+        {4, "resource 'attr/.c' has invalid entry name '.c'"},
+        {5, "resource 'id/-e' has invalid entry name '-e'"},
+        {6, "resource 'id/.' has invalid entry name '.'"}}},
+      {values("<attr name='a'>\n<enum name='-x' value='1'/>\n<enum name='.y' value='2'/></attr>"),
+       {{2, "resource 'id/-x' has invalid entry name '-x'"},
+        {3, "resource 'id/.y' has invalid entry name '.y'"}}},
+      {{{"layout/l.xml", "<a x='@+id/-b'>\n<b x='@+id/.c'/></a>"}},
+       {{1, "id 'id/-b' has an invalid entry name"}, {2, "id 'id/.c' has an invalid entry name"}}},
+  };
+  for (const auto& [files, expected] : cases) {
+    SCOPED_TRACE(files[0].second);
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(load(table, dir, files, "com.example", 0x7f, &errors));
+    std::vector<std::pair<int, std::string>> got;
+    for (const Diagnostic& d : errors) got.emplace_back(d.line, d.message);
+    EXPECT_EQ(got, expected) << errorsOf(errors);
+  }
+
+  // No id, and no dimension.
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(
+      load(table, dir, values("<dimen name='d'>@+id/-a</dimen>"), "com.example", 0x7f, &errors));
+}
+
 // A file aapt2 fails with "invalid file path 'res/...'" fails with what is wrong with its path,
 // on the file. Aapt2Table.CasesLikeAapt2 compares only aapt2's words, "invalid file path".
 TEST(ResourceTable, InvalidFilePathSaysWhy) {
