@@ -29,8 +29,8 @@ class GoldenDumpTest {
     private val languages = listOf("ko-KR", "en-US", "ja-JP")  // ja has no resources
     private val smallestWidths = listOf(320, 600, 720)
 
-    // Types the dump covers; later steps add style, array, plurals, layout and drawable.
-    private val types = listOf("string", "color", "dimen", "fraction", "integer", "bool")
+    // Types the dump covers; later steps add style, array, plurals and layout.
+    private val types = listOf("string", "color", "dimen", "fraction", "integer", "bool", "drawable")
 
     // Bases for Resources.getFraction: "%" scales the first, "%p" the second.
     private val fractionBase = 360
