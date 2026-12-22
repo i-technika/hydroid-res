@@ -199,6 +199,9 @@ class LocaleConfigDumpTest {
         smallestScreenWidthDp = 320
         screenWidthDp = if (step.landscape) 568 else 320
         screenHeightDp = if (step.landscape) 320 else 568
+        // An emulator with hw.keyboard=yes has a keyboard with a d-pad, with no it has none (#289).
+        navigation = Configuration.NAVIGATION_NONAV
+        navigationHidden = Configuration.NAVIGATIONHIDDEN_YES
         // 0 is "none" to Configuration.updateFrom, which leaves the device's then.
         if (step.mcc != 0) mcc = step.mcc
         // Each lifecycle its own, so that ResourcesManager, which keeps a ResourcesImpl for each

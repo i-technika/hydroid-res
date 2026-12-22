@@ -247,8 +247,7 @@ bool isBag(const Value& value) {
     case ValueKind::Style:
     case ValueKind::Array:
     case ValueKind::Plurals:
-    case ValueKind::AttrDecl:
-    case ValueKind::StyleableDecl: return true;
+    case ValueKind::AttrDecl: return true;
     default: return false;
   }
 }
@@ -446,12 +445,17 @@ struct Resources::Impl {
     return best;
   }
 
-  // AssetManager2::GetResource, with may_be_bag: a bag is given as a reference to itself.
+  // AssetManager2::GetResource, with may_be_bag: a bag is given as a reference to itself. A
+  // styleable, which aapt2 gives an id, is no resource to Android whatever its value, a
+  // <declare-styleable> or a reference: aapt2 leaves the type out of the APK.
   std::optional<ResolvedValue> get(ResId id, uint16_t density) {
+    const Package* package = table.package(packageId(id));
+    const TypeTable* type = package != nullptr ? package->typeWithId(typeId(id)) : nullptr;
+    if (type == nullptr || type->type == ResType::Styleable) return std::nullopt;
     const Candidate* picked = pick(id, density);
     if (picked == nullptr) return std::nullopt;
-    return ResolvedValue{isBag(picked->value) ? Value::reference(id) : picked->value,
-                         table.package(packageId(id)), id, picked};
+    return ResolvedValue{isBag(picked->value) ? Value::reference(id) : picked->value, package, id,
+                         picked};
   }
 
   // AssetManager2::ResolveReference: what `value`, a reference, leads to.
@@ -563,14 +567,14 @@ const Candidate* Resources::candidateForDensity(ResId id, uint16_t density,
   return impl_->pick(id, density);
 }
 
-std::optional<ResolvedValue> Resources::getValue(ResId id, bool resolveRefs, uint16_t density,
-                                                 uint32_t* generation) const {
+std::optional<ResolvedValue> Resources::getValue(ResId id, uint16_t density, uint32_t* generation,
+                                                 References references) const {
   const std::lock_guard<std::mutex> lock(impl_->mutex);
   impl_->syncWithTable();
   if (generation != nullptr) *generation = impl_->generation;
   std::optional<ResolvedValue> found = impl_->get(id, density);
   if (!found || isBag(found->candidate->value)) return std::nullopt;
-  if (!resolveRefs || !isReference(found->value)) return found;
+  if (references == References::Keep || !isReference(found->value)) return found;
   return impl_->follow(found->value);
 }
 

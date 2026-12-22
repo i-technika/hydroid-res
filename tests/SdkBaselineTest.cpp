@@ -220,34 +220,40 @@ TEST(SdkBaseline, LocaleScriptPinsEmulatedRelease) {
   EXPECT_EQ(commit, aospCommit) << "COMMIT is not the commit of " << HYDROID_AOSP_RES_DIRS;
 }
 
-// LocaleDataTables.inc names the release and commit it was made from, "// <branch> at <commit>,",
-// which must be what gen_locale_data.py pins: changing a pin without making the tables again
-// fails here (#215). Only the header is read, as making the tables again downloads from
-// android.googlesource.com: the locale tables job of the full CI compares them with what the
-// script makes of that commit (#228).
-TEST(SdkBaseline, LocaleTablesComeFromScriptPins) {
+// `path` names the release and commit it was made from, "// <branch> at <commit>,", which must be
+// what gen_locale_data.py pins: changing a pin without making the tables again fails here (#215).
+// Only the header is read, as making the tables again downloads from android.googlesource.com: the
+// locale tables job of the full CI compares them with what the scripts make of that commit (#228).
+void expectMadeFromScriptPins(const char* path) {
   std::string branch;
   std::string commit;
   ASSERT_NO_FATAL_FAILURE(readScriptPin(HYDROID_LOCALE_SCRIPT, "BRANCH", &branch));
   ASSERT_NO_FATAL_FAILURE(readScriptPin(HYDROID_LOCALE_SCRIPT, "COMMIT", &commit));
-  std::ifstream in(HYDROID_LOCALE_TABLES);
-  ASSERT_TRUE(in) << "cannot open " << HYDROID_LOCALE_TABLES;
+  std::ifstream in(path);
+  ASSERT_TRUE(in) << "cannot open " << path;
   const std::regex made(R"(// (android\d+-release) at ([0-9a-f]{40}),)");
   int named = 0;
   for (std::string line; std::getline(in, line) && line.rfind("//", 0) == 0;) {
     std::smatch m;
     if (!std::regex_match(line, m, made)) continue;
     ++named;
-    EXPECT_EQ(m[1].str(), branch) << HYDROID_LOCALE_TABLES << ": BRANCH";
-    EXPECT_EQ(m[2].str(), commit) << HYDROID_LOCALE_TABLES << ": COMMIT";
+    EXPECT_EQ(m[1].str(), branch) << path << ": BRANCH";
+    EXPECT_EQ(m[2].str(), commit) << path << ": COMMIT";
   }
-  EXPECT_EQ(named, 1) << HYDROID_LOCALE_TABLES
+  EXPECT_EQ(named, 1) << path
                       << " does not name, once in its header, the release and commit it is of";
 }
 
+TEST(SdkBaseline, LocaleTablesComeFromScriptPins) {
+  expectMadeFromScriptPins(HYDROID_LOCALE_TABLES);
+}
+
+// gen_xid_tables.py takes the pins of gen_locale_data.py (#338).
+TEST(SdkBaseline, XidTablesComeFromScriptPins) { expectMadeFromScriptPins(HYDROID_XID_TABLES); }
+
 // The port itself is not read, only what each file says it was ported from: the code ported from
-// AOSP (ConfigMatch.cpp, LocaleData.h, ConfigParser.cpp) and the tests ported with it name the
-// release of BRANCH, as do README.md, that of framework/ and Version.h, and any other
+// AOSP (ConfigMatch.cpp, LocaleData.h, ConfigParser.cpp, Xid.h) and the tests ported with it name
+// the release of BRANCH, as do README.md, that of framework/ and Version.h, and any other
 // android<N>-release they name is held to it too. Raising BRANCH without them fails here (#215), so
 // that a new release is not taken without looking at the code that says it follows the old one.
 TEST(SdkBaseline, PortNamesScriptRelease) {
@@ -256,7 +262,7 @@ TEST(SdkBaseline, PortNamesScriptRelease) {
   const std::regex release(R"(android\d+-release)");
   for (const char* relative :
        {"src/core/ConfigMatch.cpp", "src/core/LocaleData.h", "src/core/ConfigParser.cpp",
-        "tests/ConfigMatchTest.cpp", "tests/ConfigParserTest.cpp", "README.md",
+        "src/core/Xid.h", "tests/ConfigMatchTest.cpp", "tests/ConfigParserTest.cpp", "README.md",
         "framework/README.md", "include/hydroid/res/Version.h"}) {
     const std::string path = std::string(HYDROID_SOURCE_DIR) + "/" + relative;
     std::ifstream in(path);
