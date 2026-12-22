@@ -2638,6 +2638,10 @@ TEST(ResourceTable, XmlFileWithDollarInItsNameOfALoadedPackage) {
                "<y android:zz='1'\n app:zz='1'/></x>"),
       (Errors{"1: resource string/s not found" + inAndroid, "1: attribute a not found" + inAndroid,
               "3: attribute zz not found" + inAndroid, "3: attribute zz not found" + inAndroid}));
+  // aapt2 looks for a macro in that package too (#345).
+  EXPECT_EQ(errorsIn("android$b.xml", "p='@macro/m'\n q='@macro.x/m'/>"),
+            (Errors{"1: failed to find definition for macro/m" + inAndroid,
+                    "1: failed to find definition for macro.x/m" + inAndroid}));
   EXPECT_EQ(errorsIn("android$b.xml", "><aapt:attr name='android:text'><v/></aapt:attr></x>"),
             Errors{"1: resource drawable/$android$b__0 not found" + inAndroid});
 
@@ -2652,7 +2656,11 @@ TEST(ResourceTable, XmlFileWithDollarInItsNameOfALoadedPackage) {
       {"p='@a:string/s'", "resource string/s not found" + inA},
       {"p='@+id/i'", "resource id/i not found" + inA},
       {"p='@styleable/V'", "resource styleable/V not found" + inA},
+      {"p='@macro/m'", "failed to find definition for macro/m" + inA},
+      {"p='@a:macro/m'", "failed to find definition for macro/m" + inA},
       // Not of that package.
+      {"p='@com.one:macro/m'", "failed to find definition for macro/m"},
+      {"p='@com.no:macro/m'", "failed to find definition for com.no:macro/m"},
       {"p='@com.one:string/zz'", "resource string/zz not found"},
       {"android:zz='1'", "attribute android:zz not found"},
       {"p='@com.no:string/zz'",
@@ -2663,9 +2671,10 @@ TEST(ResourceTable, XmlFileWithDollarInItsNameOfALoadedPackage) {
   }
 
   // A file with no '$' in its name.
-  EXPECT_EQ(errorsIn("d.xml", "app:zz='1' a:zz='1' p='@string/zz' q='@a:string/s'/>"),
+  EXPECT_EQ(errorsIn("d.xml", "app:zz='1' a:zz='1' p='@string/zz' q='@a:string/s' r='@macro/m'/>"),
             (Errors{"1: resource string/zz not found", "1: resource a:string/s not found",
-                    "1: attribute zz not found", "1: attribute a:zz not found"}));
+                    "1: failed to find definition for macro/m", "1: attribute zz not found",
+                    "1: attribute a:zz not found"}));
 }
 
 // `depth` times `open` and then `close`, with `body` in the middle.
