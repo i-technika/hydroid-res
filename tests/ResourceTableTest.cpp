@@ -813,6 +813,149 @@ TEST(ResourceTable, XmlErrorsAreExpats) {
   EXPECT_EQ(errors[0].line, 3);
 }
 
+// aapt2 gives the errors of what comes before the place where the XML of a values file breaks off,
+// and of the elements it breaks off in as if they ended there, before that of the XML, which is
+// then the last one of the file (#350). The golden cases see only the first of these errors.
+TEST(ResourceTable, ErrorsBeforeBrokenXml) {
+  const LoadOptions options{{{"com.example.off", false}}};
+  const std::string start =
+      "<resources xmlns:android='http://schemas.android.com/apk/res/android' "
+      "xmlns:xliff='urn:oasis:names:tc:xliff:document:1.2'>";
+  const std::string mismatched = "xml parser error: mismatched tag";
+  const std::string invalid = "xml parser error: not well-formed (invalid token)";
+  const std::string none = "xml parser error: no element found";
+  const auto named = [](const std::string& where, const std::string& name,
+                        const std::string& entry) {
+    return where + ": resource '" + name + "' has invalid entry name '" + entry + "'";
+  };
+  struct Case {
+    std::vector<std::pair<std::string, std::string>> files;
+    std::vector<std::string> errors;
+  };
+  const std::vector<Case> cases = {
+      // Between elements: those of reading, of the table of the file and of plain text, in order.
+      {{{"values/v.xml", start + "<dimen name='d'>x</dimen>\n<string name='-a'>s</string>\n"
+                                 "<string name='s'>s</string>\n<string name='s'>t</string>\n"
+                                 "<string name='n'>@+id/-b</string>\ntext</b>"}},
+       {"v.xml:1: invalid dimen", named("v.xml:2", "string/-a", "-a"),
+        "v.xml:4: duplicate value for resource 'string/s' with config ''",
+        named("v.xml:5", "id/-b", "-b"), "v.xml:6: plain text not allowed here",
+        "v.xml:6: " + mismatched}},
+      // In an element, of each kind of error.
+      {{{"values/v.xml", start + "\n<string name='-a'>s</b>"}},
+       {named("v.xml:2", "string/-a", "-a"), "v.xml:2: " + mismatched}},
+      {{{"values/v.xml", start + "<string name='s'>s</string>\n<string name='s'>t</b>"}},
+       {"v.xml:2: duplicate value for resource 'string/s' with config ''",
+        "v.xml:2: " + mismatched}},
+      {{{"values/v.xml", start + "<string name='s'>@+id/-a\n</b>"}},
+       {named("v.xml:1", "id/-a", "-a"), "v.xml:2: " + mismatched}},
+      {{{"values/v.xml", start + "<dimen name='d'>x\n"}},
+       {"v.xml:1: invalid dimen", "v.xml:2: " + none}},
+      // The text since the last tag is no part of a string, but is what other values are read from.
+      {{{"values/v.xml", start + "<string name='s'>it's</b>"}}, {"v.xml:1: " + mismatched}},
+      {{{"values/v.xml", start + "<string name='s'>s<i>i</i>it's</b>"}},
+       {"v.xml:1: " + mismatched}},
+      {{{"values/v.xml", start + "<string name='s'>it's<i>i</i>s</b>"}},
+       {"v.xml:1: unescaped apostrophe in string\n\"it's\"", "v.xml:1: not a valid string",
+        "v.xml:1: " + mismatched}},
+      {{{"values/v.xml", start + "<string name='s'>%s %s</b>"}}, {"v.xml:1: " + mismatched}},
+      {{{"values/v.xml", start + "<item type='id' name='i'>foo</b>"}}, {"v.xml:1: " + mismatched}},
+      {{{"values/v.xml", start + "<dimen name='d'></b>"}}, {"v.xml:1: " + mismatched}},
+      // The one error that names its element once the value is read, when aapt2 is at none.
+      {{{"values/v.xml", start + "<id name='i'>@string/s</id>\n<id name='j'>@string/s</b>"}},
+       {"v.xml:1: <id> inner element must either be a resource reference or empty",
+        "v.xml:2: <> inner element must either be a resource reference or empty",
+        "v.xml:2: " + mismatched}},
+      {{{"values/v.xml", start + "<item type='id' name='i'>@empty</item>\n"
+                                 "<item type='id' name='j'>@empty</b>"}},
+       {"v.xml:1: <item> inner element must either be a resource reference or empty",
+        "v.xml:2: <> inner element must either be a resource reference or empty",
+        "v.xml:2: " + mismatched}},
+      {{{"values/v.xml", start + "<string name='s'>s<xliff:g>g<xliff:g>h</b>"}},
+       {"v.xml:1: illegal nested XLIFF 'g' tag", "v.xml:1: not a valid string",
+        "v.xml:1: " + mismatched}},
+      // aapt2 ends with a crash in a tag that is no nested <xliff:g>; it fails here.
+      {{{"values/v.xml", start + "<string name='s'>s<i>i<b>b</c>"}}, {"v.xml:1: " + mismatched}},
+      {{{"values/v.xml", start + "<string name='s'>s<xliff:g>g</b>"}}, {"v.xml:1: " + mismatched}},
+      // In a bag: the items before, and the one it breaks off in.
+      {{{"values/v.xml", start + "<string-array name='-a'>\n<item>it's</item>\n"
+                                 "<item>it's</b>"}},
+       {"v.xml:2: unescaped apostrophe in string\n\"it's\"", "v.xml:2: could not parse array item",
+        "v.xml:3: " + mismatched}},
+      {{{"values/v.xml", start + "<string-array name='-a'>\n<item>s</item>\n<item>it's</b>"}},
+       {named("v.xml:1", "array/-a", "-a"), "v.xml:3: " + mismatched}},
+      {{{"values/v.xml", start + "<attr name='a'>\n<enum name='x' value='1'/>\n"
+                                 "<enum name='x' value='2'/>\n<flag name='y' value='1'></b>"}},
+       {"v.xml:3: duplicate symbol 'x'",
+        "v.xml:4: can not define a <flag>; already defined an <enum>", "v.xml:4: " + mismatched}},
+      {{{"values/v.xml", start + "<declare-styleable name='V'>\n<attr name='a' format='enum'>\n"
+                                 "<enum name='-x' value='1'></b>"}},
+       {named("v.xml:3", "id/-x", "-x"), "v.xml:3: " + mismatched}},
+      // What is skipped has none.
+      {{{"values/v.xml", start + "<skip><dimen name='d'>x</b>"}}, {"v.xml:1: " + mismatched}},
+      {{{"values/v.xml", start + "<xliff:g><dimen name='d'>x</b>"}}, {"v.xml:1: " + mismatched}},
+      // Of a flag that is off, one with no value, and other products.
+      {{{"values/v.xml", start +
+                             "<dimen name='d' android:featureFlag='com.example.off'>x</dimen>\n"
+                             "<string name='s' android:featureFlag='com.example.off'>s</string>\n"
+                             "<string name='s' android:featureFlag='com.example.no'>s</string>\n"
+                             "<string name='s' product='tablet'>s</string>\n"
+                             "<string name='s' product='tablet'>t</string>\n"
+                             "<string name='s' android:featureFlag='com.example.off'>s</b>"}},
+       {"v.xml:1: invalid dimen", "v.xml:3: Resource flag value undefined: 'com.example.no'",
+        "v.xml:5: duplicate value for resource 'string/s' with config ''",
+        "v.xml:6: duplicate flag disabled value for resource 'string/s' with config '' and flag "
+        "'com.example.off'",
+        "v.xml:6: " + mismatched}},
+      // Bytes that are not UTF-8, an entity that is not declared, and one that breaks off.
+      {{{"values/v.xml", start + "<dimen name='d'>x\xff</dimen></resources>"}},
+       {"v.xml:1: invalid dimen", "v.xml:1: " + invalid}},
+      {{{"values/v.xml", start + "<dimen name='d'>\xff</dimen></resources>"}},
+       {"v.xml:1: " + invalid}},
+      {{{"values/v.xml", start + "<dimen name='d'>x</dimen>\n<string name='\xff'/></resources>"}},
+       {"v.xml:1: invalid dimen", "v.xml:2: " + invalid}},
+      {{{"values/v.xml", start + "<dimen name='d'>x\xec\xb0"}},
+       {"v.xml:1: invalid dimen", "v.xml:1: xml parser error: partial character"}},
+      {{{"values/v.xml", start + "<dimen name='d'>x&nope;</dimen></resources>"}},
+       {"v.xml:1: invalid dimen", "v.xml:1: xml parser error: undefined entity"}},
+      {{{"values/v.xml", "<!DOCTYPE resources [<!ENTITY a \"<dimen name='e'>x\">]>\n" + start +
+                             "\n&a;</dimen></resources>"}},
+       {"v.xml:3: invalid dimen", "v.xml:3: xml parser error: asynchronous entity"}},
+      // The root: a wrong one alone, one whose own tag is broken, and what follows its end tag.
+      {{{"values/v.xml", "<foo>\n<dimen name='d'>x</b>"}},
+       {"v.xml:1: root element must be <resources>"}},
+      {{{"values/v.xml", "<resources x='1' x='2'>text"}},
+       {"v.xml:1: xml parser error: duplicate attribute"}},
+      {{{"values/v.xml", start + "<dimen name='d'>x</dimen></resources></b>"}},
+       {"v.xml:1: invalid dimen"}},
+      // Each file by itself: what the broken one has is no duplicate of what another has.
+      {{{"layout/l.xml", "<a x='@+id/1'/>"},
+        {"values/a.xml", start + "<string name='s'>s</string><dimen name='d'>x</dimen>\n</b>"},
+        {"values/v.xml", start + "<string name='s'>t</string>\n<string name='s'>u</string>"
+                                 "</resources>"},
+        {"values/w.xml", start + "<string name='s'>@string/no</string></resources>"}},
+       {"l.xml:1: id 'id/1' has an invalid entry name", "a.xml:1: invalid dimen",
+        "a.xml:2: " + mismatched,
+        "v.xml:2: duplicate value for resource 'string/s' with config ''"}},
+      {{{"values/a.xml", start + "<string name='s'>s</string></resources>"},
+        {"values/v.xml", start + "<string name='s'>t</string></b>"}},
+       {"v.xml:1: " + mismatched}},
+  };
+  for (const auto& [files, expected] : cases) {
+    SCOPED_TRACE(files.back().second);
+    TempDir dir;
+    for (const auto& [path, text] : files) dir.write("res/" + path, text);
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(table.addPackage(dir.path() / "res", "com.example", 0x7f, options, &errors));
+    std::vector<std::string> got;
+    for (const Diagnostic& d : errors) {
+      got.push_back(d.file.filename().string() + ":" + std::to_string(d.line) + ": " + d.message);
+    }
+    EXPECT_EQ(got, expected) << errorsOf(errors);
+  }
+}
+
 // Text that is not UTF-8 fails the whole file, as aapt2 rejects it, rather than reading as some
 // other text (#79).
 TEST(ResourceTable, RejectsWhatIsNotUtf8) {

@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "core/Parsed.h"
@@ -33,15 +34,22 @@ class XmlDocument {
   // operator new, throws std::bad_alloc from here, and not through expat, which is C, however expat
   // was built (#256); in expat's own allocations it is "out of memory", and where pugixml has none,
   // which it says by an empty node or false, this throws std::bad_alloc too (#263).
+  // Where the text is not well-formed, the tree has what comes before that, from which aapt2 gives
+  // the errors of a values file before that of its XML (#350): root() is then the root as far as
+  // it was read, or an empty node.
   bool load(std::string_view text, XmlExtent extent, std::string* error, int* errorLine);
   pugi::xml_node root() const { return doc_.document_element(); }
   // The line of `node`, from 1.
   int line(pugi::xml_node node) const;
+  // Whether load() failed before the end tag of `element`.
+  bool isUnclosed(pugi::xml_node element) const;
 
  private:
   pugi::xml_document doc_;
   // The line of each node, by its pugi::xml_node::internal_object().
   std::unordered_map<const void*, int> lines_;
+  // The elements load() failed in, one in another, likewise.
+  std::unordered_set<const void*> unclosed_;
 };
 
 // "g" of "xliff:g", and the name itself when it has no prefix.
