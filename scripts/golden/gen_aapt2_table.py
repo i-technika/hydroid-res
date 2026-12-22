@@ -436,6 +436,81 @@ CASES = {
     "attrref-missing": values("<color name='c'>?attr/nope</color>"),
     "attrref-not-attr": values("<color name='c'>?color/x</color>"),
     "attrref-in-string": values("<string name='s'>?hello</string>"),
+    # Link reads the name of a reference of a values file again, and drops one * before its package
+    # then, after compile has resolved the xmlns prefixes, of which "*p" is none (#292).
+    "ref-star-package": values(
+        "<string name='s'>s</string><attr name='a' format='string'/><style name='P'/>"
+        "<string name='r1'>@**com.probe:string/s</string><string name='r2'>@string/*com.probe:s</string>"
+        "<string name='r3'>?attr/*com.probe:a</string><string name='r4'>?*com.probe:a</string>"
+        "<array name='x'><item>@**com.probe:string/s</item></array>"
+        "<plurals name='x'><item quantity='other'>@**com.probe:string/s</item></plurals>"
+        "<style name='T' parent='@**com.probe:style/P'><item name='**com.probe:a'>@**com.probe:string/s</item></style>"
+        "<style name='U' parent='**com.probe:P'/><style name='V' parent='@style/*com.probe:P'/>"
+        "<declare-styleable name='W'><attr name='**com.probe:a'/></declare-styleable>"),
+    "ref-star-attr-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><string name='r'>?*p:attr/a</string></resources>"},
+    "ref-star-attr-prefix-short": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><string name='r'>?*p:a</string></resources>"},
+    "ref-star-attr-prefix-after-type": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><string name='r'>?attr/*p:a</string></resources>"},
+    "ref-star-attr-prefix-res-auto": {
+        "values/v.xml": "<resources xmlns:app='http://schemas.android.com/apk/res-auto'>"
+                        "<attr name='a' format='string'/><string name='r'>?*app:attr/a</string></resources>"},
+    "ref-star-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<string name='s'>s</string><string name='r'>@**p:string/s</string></resources>"},
+    "ref-star-style-key-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><style name='S'><item name='**p:a'>x</item></style>"
+                        "</resources>"},
+    "ref-star-style-parent-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<style name='P'/><style name='S' parent='**p:P'/></resources>"},
+    "ref-star-styleable-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><declare-styleable name='S'><attr name='**p:a'/>"
+                        "</declare-styleable></resources>"},
+    # Only one: any other is the package's.
+    "ref-star-twice": values("<string name='s'>s</string><string name='r'>@***com.probe:string/s</string>"),
+    "ref-star-twice-attr": values("<attr name='a' format='string'/><string name='r'>?**com.probe:attr/a</string>"),
+    "ref-star-twice-alone": values("<string name='s'>s</string><string name='r'>@***:string/s</string>"),
+    # Of a package that is only the *, no name is left, which link says as it reads the file: before
+    # it merges it, but after compile, and after it has merged the files before.
+    "ref-star-alone": values("<string name='s'>s</string><string name='r'>@**:string/s</string>"),
+    "ref-star-alone-attr": values("<attr name='a' format='string'/><string name='r'>?*:attr/a</string>"),
+    "ref-star-alone-macro": values("<string name='r'>@**:macro/m</string>"),
+    "ref-star-alone-in-array": values("<array name='r'><item android:featureFlag='com.probe.off'>@**:string/s</item></array>"),
+    "ref-star-alone-in-plurals": values("<plurals name='r'><item quantity='other'>@**:string/s</item></plurals>"),
+    "ref-star-alone-style-key": values("<style name='S'><item name='**:a'>@**:string/s</item></style>"),
+    "ref-star-alone-style-key-disabled": values("<style name='S'><item name='**:a' "
+                                                "android:featureFlag='com.probe.off'>x</item></style>"),
+    "ref-star-alone-style-parent": values("<style name='S' parent='**:P'><item name='**:a'>x</item></style>"),
+    # Of an attribute of a <declare-styleable> it does not ask.
+    "ref-star-alone-styleable": values("<attr name='a' format='string'/><declare-styleable name='S'>"
+                                       "<attr name='**:a'/><attr name='a'/></declare-styleable>"),
+    "ref-star-alone-order": values("<string name='z'>?*:attr/z</string><string name='b'>?*:attr/b</string>"
+                                   "<style name='Q' parent='**:P'/><color name='c'>?*:attr/c</color>"),
+    "ref-star-alone-order-products": values("<string name='b' product='z'>?*:attr/bz</string>"
+                                            "<string name='b' product='a'>?*:attr/ba</string>"),
+    "ref-star-alone-then-bad-file": {**values("<string name='z'>?*:attr/z</string>"),
+                                     "values/w.xml": "<resources><string name='y'>it's</string></resources>"},
+    "ref-star-alone-before-conflict": {**values("<string name='s'>a</string>"),
+                                       "values/w.xml": "<resources><string name='s'>b</string>"
+                                                       "<string name='z'>?*:attr/z</string></resources>"},
+    "ref-star-alone-after-conflict": {**values("<string name='s'>a</string>"),
+                                      "values/w.xml": "<resources><string name='s'>b</string></resources>",
+                                      "values/x.xml": "<resources><string name='z'>?*:attr/z</string></resources>"},
+    # An id that is made stays in the package as written, and a new <attr> of a styleable too.
+    "ref-star-new-id": values("<string name='r'>@+id/*com.probe:x</string>"),
+    "ref-star-new-id-defined": values("<string name='r'>@+id/*com.probe:x</string><id name='x'/>"),
+    "ref-star-styleable-new-attr": values("<declare-styleable name='S'><attr name='**com.probe:a' format='string'/>"
+                                          "</declare-styleable>"),
+    # An XML file keeps its text, * and all.
+    "ref-star-xml": layout("x='@**com.probe:string/s'", "<string name='s'>s</string>"),
+    "ref-star-alone-xml": layout("x='?*:attr/a'", "<attr name='a' format='string'/>"),
     # A resource of type attr that is not an <attr> no reference finds, but one with no value of
     # the default configuration (#175).
     "attrref-attr-item-not-an-attr": values("<string name='s'>x</string><item type='attr' name='r'>@string/s</item>"
@@ -1498,6 +1573,15 @@ CASES = {
     "framework-star-attr-ref": values("<item type='string' name='s'>?*android:attr/colorAccent</item>"
                                       "<item type='string' name='t'>?*android:colorAccent</item>"),
     "framework-star-attr-ref-xml": layout("x='?*android:attr/colorAccent'"),
+    # As ref-star-package, which leaves a reference as private or not as it was (#292).
+    "framework-star-package": values(
+        "<string name='r'>@**android:string/ok</string><string name='p'>@**android:string/whichApplication</string>"
+        "<style name='S' parent='@**android:style/Theme'><item name='**android:textColor'>#fff</item></style>"
+        "<declare-styleable name='V'><attr name='**android:text'/></declare-styleable>"),
+    "framework-star-package-not-private": values("<string name='r'>@string/*android:whichApplication</string>"),
+    "framework-star-attr-ref-prefix": {
+        "values/v.xml": "<resources xmlns:a='http://schemas.android.com/apk/res/android'>"
+                        "<string name='r'>?*a:attr/textColor</string></resources>"},
     "framework-private-attr-as-public": values("<item type='string' name='s'>"
                                                "?android:attr/textEditSuggestionContainerLayout</item>"),
     "framework-values-missing": values("<string name='s'>@android:string/nosuch</string>"),

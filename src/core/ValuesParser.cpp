@@ -592,12 +592,6 @@ class Parser {
       if (ref->create) addId(ref->name.entry, item.source, ref->name.package);
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
       item.ref = std::move(ref->name);
-      // ParseAttributeReference takes the * of ?*android:attr/x for the package's, and the compiled
-      // file writes the name as "*android:attr/x", of which link reads the * as that of a private
-      // reference and drops it. An XML file keeps its text, so that there it stays in the package.
-      if (ref->attr && !item.ref.package.empty() && item.ref.package[0] == '*') {
-        item.ref.package.erase(0, 1);
-      }
       resolvePackage(el, item.ref);
       return true;
     }

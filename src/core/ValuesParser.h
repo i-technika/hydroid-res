@@ -23,7 +23,9 @@ void parseValues(std::string_view xml, const std::filesystem::path& file, const 
 // A reference as aapt2's ResourceUtils reads one: @[+][*][package:]type/entry, or
 // ?[package:][attr/]entry, with whitespace around. The package is as written, not resolved. The
 // type may be one no ResType stands for (ResName::otherType), which no package hydroid loads has.
-// @* makes it a private reference (ResName::privateReference).
+// @* makes it a private reference (ResName::privateReference). Any other * before the package, as
+// in ?*android:attr/x or @**android:string/x, stays in it: only the table builder, which reads what
+// a values file has as link does, drops one (#292).
 struct ParsedReference {
   ResName name;
   bool attr = false;    // ?

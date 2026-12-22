@@ -1579,6 +1579,20 @@ TEST(ResourceTable, MergeErrorsStopBeforeLink) {
         {"values/b.xml", strings("b")},
         {"values/c.xml", "<resources>" + publicS("0x7f010001") + "</resources>"}},
        {{"b.xml", conflictS}}},
+      // Link reads a file before it merges it, and stops at the first reference in it that it
+      // cannot read, in the order of type and name (#292).
+      {{{"values/a.xml", strings("a")},
+        {"values/b.xml", strings("b",
+                                 "<string name='z'>?*:attr/z</string>"
+                                 "<string name='c'>@**:color/c</string>")},
+        {"values/c.xml", missing}},
+       {{"b.xml",
+         "failed to deserialize resource table: reference has invalid resource name "
+         "'*:color/c'"}}},
+      {{{"values/a.xml", strings("a")},
+        {"values/b.xml", strings("b")},
+        {"values/c.xml", strings("c", "<string name='z'>?*:attr/z</string>")}},
+       {{"b.xml", conflictS}}},
       // Two conflicts in the file that fails: both, and not the one after it.
       {{{"values/a.xml", strings("a", "<string name='t'>a</string>")},
         {"values/b.xml", strings("b", "<string name='t'>b</string>")},
@@ -1596,6 +1610,26 @@ TEST(ResourceTable, MergeErrorsStopBeforeLink) {
     for (const Diagnostic& d : errors) got.emplace_back(d.file.filename().string(), d.message);
     EXPECT_EQ(got, c.errors) << errorsOf(errors);
   }
+}
+
+// Link merges the values of an entry in the order aapt2 keeps them in a file's table, not as they
+// are written: two conflicts of one string come by product.
+TEST(ResourceTable, MergeErrorsAreInTheOrderOfProducts) {
+  const std::string given =
+      "<string name='s'>s</string><string name='s' product='a'>1</string>"
+      "<string name='s' product='z'>1</string>";
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(load(table, dir,
+                    {{"values/a.xml", "<resources>" + given + "</resources>"},
+                     {"values/b.xml",
+                      "<resources>\n<string name='s' product='z'>2</string>\n"
+                      "<string name='s' product='a'>2</string></resources>"}},
+                    "com.example", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 2u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].line, 3) << errorsOf(errors);
+  EXPECT_EQ(errors[1].line, 2) << errorsOf(errors);
 }
 
 // aapt2 37.0.0 gives "no definition for declared symbol" in ReferenceLinker, of each entry before

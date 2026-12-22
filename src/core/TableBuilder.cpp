@@ -122,6 +122,64 @@ bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stag
   return false;
 }
 
+// The order aapt2's ResourceEntry keeps its values in.
+bool valueBefore(const PendingValue& a, const PendingValue& b) {
+  const int c = compareConfigs(a.config, b.config);
+  return c != 0 ? c < 0 : a.product < b.product;
+}
+
+// The name of a reference as link reads it back from the file compile wrote
+// (DeserializeReferenceFromPb): ParseResourceName drops a * before the package, though that makes
+// the reference no private one. Compile has resolved the xmlns prefixes by then, and none starts
+// with a *, so that ?*com.probe:attr/a names com.probe, and ?*p:attr/a a package p, whatever
+// xmlns:p is (#292). False where the package is no more than the *. An XML file keeps the text of
+// its references, so that there a * stays.
+bool readBack(ResName& name) {
+  if (name.package.empty() || name.package[0] != '*') return true;
+  if (name.package.size() == 1) return false;
+  name.package.erase(0, 1);
+  return true;
+}
+
+// readBack() of each reference of a value written at `source`, in the order link reads them. False
+// at the first that has no name, with aapt2's error, which has no line there. Of an attribute of a
+// <declare-styleable> aapt2 does not ask, and keeps one that names nothing: it is left out.
+bool readBack(ParsedValue& value, const Source& source, Diagnostics& diag) {
+  const auto name = [&](ResName& ref, const Source& at) {
+    if (readBack(ref)) return true;
+    diag.error(at, "failed to deserialize resource table: reference has invalid resource name '" +
+                       ref.package + ":" + ref.typeName() + "/" + ref.entry + "'");
+    return false;
+  };
+  const auto item = [&](ParsedItem& i) {
+    const bool refers =
+        i.kind == ParsedItem::Kind::Reference || i.kind == ParsedItem::Kind::AttrRef;
+    return !refers || name(i.ref, i.source);
+  };
+  if (auto* one = std::get_if<ParsedItem>(&value)) return item(*one);
+  if (auto* style = std::get_if<ParsedStyle>(&value)) {
+    if (style->parent && !name(*style->parent, source)) return false;
+    for (ParsedStyle::Item& i : style->items) {
+      if (!name(i.attr, i.value.source) || !item(i.value)) return false;
+    }
+  } else if (auto* array = std::get_if<ParsedArray>(&value)) {
+    for (ParsedArray::Item& i : array->items) {
+      if (!item(i.value)) return false;
+    }
+  } else if (auto* plurals = std::get_if<ParsedPlurals>(&value)) {
+    for (std::optional<ParsedItem>& i : plurals->items) {
+      if (i && !item(*i)) return false;
+    }
+  } else if (auto* styleable = std::get_if<ParsedStyleable>(&value)) {
+    std::vector<ResName> named;
+    for (ResName& attr : styleable->attrs) {
+      if (readBack(attr)) named.push_back(std::move(attr));
+    }
+    styleable->attrs = std::move(named);
+  }
+  return true;
+}
+
 // The kinds of value a Value is, as attribute formats (AndroidTypeToAttributeTypeMask of the
 // Res_value it flattens to).
 uint32_t formatsOfValue(const Value& v) {
@@ -876,6 +934,13 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   // Every value of every entry, one for each configuration and product.
   std::map<Key, PendingEntry> entries;
   for (FileTable& table : files) {
+    // Link reads all of a file before it merges any of it, and stops at one it cannot read.
+    for (auto& [qualified, compiled] : table) {
+      std::stable_sort(compiled.values.begin(), compiled.values.end(), valueBefore);
+      for (PendingValue& value : compiled.values) {
+        if (!readBack(value.value, value.source, diag)) return std::nullopt;
+      }
+    }
     for (auto& [qualified, compiled] : table) {
       const auto& [package, key] = qualified;
       // aapt2 link merges only what is defined in the package being linked, written or not, after
@@ -942,11 +1007,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   std::map<Key, std::vector<PendingValue>> all;
   for (auto& [key, entry] : entries) {
     std::vector<PendingValue>& values = all[key] = std::move(entry.values);
-    std::stable_sort(values.begin(), values.end(),
-                     [](const PendingValue& a, const PendingValue& b) {
-                       const int c = compareConfigs(a.config, b.config);
-                       return c != 0 ? c < 0 : a.product < b.product;
-                     });
+    std::stable_sort(values.begin(), values.end(), valueBefore);
   }
 
   // ProductFilter with no product asked for: of each configuration, the value with no product
