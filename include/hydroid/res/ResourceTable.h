@@ -296,8 +296,9 @@ struct Package {
 // hydroid that of the start tag. For text in an <aapt:attr>, aapt2 gives the line where the
 // whitespace before it starts, hydroid that of the text itself. hydroid gives a line to some errors
 // aapt2 gives none: those of the XML parser in a values file, of an XML file too deep for link to
-// read, of ids that conflict, of a <public> with an invalid name, of a product="" with no default
-// and of a parent style that is not found or is private.
+// read, of ids that conflict, of a <public> with an invalid name, of a product="" with no default,
+// of a parent style that is not found or is private, and of a reference or an id whose name link
+// cannot read back from what compile wrote, as @**:string/s.
 struct Diagnostic {
   std::filesystem::path file;  // empty for none
   int line = 0;                // 0 for none
