@@ -238,6 +238,17 @@ CASES = {
                                                     "values-land")},
     "xml-link-attrref-item-not-an-attr": layout('x="?attr/r"', "<string name='s'>x</string>"
                                                                "<item type='attr' name='r'>@string/s</item>"),
+    # aapt2 keeps the attributes of an element by namespace, then by name, and gives their errors in
+    # that order, not as written (#299).
+    "xml-link-order-names": layout("z='@string/m1' b='@string/m2'"),
+    "xml-link-order-bytes": layout("é='@string/m1' b='@string/m2' _='@string/m3' B='@string/m4'"),
+    "xml-link-order-no-namespace": layout("app:a='1' z='@string/missing'"),
+    "xml-link-order-namespaces": {"layout/l.xml": "<a xmlns:a='urn:u' xmlns:b='a:b' a:x='@string/m1' b:x='@string/m2'/>"},
+    "xml-link-order-same-namespace": {"layout/l.xml": f"<a {AUTO} xmlns:z='http://schemas.android.com/apk/res-auto'"
+                                                      " app:c='1' z:b='1'/>"},
+    "xml-link-order-ids": layout("z='@+id/1m' b='@+id/2m'"),
+    "xml-link-order-dtd-default": {"layout/l.xml": "<!DOCTYPE a [<!ATTLIST a b CDATA '@string/m2'>]>"
+                                                   "<a z='@string/m1'/>"},
     "xml-link-attr-android-name": layout('app:text="1"'),
     "xml-link-attr-styleable": layout('app:foo="1"', "<declare-styleable name='S'>"
                                                      "<attr name='foo' format='integer'/>"
@@ -1296,6 +1307,11 @@ CASES = {
     "inline-attr-is-root": {"drawable/d.xml": "<aapt:attr xmlns:aapt='http://schemas.android.com/aapt' name='x'>"
                                               "<b/></aapt:attr>"},
     "inline-attr-already-there": {"drawable/d.xml": inline("<b x='1'><aapt:attr name='x'><b/></aapt:attr></b>")},
+    # Its attribute goes after those written, and after those of the <aapt:attr>s before it.
+    "inline-attr-order": {"drawable/d.xml": inline("<b z='@string/missing'><aapt:attr name='a'><c/></aapt:attr>"
+                                                   "<aapt:attr name='app:a'><c/></aapt:attr></b>")},
+    "inline-attr-order-two": {"drawable/d.xml": inline("<aapt:attr name='app:z'><c/></aapt:attr>"
+                                                       "<aapt:attr name='app:a'><c/></aapt:attr>")},
     "inline-attr-attribute-missing": {"drawable/d.xml": inline("<aapt:attr name='app:nope'><b/></aapt:attr>")},
     "inline-attr-attribute-not-reference": {
         "drawable/d.xml": inline("<aapt:attr name='app:n'><b/></aapt:attr>"),

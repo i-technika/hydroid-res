@@ -8,7 +8,9 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -213,6 +215,27 @@ class XmlFileCollector {
     std::optional<ResName> attr;
   };
 
+  // An attribute as aapt2 reads it. The views are of the tree.
+  struct Attribute {
+    std::string ns;
+    std::string_view name;  // with no prefix
+    std::string_view value;
+  };
+
+  // The attributes of `element`, but for its xmlns, in the order aapt2 keeps them in, and so gives
+  // their errors in: by namespace, then by name (#299).
+  static std::vector<Attribute> attributesOf(pugi::xml_node element) {
+    std::vector<Attribute> out;
+    for (pugi::xml_attribute a : element.attributes()) {
+      if (isNamespaceDeclaration(a)) continue;
+      out.push_back({attributeNamespace(element, a), localName(a.name()), a.value()});
+    }
+    std::sort(out.begin(), out.end(), [](const Attribute& a, const Attribute& b) {
+      return std::tie(a.ns, a.name) < std::tie(b.ns, b.name);
+    });
+    return out;
+  }
+
   static bool isInline(pugi::xml_node element) {
     return localName(element.name()) == "attr" && elementNamespace(element) == kAaptNamespace;
   }
@@ -220,9 +243,8 @@ class XmlFileCollector {
   Source at(pugi::xml_node node) const { return {file_, doc_.line(node)}; }
 
   void collectIds(pugi::xml_node element) {
-    for (pugi::xml_attribute a : element.attributes()) {
-      if (isNamespaceDeclaration(a)) continue;
-      const std::optional<ParsedReference> ref = parseReference(a.value());
+    for (const Attribute& a : attributesOf(element)) {
+      const std::optional<ParsedReference> ref = parseReference(a.value);
       if (ref && ref->create) collectId(ref->name, at(element));
     }
     for (pugi::xml_node child : element.children()) {
@@ -351,33 +373,31 @@ class XmlFileCollector {
   // `element`, whose own flag aapt2 has looked at, or not at all if it is the root of its file, and
   // what is in it.
   void addLinked(pugi::xml_node element, pugi::xml_node inlineRoot, ParsedXmlFile& out) const {
-    for (pugi::xml_attribute a : element.attributes()) {
-      if (isNamespaceDeclaration(a)) continue;
-      const std::string ns = attributeNamespace(element, a);
-      if (ns == kToolsNamespace) continue;
+    for (const Attribute& a : attributesOf(element)) {
+      if (a.ns == kToolsNamespace) continue;
       ParsedXmlAttribute attribute;
-      if (std::optional<NamespacePackage> package = namespacePackage(ns)) {
-        attribute.attr =
-            ResName{std::move(package->package), ResType::Attr, std::string(localName(a.name()))};
+      if (std::optional<NamespacePackage> package = namespacePackage(a.ns)) {
+        attribute.attr = ResName{std::move(package->package), ResType::Attr, std::string(a.name)};
         attribute.attr->privateReference = package->isPrivate;
       }
       // ResourceUtils::TryParseItemForAttribute reads @null, @empty and references first, as
       // any attribute takes them.
       ParsedItem& value = attribute.value;
       value.source = at(element);
-      const std::string_view text = trim(a.value());
+      const std::string_view text = trim(a.value);
       if (text == "@null" || text == "@empty") {
         value.literal = text == "@null" ? Value::null() : Value::empty();
-      } else if (const std::optional<ParsedReference> ref = parseReference(a.value())) {
+      } else if (const std::optional<ParsedReference> ref = parseReference(a.value)) {
         value.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
         value.ref = ref->name;
         resolvePackage(element, value.ref, inlineRoot);
       } else {
         value.kind = ParsedItem::Kind::Raw;
-        value.text = a.value();
+        value.text = a.value;
       }
       out.attributes.push_back(std::move(attribute));
     }
+    // Those of its <aapt:attr>s aapt2 adds after them, in the order written.
     for (const auto& [parent, attribute] : added_) {
       if (parent == element) out.attributes.push_back(attribute);
     }
