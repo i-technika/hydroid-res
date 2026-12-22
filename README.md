@@ -12,6 +12,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `include/hydroid_res.h` | Stable C API, used by the Swift adapter |
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
+| `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `res/` → `.hrt` binary table compiler; for now `hydroid-rc dump <res>` and `hydroid-rc pick <res> <qualifiers>` |
 | `tests/` | GoogleTest unit and golden tests |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
@@ -23,6 +24,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/aosp/` | The folder names of AOSP's framework `res/`, which must all parse |
 | `scripts/golden/` | Runs the dump on a device and pulls the JSON; runs aapt2 for `golden/aapt2/` |
 | `scripts/gen_locale_data.py` | Makes `src/core/LocaleDataTables.inc`, the locale tables matching goes by, from AOSP's `libs/androidfw/LocaleDataLookup.cpp` ([Locale tables](#locale-tables)) |
+| `scripts/get_framework.py` | Downloads `framework/` from AOSP |
 | `docs/` | The design and roadmap, [design-and-roadmap.md](docs/design-and-roadmap.md), and its diagram |
 
 ## Build and test
@@ -87,8 +89,8 @@ git ls-files -z -- '*.h' '*.cpp' | xargs -0 clang-format -i
 All of it comes from one API level, `kEmulatedSdkVersion` in `include/hydroid/res/Version.h`
 (37): the emulator, the golden app's `compileSdk` and `targetSdk`, the build-tools and platform
 the aapt2 scripts pin, the AOSP release and commit `golden/aosp` lists the framework folders of,
-and the same release and commit `scripts/gen_locale_data.py` pins for the matching code and the
-locale tables. `SdkBaseline` tests fail when one of them moves without the rest,
+and the same release and commit `scripts/gen_locale_data.py` pins for the matching code, the
+locale tables and `framework/`. `SdkBaseline` tests fail when one of them moves without the rest,
 or when the aapt2 files were not made with the build-tools, platform and OS (`GOLDEN_HOST`,
 Windows) that `scripts/golden/gen_aapt2_values.py` pins, or when this README names others.
 
@@ -115,7 +117,9 @@ To see by hand what hydroid picks for one device,
 `hydroid-rc pick <res> <qualifiers> [--locales <tag,...>] [<package>]` takes the device as the
 qualifiers of a folder name and its languages as BCP 47 tags, and prints the locale it chose and
 the value of each resource, with the configuration it comes from (an app's LocaleConfig and the
-devices after the first it takes too, as below):
+devices after the first it takes too, as below). `--framework framework/res` loads the framework
+first, for a folder that names what is in it, and `--resolve` prints after each reference the
+value it leads to on the device:
 
 ```sh
 hydroid-rc pick golden/app/src/main/res ko-rKR-land-night-xhdpi --locales ko-KR com.itechnika.hydroid.golden
@@ -208,20 +212,46 @@ they must be made on Windows: aapt2 writes some rows otherwise on Linux and macO
 python scripts/golden/gen_aapt2_values.py    # golden/aapt2/values.tsv
 python scripts/golden/gen_aapt2_configs.py   # golden/aapt2/configs.tsv
 python scripts/golden/gen_aapt2_strings.py   # golden/aapt2/strings.json
-python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table.txt, app_table.txt, table_cases.json
+python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table.txt, app_table.txt, table_cases.json, framework.tsv
 ```
 
 The table files are what `aapt2 dump resources` prints of `golden/table/res`, of the golden app's
-`res/` and of some 300 small folders, linked with `--no-auto-version`, `--no-version-vectors`,
+`res/`, of some 500 small folders and of `framework/res`, linked with `--no-auto-version`, `--no-version-vectors`,
 `--no-version-transitions`, `--no-resource-removal` and `--no-resource-deduping`, which keep
-aapt2 from adding or dropping values the folder does not say. `hydroid-rc dump <res> [<package>]`
-prints a folder the same way, from hydroid's `ResourceTable`, to compare by hand.
+aapt2 from adding or dropping values the folder does not say. The dump of `framework/res` is
+20 MB, so `framework.tsv` has its packages, types and resources line by line, and of the values of
+each resource only a hash. `hydroid-rc dump <res> [--framework <res>] [<package>]` prints a folder
+the same way, from hydroid's `ResourceTable`, to compare by hand; the package `android` it loads as
+the framework.
 
 On another OS the scripts stop. With `--any-host` they run anyway and write
 `build/aapt2-<os>-<cpu>/` instead of `golden/aapt2/`, to compare with the golden files.
 
 A folder added to the golden app goes into `configs.tsv` and `app_table.txt` too, so both
 scripts run again after it.
+
+## The framework
+
+What an app names as `@android:color/white` or `?android:attr/textColor` is in the framework's own
+resources. `framework/res` is all of them, AOSP's `frameworks/base/core/res/res` at the commit of
+`android17-release` that `scripts/gen_locale_data.py` pins, translations and images too:
+
+```cpp
+hydroid::res::ResourceTable table;
+table.addFramework("framework/res");
+table.addPackage("app/src/main/res", "com.example", hydroid::res::kAppPackageId);
+```
+
+The table gives them the ids they have in `android.jar`. An app that names nothing of `android`
+outside its XML files needs none of it. It is under the Apache License 2.0: an app that ships it,
+or a part of it, ships `framework/NOTICE` too.
+
+```sh
+python scripts/get_framework.py
+```
+
+downloads it again, after the pinned commit has moved. The `locale tables` job of the full CI does
+too, and fails when it is not what the repository has.
 
 ## Locale tables
 
