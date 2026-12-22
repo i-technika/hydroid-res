@@ -63,19 +63,22 @@ def unpack(archive: bytes, res: Path) -> int:
 def main() -> None:
     res = OUT / "res"
     old = OUT / "res.old"
-    if old.exists():
-        raise SystemExit(f"{old} is left from a run that was stopped: delete it, or move it back "
-                         "to res/ if that is gone")
-    archive = download(BASE.format("archive") + "res.tar.gz")
-    notice = base64.b64decode(download(BASE.format("") + "NOTICE?format=TEXT"))
-
     # In framework/, as a folder is renamed only within one disk, and not by tempfile, whose folders
-    # only their owner can read on Windows, which what is moved out of them keeps.
+    # only their owner can read on Windows, which what is moved out of them keeps. It is there as
+    # long as a run is, so that a second at the same time stops, as one after a run that was killed
+    # does: which of the two left it is not known, so it is not deleted here.
     new = OUT / "res.new"
-    if new.exists():
-        shutil.rmtree(new)  # left from a run that was stopped
     try:
         new.mkdir()
+    except FileExistsError:
+        raise SystemExit(f"{new} is of another run, or left from one that was stopped: delete it "
+                         "if no other is going") from None
+    try:
+        if old.exists():
+            raise SystemExit(f"{old} is left from a run that was stopped: delete it, or move it "
+                             "back to res/ if that is gone")
+        archive = download(BASE.format("archive") + "res.tar.gz")
+        notice = base64.b64decode(download(BASE.format("") + "NOTICE?format=TEXT"))
         files = unpack(archive, new / "res")
         (new / "NOTICE").write_bytes(notice)
         try:
@@ -89,10 +92,10 @@ def main() -> None:
                     res.rename(new / "res")
                 old.rename(res)
             raise
+        if old.exists():
+            shutil.rmtree(old)
     finally:
         shutil.rmtree(new, ignore_errors=True)
-    if old.exists():
-        shutil.rmtree(old)
     print(f"wrote {files} files of {COMMIT} to {res.relative_to(ROOT)}")
 
 
