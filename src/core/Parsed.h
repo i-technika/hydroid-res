@@ -212,7 +212,7 @@ struct ParsedXmlAttribute {
 struct ParsedXmlFile {
   ResType type = ResType::Anim;
   Config config;
-  std::string path;  // FileRef::path
+  std::string name;  // of its resource
   std::vector<ParsedXmlAttribute> attributes;
 };
 
