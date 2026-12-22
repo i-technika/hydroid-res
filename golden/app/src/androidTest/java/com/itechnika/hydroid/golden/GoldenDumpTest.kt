@@ -101,6 +101,9 @@ class GoldenDumpTest {
         val longSide = smallestWidthDp * 16 / 9
         screenWidthDp = if (landscape) longSide else smallestWidthDp
         screenHeightDp = if (landscape) smallestWidthDp else longSide
+        // An emulator with hw.keyboard=yes has a keyboard with a d-pad, with no it has none (#289).
+        navigation = Configuration.NAVIGATION_NONAV
+        navigationHidden = Configuration.NAVIGATIONHIDDEN_YES
     }
 
     /** 7 densities x 3 languages x night x orientation x 3 smallest widths. */
