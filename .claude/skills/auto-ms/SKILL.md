@@ -32,7 +32,7 @@ disable-model-invocation: true
 | 단계 PR 리뷰(`/open-ms` 6단계) | 영역별 2~3명 | `/open-ms`대로 | 1명 |
 | 쓰는 때 | 빨리 끝내야 할 때 | 평소 | 사용량을 아낄 때 |
 
-- **강도로 바뀌지 않는 것**: 로컬 Debug·Release 빌드와 `ctest`, clang-format, quick·full CI, 9단계 무결성
+- **강도로 바뀌지 않는 것**: Debug·Release 빌드와 `ctest`(로컬, 또는 아래 **CI**로 대신), clang-format, quick·full CI, 9단계 무결성
   검증, 4단계 종합 리뷰. 사용량을 줄이려고 검사를 빼지 않는다.
 - **가벼운 PR**(최소에서만): 바뀐 것이 주석·문서·문구뿐이고, 코드·테스트·golden·CI·CMake·스크립트·
   `.claude/`는 하나도 바뀌지 않은 PR. PR 본문에 `가벼운 PR: 리뷰 생략`과 근거를 적는다.
@@ -203,6 +203,17 @@ disable-model-invocation: true
 - 머지하고 이슈를 닫으면 자기가 만든 worktree만 `git worktree remove`로 지운다. 안에 junction이 있으면
   먼저 junction을 지운다(따라 들어가 원본을 비운다). 브랜치는 지우지 않는다.
 
+## CI
+
+- 이 저장소는 공개라서 CI는 **GitHub Actions의 호스트 러너**(`ubuntu-*`, `windows-*`, `macos-*`)만 쓴다.
+  자체 러너(`self-hosted`)는 쓰지 않는다. 다른 사람의 PR이 이 PC에서 코드를 돌릴 수 있게 되기 때문이다.
+- 표준 호스트 러너는 공개 저장소에서 무료이므로, 비용 때문에 CI를 줄이지 않는다.
+- **로컬 빌드를 대신하기**: 메모리가 모자라 이 PC에서 빌드할 수 없으면 커밋을 push하고
+  `gh workflow run ci.yml -f scope=full --ref <브랜치>`를 돌린다. `core (windows-2022)`와
+  `core (windows-2022, release)`가 로컬의 Debug·Release 빌드와 `ctest`를 대신한다. 9단계 표의 "로컬 빌드·테스트"는
+  그 실행이 HEAD에서 모두 통과한 것으로 채우고, PR의 테스트 항목에 실행 링크와 함께 그렇게 적는다.
+  리뷰어에게도 빌드하지 말고 그 실행의 로그를 보라고 알린다.
+
 ## 여러 세션이 쓰는 PC
 
 - 빌드·에뮬레이터를 시작하기 전에 남은 메모리를 본다. 실제 메모리와 가상 메모리 가운데 하나라도 8GB보다
@@ -210,9 +221,10 @@ disable-model-invocation: true
   ```
   Get-CimInstance Win32_OperatingSystem | ForEach-Object { '{0:n1} {1:n1}' -f ($_.FreePhysicalMemory/1MB), ($_.FreeVirtualMemory/1MB) }
   ```
-  그동안 빌드가 필요 없는 일(이슈 읽기, 설계, 문서 이슈)을 하고, 그런 일도 없으면 남은 메모리가 8GB를 넘을 때까지
-  기다리는 명령을 백그라운드로 돌려 끝날 때 깨어난다.
-- 다른 세션이 무거운 작업을 미뤄 달라고 하면 여유가 생겼다고 할 때까지 미룬다.
+  기다리지 않고 아래 **CI**의 방법으로 GitHub Actions에서 빌드·테스트한다. golden 덤프처럼 이 PC의 에뮬레이터가
+  꼭 필요한 이슈만 뒤로 미루고, 그것만 남았으면 남은 메모리가 8GB를 넘을 때까지 기다리는 명령을 백그라운드로
+  돌려 끝날 때 깨어난다.
+- 다른 세션이 무거운 작업을 미뤄 달라고 하면 여유가 생겼다고 할 때까지 이 PC에서는 하지 않는다(CI는 쓴다).
 - 최대에서는 `cmake --build`의 `--parallel`을 `--parallel 4`로 줄인다. 빌드는 백그라운드로 돌릴 때도
   `run_in_background`로 하고, 명령 끝에 `&`를 붙이지 않는다.
 - 프로세스는 자기가 띄운 것만 번호(PID)로 끝낸다. 이름으로 한꺼번에 끝내지 않는다.
