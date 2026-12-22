@@ -933,6 +933,26 @@ CASES = {
                                                  "</declare-styleable><declare-styleable name='T'>"
                                                  "<attr name='com.probe:a' format='integer'/>"
                                                  "</declare-styleable>"),
+    # A value may be a reference to a styleable, but an APK holds no styleable, so the dump has the
+    # id where it has the name of any other resource (#326).
+    "styleable-ref": values("<declare-styleable name='V'/><item type='string' name='s'>@styleable/V</item>"
+                            "<string name='t'>@*com.probe:styleable/V</string><string name='u'>@string/s</string>"
+                            "<item type='color' name='c'>@styleable/V</item>"
+                            "<item type='style' name='T'>@styleable/V</item>"),
+    "styleable-ref-array": values("<declare-styleable name='V'/><array name='r'><item>@styleable/V</item>"
+                                  "<item>@array/r</item></array>"),
+    "styleable-ref-plurals": values("<declare-styleable name='V'/><plurals name='p'>"
+                                    "<item quantity='one'>@styleable/V</item><item quantity='other'>x</item></plurals>"),
+    "styleable-ref-style": values("<declare-styleable name='V'><attr name='a' format='color'/></declare-styleable>"
+                                  "<style name='S'><item name='a'>@styleable/V</item></style>"),
+    "styleable-ref-style-parent": values("<declare-styleable name='V'/><style name='S' parent='@styleable/V'/>"),
+    "styleable-ref-public": values("<public type='styleable' name='V' id='0x7f0a0000'/><declare-styleable name='V'/>"
+                                   "<item type='string' name='s'>@styleable/V</item>"),
+    # One that is a reference itself is left out too.
+    "styleable-ref-to-item": values("<declare-styleable name='V'/><item type='styleable' name='W'>@styleable/V</item>"
+                                    "<item type='string' name='s'>@styleable/W</item>"),
+    "styleable-ref-in-xml": layout("app:a='@styleable/V'", "<declare-styleable name='V'><attr name='a'/>"
+                                                           "</declare-styleable><attr name='a'/>"),
 
     # Styles.
     "style-parents": values("<style name='A'/><style name='B' parent='A'/><style name='C' parent='@style/A'/>"
@@ -1515,6 +1535,42 @@ CASES = {
     "framework-style-enum": values("<style name='S'><item name='android:orientation'>sideways</item></style>"),
     "framework-styleable": values("<declare-styleable name='V'><attr name='android:text'/><attr name='own'/>"
                                   "<attr name='android:id'/></declare-styleable><attr name='own'/>"),
+    # aapt2 reads a package it links against from its APK, which has no styleables, so that not even
+    # a private reference finds one; one of the package itself it does find (#295).
+    "framework-ref-styleable": values("<item type='string' name='s'>@android:styleable/View</item>"),
+    "framework-ref-styleable-private": values("<item type='string' name='s'>@*android:styleable/View</item>"),
+    "framework-ref-styleable-private-xml": layout("x='@*android:styleable/View'"),
+    "ref-styleable-own": layout("x='@styleable/V'",
+                                "<attr name='a'/><declare-styleable name='V'><attr name='a'/></declare-styleable>"),
+    # What an attribute of more than one format expects: each by name, with a space between, where
+    # "(attr) reference|color" has them in another order (#296).
+    "framework-style-formats": values("<style name='S'><item name='android:background'>foo</item></style>"),
+    "style-formats": values("<attr name='a' format='reference|integer|boolean|color|float|dimension|fraction'/>"
+                            "<style name='S'><item name='a'>foo</item></style>"),
+    "style-formats-enum": values("<attr name='a' format='reference|integer|color'><enum name='x' value='1'/></attr>"
+                                 "<style name='S'><item name='a'>foo</item></style>"),
+    "style-formats-flags": values("<attr name='a' format='reference|float'><flag name='x' value='1'/></attr>"
+                                  "<style name='S'><item name='a'>foo</item></style>"),
+    "style-formats-styled": values("<attr name='a' format='integer|color'/>"
+                                   "<style name='S'><item name='a'>a<b>b</b></item></style>"),
+    # The enums of an attribute of another package are in the order of their ids, where copy, which
+    # is public, comes before alias; those of one of the package itself by name (#297).
+    "framework-attr-enum-order": layout("android:pointerIcon='foo'"),
+    "attr-enum-order-own": layout("app:a='foo'", "<attr name='a'><enum name='b' value='2'/>"
+                                                 "<enum name='z' value='1'/></attr>"
+                                                 "<public type='id' name='z' id='0x7f030000'/>"),
+    # Link merges an XML file before what its <aapt:attr>s hold, and those in the order compile made
+    # them, 2 before 10, and stops at the first that conflicts (#302).
+    "merge-inline-attr-files": {"xml/a.txt": inline("<aapt:attr name='x'><b/></aapt:attr>"),
+                                "xml/a.xml": inline("<aapt:attr name='x'><b/></aapt:attr>")},
+    "merge-inline-attr-order": {"xml/$a__10.xml": "<a/>", "xml/$a__2.xml": "<a/>",
+                                "xml/a.xml": inline("<b><aapt:attr name='x'><c/></aapt:attr></b>" * 11)},
+    # XML files are linked in the order of the names of their resources, not of their paths, where
+    # the '-' of a-b.xml comes before the '.' of a.xml (#303).
+    "xml-link-order-by-name": {"drawable/a-b.xml": "<a x='@string/second'/>",
+                               "drawable/a.xml": "<a x='@string/first'/>"},
+    "xml-link-order-by-name-no-extension": {"xml/a-b": "<a x='@string/second'/>",
+                                            "xml/a.xml": "<a x='@string/first'/>"},
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
     # By an id it had while staged a resource is not named; by its name it has its own.
