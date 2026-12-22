@@ -169,6 +169,12 @@ if(TARGET hydroid-rc)
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-references"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcReferences.cmake)
+  # It takes the feature flags a folder names, as aapt2 does (#309).
+  add_test(NAME HydroidRc.TakesFeatureFlags
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-feature-flags"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcFeatureFlags.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
   if(WIN32)
     add_test(NAME HydroidRc.FailsOnNonUnicodeArgument
