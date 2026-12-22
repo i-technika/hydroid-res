@@ -600,10 +600,9 @@ class Parser {
       item.literal = t == "@null" ? Value::null() : Value::empty();
       return true;
     }
-    std::optional<ParsedReference> ref = parseReference(raw);
     // @+id/ of a name no id can have is not a reference: <string>@+id/1x</string> is that text.
-    if (ref && ref->create && !isValidEntryName(ref->name.entry)) ref.reset();
-    if (ref) {
+    if (std::optional<ParsedReference> ref = parseReference(raw);
+        ref && (!ref->create || isValidEntryName(ref->name.entry))) {
       // The id is in the package as written, not resolved as the reference is, as
       // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
       // (#131). The one of @+id.x/ is not made: no table has its type (#293).
