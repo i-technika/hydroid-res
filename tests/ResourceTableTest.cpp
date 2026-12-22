@@ -1038,13 +1038,115 @@ TEST(ResourceTable, NamesDoNotStartWithADashOrADot) {
     for (const Diagnostic& d : errors) got.emplace_back(d.line, d.message);
     EXPECT_EQ(got, expected) << errorsOf(errors);
   }
+}
 
-  // No id, and no dimension.
-  TempDir dir;
-  ResourceTable table;
-  std::vector<Diagnostic> errors;
-  EXPECT_FALSE(
-      load(table, dir, values("<dimen name='d'>@+id/-a</dimen>"), "com.example", 0x7f, &errors));
+// The name of @+id/-a in a values file is an error that fails nothing: the text is then no
+// reference, which fails only where text cannot be. It is given with any error that fails the
+// folder, of compile or of link (#339). Every error aapt2 37.0.0 gives of each, in order, but for
+// those that only say what failed.
+TEST(ResourceTable, InvalidNameOfANewIdInAValuesFile) {
+  const LoadOptions options{{{"com.example.off", false}}};
+  const auto values = [](const std::string& body) {
+    return "<resources xmlns:android='http://schemas.android.com/apk/res/android'>" + body +
+           "</resources>";
+  };
+  const auto named = [](const std::string& where, const std::string& name,
+                        const std::string& entry) {
+    return where + ": resource '" + name + "' has invalid entry name '" + entry + "'";
+  };
+  struct Case {
+    std::vector<std::pair<std::string, std::string>> files;
+    std::vector<std::string> errors;
+  };
+  const std::vector<Case> cases = {
+      // Each kind of value.
+      {{{"values/v.xml",
+         values("<string name='s'>@+id/-a</string>\n<dimen name='d'>@+id/-b</dimen>\n"
+                "<item type='id' name='i'>@+id/-c</item>\n<integer-array name='n'>\n"
+                "<item>@+id/-d</item></integer-array>\n<plurals name='p'>\n"
+                "<item quantity='one'>@+id/-e</item></plurals>\n<style name='S'>\n"
+                "<item name='a'>@+id/-f</item></style>\n"
+                "<item type='layout' name='l'>@+id/-g</item>")}},
+       {named("v.xml:1", "id/-a", "-a"), named("v.xml:2", "id/-b", "-b"), "v.xml:2: invalid dimen",
+        named("v.xml:3", "id/-c", "-c"),
+        "v.xml:3: <item> inner element must either be a resource reference or empty",
+        named("v.xml:5", "id/-d", "-d"), "v.xml:5: could not parse array item",
+        named("v.xml:7", "id/-e", "-e"), named("v.xml:9", "id/-f", "-f"),
+        named("v.xml:10", "id/-g", "-g"),
+        "v.xml:10: invalid value for type 'layout'. Expected a reference"}},
+      // A package and a type of its own, in the type or the name.
+      {{{"values/v.xml",
+         values("<string name='r'>@+foo:id/-a</string>\n<string name='s'>@+id.x/-a</string>\n"
+                "<string name='t'>@+id/string/com.example:-a</string>\n"
+                "<string name='u'>@+com.example:id/-a</string>\n<dimen name='d'>x</dimen>")}},
+       {named("v.xml:1", "foo:id/-a", "-a"), named("v.xml:2", "id.x/-a", "-a"),
+        named("v.xml:3", "string/com.example:id/-a", "-a"), named("v.xml:4", "id/-a", "-a"),
+        "v.xml:5: invalid dimen"}},
+      // Among the errors of the table of the file.
+      {{{"values/v.xml",
+         values("<string name='s'>s</string>\n<string name='s'>@+id/-a</string>\n"
+                "<string name='-t'>@+id/-b</string>\n<public type='id' name='-c'/>\n"
+                "<string name='u'>@+id/-d</string>")}},
+       {named("v.xml:2", "id/-a", "-a"),
+        "v.xml:2: duplicate value for resource 'string/s' with config ''",
+        named("v.xml:3", "id/-b", "-b"), named("v.xml:3", "string/-t", "-t"),
+        named("v.xml:4", "id/-c", "-c"), named("v.xml:5", "id/-d", "-d")}},
+      // Of a flag that is off, of another product, and before and after a flag with no value.
+      {{{"values/v.xml",
+         values("<string name='s' android:featureFlag='com.example.off'>@+id/-a</string>\n"
+                "<dimen name='d' android:featureFlag='com.example.off'>@+id/-b</dimen>\n"
+                "<string name='t' product='tablet'>@+id/-c</string>\n<array name='x'>\n"
+                "<item android:featureFlag='com.example.no'>@+id/-d</item></array>\n"
+                "<string name='u' android:featureFlag='com.example.no'>@+id/-e</string>")}},
+       {named("v.xml:1", "id/-a", "-a"), named("v.xml:2", "id/-b", "-b"), "v.xml:2: invalid dimen",
+        named("v.xml:3", "id/-c", "-c"), named("v.xml:5", "id/-d", "-d"),
+        "v.xml:5: Resource flag value undefined: 'com.example.no'",
+        "v.xml:6: Resource flag value undefined: 'com.example.no'"}},
+      // Of other files, the XML file of which has an id that does fail it.
+      {{{"layout/l.xml", "<a x='@+id/-b'/>"},
+        {"values/a.xml", values("<dimen name='d'>x</dimen>")},
+        {"values/v.xml", values("<string name='s'>@+id/-a</string>")},
+        {"values/w.xml", values("<dimen name='e'>x</dimen>")}},
+       {"l.xml:1: id 'id/-b' has an invalid entry name", "a.xml:1: invalid dimen",
+        named("v.xml:1", "id/-a", "-a"), "w.xml:1: invalid dimen"}},
+      // With the errors of link: of values, of XML files, of merging, and of products.
+      {{{"values/a.xml", values("<string name='r'>@string/no</string>")},
+        {"values/v.xml",
+         values("<string name='s'>@+id/-a</string>\n<string name='t'>@string/no</string>")}},
+       {named("v.xml:1", "id/-a", "-a"), "a.xml:1: resource string/no not found",
+        "v.xml:2: resource string/no not found"}},
+      {{{"layout/l.xml", "<a x='@string/no'/>"},
+        {"values/v.xml", values("<string name='s'>@+id/-a</string>")}},
+       {named("v.xml:1", "id/-a", "-a"), "l.xml:1: resource string/no not found"}},
+      {{{"values/a.xml", values("<string name='s'>@+id/-a</string>")},
+        {"values/v.xml", values("<string name='s'>@+id/-b</string>")}},
+       {named("a.xml:1", "id/-a", "-a"), named("v.xml:1", "id/-b", "-b"),
+        "v.xml:1: resource 'string/s' has a conflicting value for configuration ()"}},
+      {{{"values/v.xml", values("<string name='s' product='tablet'>@+id/-a</string>")}},
+       {named("v.xml:1", "id/-a", "-a"),
+        "v.xml:1: no default product defined for resource string/s"}},
+      // Alone, in text: no error at all.
+      {{{"values/v.xml",
+         values("<string name='s'>@+id/-a</string><string name='t'>@+foo:id/-a</string>"
+                "<string name='u' android:featureFlag='com.example.off'>@+id/-a</string>"
+                "<string name='s' product='tablet'>@+id/-b</string>")}},
+       {}},
+  };
+  for (const auto& [files, expected] : cases) {
+    SCOPED_TRACE(files.back().second);
+    TempDir dir;
+    for (const auto& [path, text] : files) dir.write("res/" + path, text);
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    EXPECT_EQ(table.addPackage(dir.path() / "res", "com.example", 0x7f, options, &errors),
+              expected.empty());
+    std::vector<std::string> got;
+    for (const Diagnostic& d : errors) {
+      got.push_back(d.file.filename().string() + ":" + std::to_string(d.line) + ": " + d.message);
+    }
+    EXPECT_EQ(got, expected) << errorsOf(errors);
+    EXPECT_FALSE(table.find("com.example:id/-a"));
+  }
 }
 
 // Those of `codePoints` that no name can have after `before`: the names that fail of an id for
@@ -2638,6 +2740,10 @@ TEST(ResourceTable, XmlFileWithDollarInItsNameOfALoadedPackage) {
                "<y android:zz='1'\n app:zz='1'/></x>"),
       (Errors{"1: resource string/s not found" + inAndroid, "1: attribute a not found" + inAndroid,
               "3: attribute zz not found" + inAndroid, "3: attribute zz not found" + inAndroid}));
+  // aapt2 looks for a macro in that package too (#345).
+  EXPECT_EQ(errorsIn("android$b.xml", "p='@macro/m'\n q='@macro.x/m'/>"),
+            (Errors{"1: failed to find definition for macro/m" + inAndroid,
+                    "1: failed to find definition for macro.x/m" + inAndroid}));
   EXPECT_EQ(errorsIn("android$b.xml", "><aapt:attr name='android:text'><v/></aapt:attr></x>"),
             Errors{"1: resource drawable/$android$b__0 not found" + inAndroid});
 
@@ -2652,7 +2758,11 @@ TEST(ResourceTable, XmlFileWithDollarInItsNameOfALoadedPackage) {
       {"p='@a:string/s'", "resource string/s not found" + inA},
       {"p='@+id/i'", "resource id/i not found" + inA},
       {"p='@styleable/V'", "resource styleable/V not found" + inA},
+      {"p='@macro/m'", "failed to find definition for macro/m" + inA},
+      {"p='@a:macro/m'", "failed to find definition for macro/m" + inA},
       // Not of that package.
+      {"p='@com.one:macro/m'", "failed to find definition for macro/m"},
+      {"p='@com.no:macro/m'", "failed to find definition for com.no:macro/m"},
       {"p='@com.one:string/zz'", "resource string/zz not found"},
       {"android:zz='1'", "attribute android:zz not found"},
       {"p='@com.no:string/zz'",
@@ -2663,9 +2773,10 @@ TEST(ResourceTable, XmlFileWithDollarInItsNameOfALoadedPackage) {
   }
 
   // A file with no '$' in its name.
-  EXPECT_EQ(errorsIn("d.xml", "app:zz='1' a:zz='1' p='@string/zz' q='@a:string/s'/>"),
+  EXPECT_EQ(errorsIn("d.xml", "app:zz='1' a:zz='1' p='@string/zz' q='@a:string/s' r='@macro/m'/>"),
             (Errors{"1: resource string/zz not found", "1: resource a:string/s not found",
-                    "1: attribute zz not found", "1: attribute a:zz not found"}));
+                    "1: failed to find definition for macro/m", "1: attribute zz not found",
+                    "1: attribute a:zz not found"}));
 }
 
 // `depth` times `open` and then `close`, with `body` in the middle.

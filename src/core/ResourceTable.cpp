@@ -89,7 +89,7 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
                        std::to_string(id) + " is already loaded");
   }
   std::optional<Package> loaded;
-  if (diag.empty()) {
+  if (!diag.failed()) {
     detail::ParsedFolder folder;
     // Compile goes on past an error of reading, which it gives among those of each file's table,
     // where it was read (#156).
