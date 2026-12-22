@@ -83,21 +83,25 @@ std::string dumpOf(const Package& package) {
   return out.str();
 }
 
-void expectDumpsLikeAapt2(const char* res, const char* package, const char* golden) {
-  ResourceTable table;
+// `res`, loaded into `table`, dumps as `golden` has it.
+void expectDumpsLikeAapt2(ResourceTable table, const char* res, const char* package,
+                          const char* golden) {
   std::vector<Diagnostic> errors;
   ASSERT_TRUE(table.addPackage(res, package, kAppPackageId, &errors)) << errorsOf(errors);
-  const std::string difference = firstDifference(goldenDump(golden), dumpOf(table));
+  const std::string difference =
+      firstDifference(goldenDump(golden), dumpOf(*table.package(package)));
   EXPECT_TRUE(difference.empty()) << res << ": " << difference;
 }
 
 // Every kind of value and file, configurations in their order, ids, styles and attributes.
 TEST(Aapt2Table, GoldenTableDumpsLikeAapt2) {
-  expectDumpsLikeAapt2(HYDROID_TABLE_RES_DIR, "com.itechnika.hydroid.table", HYDROID_AAPT2_TABLE);
+  expectDumpsLikeAapt2(ResourceTable(), HYDROID_TABLE_RES_DIR, "com.itechnika.hydroid.table",
+                       HYDROID_AAPT2_TABLE);
 }
 
+// The golden app's, which names what is in the framework.
 TEST(Aapt2Table, GoldenAppDumpsLikeAapt2) {
-  expectDumpsLikeAapt2(HYDROID_TEST_RES_DIR, "com.itechnika.hydroid.golden",
+  expectDumpsLikeAapt2(frameworkTable(), HYDROID_TEST_RES_DIR, "com.itechnika.hydroid.golden",
                        HYDROID_AAPT2_APP_TABLE);
 }
 

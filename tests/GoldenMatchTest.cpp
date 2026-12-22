@@ -1,11 +1,14 @@
-// Golden check for matching: for every device condition of golden/data, the value hydroid picks
-// of each resource of the golden app against the one Android resolved on the emulator, and the
-// locale it reads the resources in. The pick_ strings of the app's values*/match.xml say which
-// folder they are in, so a value picked from another folder shows as its name.
+// Golden check for matching and references: for every device condition of golden/data, the value
+// hydroid picks of each resource of the golden app, with its references followed into the
+// framework, against the one Android resolved on the emulator, and the locale it reads the
+// resources in. The pick_ strings of the app's values*/match.xml say which folder they are in, so
+// a value picked from another folder shows as its name. The fw_ resources of its
+// values*/framework.xml lead to what is in the framework.
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -13,7 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "Framework.h"
 #include "GoldenUtil.h"
+#include "TempDir.h"
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/Resources.h"
 
@@ -26,15 +31,16 @@ using test::goldenDevice;
 
 constexpr const char* kPackage = "com.itechnika.hydroid.golden";
 
+constexpr int kTypeAttribute = 2;    // TypedValue.TYPE_ATTRIBUTE
 constexpr int kTypeString = 3;       // TypedValue.TYPE_STRING
 constexpr int kTypeDimension = 5;    // TypedValue.TYPE_DIMENSION
 constexpr int kTypeFraction = 6;     // TypedValue.TYPE_FRACTION
 constexpr int kTypeIntBoolean = 18;  // TypedValue.TYPE_INT_BOOLEAN
 
-// The golden app's res/, as hydroid loads it.
+// The framework's res/ and the golden app's, as hydroid loads them.
 const ResourceTable& table() {
   static const ResourceTable t = [] {
-    ResourceTable loaded;
+    ResourceTable loaded = test::frameworkTable();
     std::vector<Diagnostic> errors;
     EXPECT_TRUE(loaded.addPackage(HYDROID_TEST_RES_DIR, kPackage, kAppPackageId, &errors))
         << (errors.empty() ? std::string() : errors[0].message);
@@ -43,8 +49,8 @@ const ResourceTable& table() {
   return t;
 }
 
-// A value as TypedValue has it: its type and data, and the text of a string, whose data is only
-// its place in a pool.
+// A value as TypedValue has it: its type and data, and the text of a string, or the path of a
+// file, whose data is only its place in a pool.
 struct Resolved {
   int type = 0;
   uint32_t data = 0;
@@ -52,13 +58,16 @@ struct Resolved {
 };
 
 // The value `resources` picks of `id`, with its references followed, as the golden app has it of
-// Resources.getValue(id, value, true).
+// Resources.getValue(id, value, true). A reference to an attribute, which takes a theme to follow,
+// Android gives as TYPE_ATTRIBUTE and the id of the attribute, and hydroid as an AttrRef of it.
 std::optional<Resolved> resolve(const Resources& resources, ResId id) {
   const std::optional<ResolvedValue> found = resources.getValue(id);
   if (!found) return std::nullopt;
   const Value& v = found->value;
   switch (v.kind()) {
     case ValueKind::String: return Resolved{kTypeString, 0, found->package->strings.at(v.index())};
+    case ValueKind::File: return Resolved{kTypeString, 0, found->package->files.at(v.index()).path};
+    case ValueKind::AttrRef: return Resolved{kTypeAttribute, v.ref(), {}};
     case ValueKind::Color: return Resolved{static_cast<int>(v.colorFormat()), v.argb(), {}};
     case ValueKind::Dimension: return Resolved{kTypeDimension, v.complexData(), {}};
     case ValueKind::Fraction: return Resolved{kTypeFraction, v.complexData(), {}};
@@ -85,86 +94,103 @@ std::string localeKey(const Config& c) {
   return toString(locale);
 }
 
-struct Stats {
+// The completion criterion of steps 5 and 6: hydroid picks what Android picked, under every
+// condition, and follows the references in it to what Android did, those to the framework included.
+TEST(GoldenMatch, PicksWhatAndroidPicked) {
   size_t conditions = 0;
   size_t values = 0;
-  // By pick_ string, the texts Android returned under some condition.
-  std::map<std::string, std::set<std::string>> picked;
-};
+  forEachGoldenCondition([&](const std::string& condition, const nlohmann::json& golden) {
+    SCOPED_TRACE(condition);
+    conditions++;
+    const GoldenDevice device = goldenDevice(golden.at("condition"));
+    Resources resources(table());
+    resources.setConfiguration(device.config, device.locales);
 
-// Checks every condition, once, and returns what it saw.
-const Stats& checkedGolden() {
-  static const Stats stats = [] {
-    Stats out;
-    forEachGoldenCondition([&](const std::string& condition, const nlohmann::json& golden) {
-      SCOPED_TRACE(condition);
-      out.conditions++;
-      const GoldenDevice device = goldenDevice(golden.at("condition"));
-      Resources resources(table());
-      resources.setConfiguration(device.config, device.locales);
+    // The locale Android put first is the one it read the resources in.
+    const std::string locales =
+        golden.at("condition").at("configuration").at("locales").get<std::string>();
+    const std::optional<Config> first = parseLanguageTag(locales.substr(0, locales.find(',')));
+    ASSERT_TRUE(first) << locales;
+    EXPECT_EQ(localeKey(resources.configuration()), localeKey(*first))
+        << "of " << golden.at("condition").at("requestedLocales");
 
-      // The locale Android put first is the one it read the resources in.
-      const std::string locales =
-          golden.at("condition").at("configuration").at("locales").get<std::string>();
-      const std::optional<Config> first = parseLanguageTag(locales.substr(0, locales.find(',')));
-      ASSERT_TRUE(first) << locales;
-      EXPECT_EQ(localeKey(resources.configuration()), localeKey(*first))
-          << "of " << golden.at("condition").at("requestedLocales");
+    for (const auto& [key, v] : golden.at("values").items()) {
+      SCOPED_TRACE(key);
+      values++;
+      const size_t slash = key.find('/');
+      const std::optional<ResType> type = parseResType(key.substr(0, slash));
+      ASSERT_TRUE(type);
+      const std::optional<ResId> id = table().find(kPackage, *type, key.substr(slash + 1));
+      ASSERT_TRUE(id);
+      // The id aapt2 gave it in the app.
+      EXPECT_EQ(*id, std::stoul(v.at("id").get<std::string>(), nullptr, 16));
 
-      for (const auto& [key, v] : golden.at("values").items()) {
-        SCOPED_TRACE(key);
-        out.values++;
-        const size_t slash = key.find('/');
-        const std::optional<ResType> type = parseResType(key.substr(0, slash));
-        ASSERT_TRUE(type);
-        const std::optional<ResId> id = table().find(kPackage, *type, key.substr(slash + 1));
-        ASSERT_TRUE(id);
-        // The id aapt2 gave it in the app.
-        EXPECT_EQ(*id, std::stoul(v.at("id").get<std::string>(), nullptr, 16));
-
-        const std::optional<Resolved> resolved = resolve(resources, *id);
-        ASSERT_TRUE(resolved) << "no value picked";
-        const int goldenType = v.at("type").get<int>();
-        EXPECT_EQ(resolved->type, goldenType);
-        if (goldenType == kTypeString) {
-          const std::string text = v.at("string").get<std::string>();
-          EXPECT_EQ(resolved->text, text);
-          if (key.rfind("string/pick_", 0) == 0) out.picked[key.substr(slash + 1)].insert(text);
-        } else {
-          EXPECT_EQ(resolved->data, static_cast<uint32_t>(v.at("data").get<int64_t>()));
-        }
+      const std::optional<Resolved> resolved = resolve(resources, *id);
+      ASSERT_TRUE(resolved) << "no value picked";
+      const int goldenType = v.at("type").get<int>();
+      EXPECT_EQ(resolved->type, goldenType);
+      if (goldenType == kTypeString) {
+        EXPECT_EQ(resolved->text, v.at("string").get<std::string>());
+      } else {
+        EXPECT_EQ(resolved->data, static_cast<uint32_t>(v.at("data").get<int64_t>()));
       }
-    });
-    return out;
-  }();
-  return stats;
-}
-
-// The completion criterion of step 5: hydroid picks what Android picked, under every condition.
-TEST(GoldenMatch, PicksWhatAndroidPicked) {
-  const Stats& stats = checkedGolden();
+    }
+  });
   // The matrix of 7 densities x 3 languages x night x orientation x 3 smallest widths, the
   // extras of GoldenDumpTest.kt, one for each thing the matrix does not vary, and the three
   // grammatical genders, which it sets for the whole app.
-  EXPECT_EQ(stats.conditions, 252u + 125u + 3u);
-  // Every resource of the app's values, under every condition.
+  EXPECT_EQ(conditions, 252u + 125u + 3u);
+  // Every resource of the app but its <attr>, which has no value, under every condition.
   size_t resources = 0;
-  for (const TypeTable& type : table().package(kPackage)->types) resources += type.entries.size();
-  EXPECT_EQ(stats.values, stats.conditions * resources);
+  for (const TypeTable& type : table().package(kPackage)->types) {
+    if (type.type != ResType::Attr) resources += type.entries.size();
+  }
+  EXPECT_EQ(values, conditions * resources);
+}
+
+// The texts, or else the types and data, that Android gave the resources of the app whose key, as
+// "string/pick_night", `wanted` takes, by the key, under all the conditions.
+template <typename Wanted>
+std::map<std::string, std::set<std::string>> goldenValues(Wanted&& wanted) {
+  std::map<std::string, std::set<std::string>> out;
+  forEachGoldenCondition([&](const std::string&, const nlohmann::json& golden) {
+    for (const auto& [key, v] : golden.at("values").items()) {
+      if (!wanted(key)) continue;
+      const int type = v.at("type").get<int>();
+      out[key].insert(type == kTypeString ? v.at("string").get<std::string>()
+                                          : std::to_string(type) + ":" + v.at("data").dump());
+    }
+  });
+  return out;
 }
 
 // Every value of a pick_ string is there to be picked under some condition: one that never is
 // checks nothing. Those that Android never picks are listed with the reason.
 TEST(GoldenMatch, EveryFolderIsPickedSomewhere) {
-  const Stats& stats = checkedGolden();
+  const std::map<std::string, std::set<std::string>> golden =
+      goldenValues([](const std::string& key) { return key.rfind("string/pick_", 0) == 0; });
+  // The match.xml files alone, which hold the pick_ strings and name nothing of the framework, as
+  // that takes seconds to load.
+  test::TempDir dir;
+  for (const auto& folder : std::filesystem::directory_iterator(HYDROID_TEST_RES_DIR)) {
+    const std::filesystem::path file = folder.path() / "match.xml";
+    if (!std::filesystem::exists(file)) continue;
+    const std::filesystem::path copy = dir.path() / "res" / folder.path().filename();
+    std::filesystem::create_directories(copy);
+    std::filesystem::copy_file(file, copy / "match.xml");
+  }
+  ResourceTable strings;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(strings.addPackage(dir.path() / "res", kPackage, kAppPackageId, &errors))
+      << (errors.empty() ? std::string() : errors[0].message);
   std::map<std::string, std::set<std::string>> never;
-  const Package& package = *table().package(kPackage);
+  const Package& package = *strings.package(kPackage);
+  EXPECT_EQ(golden.size(), package.type(ResType::String)->entries.size());
   for (const Entry& entry : package.type(ResType::String)->entries) {
-    if (entry.name.rfind("pick_", 0) != 0) continue;
-    const auto picked = stats.picked.find(entry.name);
+    const auto picked = golden.find("string/" + entry.name);
     for (const Candidate& candidate : entry.candidates) {
       const std::string& text = package.strings.at(candidate.value.index());
-      if (picked == stats.picked.end() || picked->second.count(text) == 0) {
+      if (picked == golden.end() || picked->second.count(text) == 0) {
         never[entry.name].insert(text);
       }
     }
@@ -206,6 +232,24 @@ TEST(GoldenMatch, EveryFolderIsPickedSomewhere) {
       {"pick_minor_version", {"default", "v36", "v37.1"}},
   };
   EXPECT_EQ(never, kNeverPicked);
+}
+
+// The resources of the framework that differ by night, screen, density or language did differ under
+// the conditions, so that following a reference to the wrong value of one shows.
+TEST(GoldenMatch, FrameworkValuesDifferByDevice) {
+  const std::set<std::string> differ = {
+      "color/fw_app_night",   // another resource of the framework by night
+      "color/fw_night",       // by night
+      "dimen/fw_width",       // by smallest width
+      "fraction/fw_size",     // by screen size
+      "drawable/fw_density",  // by density
+      "drawable/fw_density_reference",
+      "string/fw_cancel",  // by language
+  };
+  const std::map<std::string, std::set<std::string>> golden =
+      goldenValues([&](const std::string& key) { return differ.count(key) != 0; });
+  EXPECT_EQ(golden.size(), differ.size());
+  for (const auto& [key, values] : golden) EXPECT_GT(values.size(), 1u) << key;
 }
 
 }  // namespace
