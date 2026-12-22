@@ -175,8 +175,9 @@ class Resources {
   //     that is @style/B gives @style/B, and `id` the id of B.
   //   - A reference to an attribute, ?attr/x, is left as it is. It takes a theme (step 7).
   //   - @null and @empty are values as any other.
-  //   - A resource that names itself gives the reference to itself, and resources that name each
-  //     other the reference Android stops at, after twenty.
+  //   - A resource that names itself gives the reference to itself. Resources that name each other,
+  //     and references that go on after the first and twenty more, give the reference Android stops
+  //     at, and `id` the resource that holds it.
   // `density`, as candidateForDensity takes it, picks among the values of `id` alone, not of those
   // its references lead to. With `resolveRefs` false none is followed, as Android's flag has it.
   // `generation`, if given, is set to the generation the answer is of.
