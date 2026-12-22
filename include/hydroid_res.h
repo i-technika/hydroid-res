@@ -28,8 +28,8 @@ HYDROID_RES_API const char* hydroid_res_version(void);
 /* ---- The table ----
  *
  * As ResourceTable: the packages loaded from res/ folders, with the ids aapt2 gives them. It may
- * not change, by hydroid_res_table_add_package, while another thread uses it or a
- * hydroid_res_resources of it. */
+ * not change, by hydroid_res_table_add_package or hydroid_res_table_add_framework, while another
+ * thread uses it or a hydroid_res_resources of it. */
 typedef struct hydroid_res_table hydroid_res_table;
 
 /* An empty table, or NULL if there is no memory for one. */
@@ -139,12 +139,13 @@ typedef enum hydroid_res_value_kind {
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
  *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
  *     XML, 2 a PNG. `source` is where it is in the res/ folder that hydroid_res_table_add_package
- *     read for the package of `id` (its high byte), its folder and name in UTF-8 with '/'
- *     ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined to that
- *     folder.
+ *     or hydroid_res_table_add_framework read for the package of `id` (its high byte), or from
+ *     hydroid_res_resources_resolved_value for that of `resolved_id`, its folder and name in UTF-8
+ *     with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined
+ *     to that folder.
  * `data` and `format` are 0 for the other kinds, and `string` NULL. `source` is NULL but for FILE.
- * A string is the table's, and stays until the table changes (hydroid_res_table_add_package) or
- * goes. */
+ * A string is the table's, and stays until the table changes (hydroid_res_table_add_package,
+ * hydroid_res_table_add_framework) or goes. */
 typedef struct hydroid_res_value {
   hydroid_res_value_kind kind;
   uint32_t data;

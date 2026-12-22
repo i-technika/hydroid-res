@@ -148,7 +148,11 @@ struct ParsedAttr {
 };
 
 struct ParsedStyleable {
-  std::vector<ResName> attrs;
+  struct Attr {
+    ResName name;
+    int line = 0;  // of the <attr>, in the file of the <declare-styleable>
+  };
+  std::vector<Attr> attrs;
 };
 
 using ParsedValue = std::variant<ParsedItem, ParsedStyle, ParsedArray, ParsedPlurals, ParsedAttr,

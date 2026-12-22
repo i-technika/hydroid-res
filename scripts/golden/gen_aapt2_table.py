@@ -198,6 +198,13 @@ CASES = {
     "xml-link-missing-xml-folder-txt": {"xml/x.txt": '<a x="@string/missing"/>'},
     "xml-link-missing-drawable": {"drawable/d.xml": '<a x="@string/missing"/>'},
     "xml-link-missing-menu-in-config": {"menu-land/m.xml": '<menu x="@string/missing"/>'},
+    # Link takes the files by type, then configuration, and only then name (#319): the first error
+    # is that of drawable/b.xml, and with no such file that of drawable-land/, not of layout/.
+    "xml-link-missing-in-order": {"layout/a.xml": '<a x="@string/of_layout"/>',
+                                  "drawable-land/a.xml": '<a x="@string/of_drawable_land"/>',
+                                  "drawable/b.xml": '<a x="@string/of_drawable"/>'},
+    "xml-link-missing-by-type": {"layout/a.xml": '<a x="@string/of_layout"/>',
+                                 "drawable-land/b.xml": '<a x="@string/of_drawable_land"/>'},
     "xml-link-raw-not-linked": {"raw/r.xml": '<a x="@string/missing"/>'},
     "xml-link-text-not-linked": {"layout/l.xml": "<a>@string/missing</a>"},
     "xml-link-found": layout('x="@string/s" y="?attr/a" z="?a" w="@id/later" v="@+id/later" '
@@ -608,6 +615,15 @@ CASES = {
     "string-unbound-tag": values("<string name='q'>a<q:b>x</q:b></string>"),
     "string-nested-xliff": values("<string name='q'><xliff:g><xliff:g>x</xliff:g></xliff:g></string>"),
     "string-xliff-other": values("<string name='q'>a<xliff:x>b</xliff:x>c</string>"),
+    # Each xmlns is of the tag it is on and those in it, over that of the same prefix further out.
+    "string-tag-xmlns": values(
+        "<string name='q'>a<b xmlns='urn:u'>b<i>c</i><i xmlns=''>d<u>e</u></i><i>f</i></b><i>g</i></string>"
+        "<string name='r'><b xmlns:xliff='urn:u'><xliff:g>a<xliff:g>b</xliff:g></xliff:g></b><xliff:g>c</xliff:g></string>"
+        "<string name='s'><b xmlns:p='urn:z' xmlns:q='urn:y' p:k='1' q:k='2' xliff:k='3' k='4' xml:k='5'>"
+        "<b xmlns:p='urn:a' p:k='1' q:k='2' k='4'>a</b><b p:k='1' q:k='2'>b</b></b></string>"),
+    "string-tag-xmlns-nested-xliff": values(
+        "<string name='q'><xliff:g>a<b xmlns:xliff='urn:u'><xliff:g>b</xliff:g></b><i><xliff:g>c</xliff:g></i></xliff:g>"
+        "</string>"),
     "string-array-items": values("<string-array name='a'><item>%s %s</item><item>it\\'s</item>"
                                  "<item>@null</item></string-array>"),
     "string-array-apostrophe": values("<string-array name='a'><item>it's</item></string-array>"),
@@ -1483,6 +1499,11 @@ CASES = {
                              "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
     "flag-off-twice-other-flags": values("<string name='a' android:featureFlag='com.probe.off'>1</string>"
                                          "<string name='a' android:featureFlag='!com.probe.on'>2</string>"),
+    # Not twice, as they are of two products (#319).
+    "flag-off-twice-other-products": values(
+        "<string name='a' product='tablet' android:featureFlag='com.probe.off'>1</string>"
+        "<string name='a' product='default' android:featureFlag='com.probe.off'>2</string>"
+        "<string name='b'>b</string>"),
     "flag-off-twice-with-default": values("<string name='a'>default</string>"
                                           "<string name='a' android:featureFlag='com.probe.off'>1</string>"
                                           "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
@@ -1743,8 +1764,41 @@ CASES = {
                                "drawable/a.xml": "<a x='@string/first'/>"},
     "xml-link-order-by-name-no-extension": {"xml/a-b": "<a x='@string/second'/>",
                                             "xml/a.xml": "<a x='@string/first'/>"},
+    # A value of a flag that is on takes the place of an XML file, which link then does not link,
+    # though the ids it makes stay, and so do what its <aapt:attr>s hold, which it links (#329).
+    "flag-on-over-xml-file": {"xml/a.xml": "<a x='@string/missing' y='@+id/made'/>",
+                              **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-inline-attr": {
+        "xml/a.xml": inline("<b y='@string/missing'><aapt:attr name='x'><c/></aapt:attr></b>"),
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-inline-attr-missing": {
+        "xml/a.xml": inline("<b><aapt:attr name='x'><c y='@string/missing'/></aapt:attr></b>"),
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-of-other-config": {
+        "xml-land/a.xml": "<a x='@string/missing'/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-beside-other-config": {
+        "xml/a.xml": "<a x='@string/missing'/>", "xml-land/a.xml": "<a/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-off-beside-xml-file": {
+        "xml/a.xml": "<a x='@string/missing'/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.off'>@null</item>")},
+    # The references of a style's items are linked first, then its parent, then the attributes of
+    # the items with the rest of their values (#330).
+    "framework-style-ref-before-attr": values("<style name='S'><item name='nosuch'>@string/first</item>"
+                                              "<item name='android:background'>@string/second</item></style>"),
+    "style-ref-before-parent": values("<style name='S' parent='@style/nope'><item name='nosuch'>@string/first</item>"
+                                      "</style>"),
+    "style-ref-before-value": values("<attr name='a' format='integer'/><style name='S'><item name='a'>x</item>"
+                                     "<item name='a'>?attr/first</item></style>"),
+    "style-parent-before-attr": values("<style name='S' parent='nope'><item name='nosuch'>x</item></style>"),
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
+    # A prefix of an apk/prv/res/ namespace may name an attribute that is not public (#319).
+    "framework-inline-attr-private": {
+        "drawable/d.xml": "<a xmlns:aapt='http://schemas.android.com/aapt' "
+                          "xmlns:p='http://schemas.android.com/apk/prv/res/android'>"
+                          "<aapt:attr name='p:textEditSuggestionContainerLayout'><b/></aapt:attr></a>"},
     # By an id it had while staged a resource is not named; by its name it has its own.
     "framework-staged-attr": values("<item type='string' name='s'>?android:attr/shouldUseDefaultUnfoldTransition</item>"),
 }
@@ -1755,8 +1809,9 @@ CASE_FLAGS = {"com.probe.on": True, "com.probe.off": False}
 # The cases that are the package android, id 0x01, linked against nothing.
 ANDROID_CASES = {name for name in CASES if name.startswith("android-")}
 # The cases for which the C++ test loads framework/res first. aapt2 links every case but those of
-# android against PLATFORM's android.jar, which has the same resources, but hydroid takes the others
-# without it, as an app that names nothing in android needs none, and reading it takes time.
+# android against PLATFORM's android.jar, which has the same resources but for four private ones
+# (framework/README.md), but hydroid takes the others without it, as an app that names nothing in
+# android needs none, and reading it takes time.
 FRAMEWORK_CASES = {name for name in CASES if name.startswith("framework-")}
 
 
