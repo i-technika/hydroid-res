@@ -811,7 +811,8 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   std::set<Disabled> disabled;
   SourceFile file;
   // Each resource leaves the folder as it goes into the table of its file, as those of the
-  // framework take 100 MB in either (#310): the first one left is the `i`th of those read.
+  // framework take 100 MB in either (#310): the first one left is the `i`th of those read. MSVC's
+  // deque keeps the room of those taken from it, which is freed after the loop.
   std::deque<ParsedResource>& resources = folder.resources;
   for (size_t i = 0, s = 0;; i++) {
     for (; s < folder.symbols.size() && folder.symbols[s].position <= i; s++) {
@@ -905,6 +906,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     }
   }
   if (!diag.empty()) return std::nullopt;
+  std::deque<ParsedResource>().swap(resources);
   // Link opens the archive compile wrote before it merges anything, and fails on one that holds a
   // name twice with no other error (#158).
   for (const Diagnostic& d : folder.sameFlatName) diag.error({d.file, d.line}, d.message);

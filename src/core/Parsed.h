@@ -22,9 +22,9 @@
 
 namespace hydroid::res::detail {
 
-// The path of a file, which all that is read of it shares: a load keeps two for each value, of
-// which the framework has 240,000, and each copy of a std::filesystem::path takes memory of its
-// own (#310).
+// The path of a file, which its copies share, as all that is read of a values file does: a load
+// keeps two for each value, of which the framework has 240,000, and each copy of a
+// std::filesystem::path takes memory of its own (#310).
 class SourceFile {
  public:
   SourceFile() = default;
@@ -252,7 +252,7 @@ struct ParsedXmlFile {
 // What a res/ folder holds, in the order read: the resources of a file together, which the table
 // builder merges as aapt2 compile does the file before link merges the files (#88).
 struct ParsedFolder {
-  // A deque, as buildPackage frees each as it takes it from the front.
+  // A deque, as buildPackage takes each from the front, which frees it as it goes, but in MSVC.
   std::deque<ParsedResource> resources;
   std::vector<SymbolDecl> symbols;
   std::vector<ParsedXmlFile> xmlFiles;
