@@ -933,6 +933,26 @@ CASES = {
                                                  "</declare-styleable><declare-styleable name='T'>"
                                                  "<attr name='com.probe:a' format='integer'/>"
                                                  "</declare-styleable>"),
+    # A value may be a reference to a styleable, but an APK holds no styleable, so the dump has the
+    # id where it has the name of any other resource (#326).
+    "styleable-ref": values("<declare-styleable name='V'/><item type='string' name='s'>@styleable/V</item>"
+                            "<string name='t'>@*com.probe:styleable/V</string><string name='u'>@string/s</string>"
+                            "<item type='color' name='c'>@styleable/V</item>"
+                            "<item type='style' name='T'>@styleable/V</item>"),
+    "styleable-ref-array": values("<declare-styleable name='V'/><array name='r'><item>@styleable/V</item>"
+                                  "<item>@array/r</item></array>"),
+    "styleable-ref-plurals": values("<declare-styleable name='V'/><plurals name='p'>"
+                                    "<item quantity='one'>@styleable/V</item><item quantity='other'>x</item></plurals>"),
+    "styleable-ref-style": values("<declare-styleable name='V'><attr name='a' format='color'/></declare-styleable>"
+                                  "<style name='S'><item name='a'>@styleable/V</item></style>"),
+    "styleable-ref-style-parent": values("<declare-styleable name='V'/><style name='S' parent='@styleable/V'/>"),
+    "styleable-ref-public": values("<public type='styleable' name='V' id='0x7f0a0000'/><declare-styleable name='V'/>"
+                                   "<item type='string' name='s'>@styleable/V</item>"),
+    # One that is a reference itself is left out too.
+    "styleable-ref-to-item": values("<declare-styleable name='V'/><item type='styleable' name='W'>@styleable/V</item>"
+                                    "<item type='string' name='s'>@styleable/W</item>"),
+    "styleable-ref-in-xml": layout("app:a='@styleable/V'", "<declare-styleable name='V'><attr name='a'/>"
+                                                           "</declare-styleable><attr name='a'/>"),
 
     # Styles.
     "style-parents": values("<style name='A'/><style name='B' parent='A'/><style name='C' parent='@style/A'/>"
