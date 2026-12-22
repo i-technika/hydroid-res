@@ -1567,6 +1567,15 @@ CASES = {
     "flag-off-beside-xml-file": {
         "xml/a.xml": "<a x='@string/missing'/>",
         **values("<item type='xml' name='a' android:featureFlag='com.probe.off'>@null</item>")},
+    # The references of a style's items are linked first, then its parent, then the attributes of
+    # the items with the rest of their values (#330).
+    "framework-style-ref-before-attr": values("<style name='S'><item name='nosuch'>@string/first</item>"
+                                              "<item name='android:background'>@string/second</item></style>"),
+    "style-ref-before-parent": values("<style name='S' parent='@style/nope'><item name='nosuch'>@string/first</item>"
+                                      "</style>"),
+    "style-ref-before-value": values("<attr name='a' format='integer'/><style name='S'><item name='a'>x</item>"
+                                     "<item name='a'>?attr/first</item></style>"),
+    "style-parent-before-attr": values("<style name='S' parent='nope'><item name='nosuch'>x</item></style>"),
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
     # By an id it had while staged a resource is not named; by its name it has its own.

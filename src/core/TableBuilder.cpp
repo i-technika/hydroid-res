@@ -539,9 +539,23 @@ class Linker {
     return true;
   }
 
+  static bool isReference(const ParsedItem& item) {
+    return item.kind == ParsedItem::Kind::Reference || item.kind == ParsedItem::Kind::AttrRef;
+  }
+
   std::optional<Value> linkStyle(const ParsedStyle& parsed, const Source& source) {
     Style out;
     bool ok = true;
+    // aapt2 links the references among the values of the items before the parent and the attributes
+    // (#330). It links one again once it has its attribute, and so gives its error twice, which
+    // hydroid does not.
+    std::vector<std::optional<Value>> references(parsed.items.size());
+    for (size_t i = 0; i < parsed.items.size(); i++) {
+      const ParsedItem& value = parsed.items[i].value;
+      if (!isReference(value)) continue;
+      references[i] = linkItem(value);
+      ok &= references[i].has_value();
+    }
     if (parsed.parent) {
       if (std::optional<ResId> parent = resolve(*parsed.parent, source)) {
         out.parent = *parent;
@@ -549,7 +563,8 @@ class Linker {
         ok = false;
       }
     }
-    for (const ParsedStyle::Item& item : parsed.items) {
+    for (size_t i = 0; i < parsed.items.size(); i++) {
+      const ParsedStyle::Item& item = parsed.items[i];
       const std::optional<ResId> attrId =
           resolve(item.attr, item.value.source, Naming::StyleAttribute);
       if (!attrId) {
@@ -564,7 +579,8 @@ class Linker {
       }
       std::optional<Value> value = item.value.kind == ParsedItem::Kind::Raw
                                        ? coerce(item.value, *info)
-                                       : linkItem(item.value);
+                                   : isReference(item.value) ? references[i]
+                                                             : linkItem(item.value);
       if (!value) {
         ok = false;
         continue;
@@ -591,9 +607,7 @@ class Linker {
     for (const ParsedArray::Item& i : parsed.items) {
       if (i.disabled) {
         // Linked as the others, which only a reference can fail, and then left out.
-        const bool ref = i.value.kind == ParsedItem::Kind::Reference ||
-                         i.value.kind == ParsedItem::Kind::AttrRef;
-        ok &= !ref || resolve(i.value.ref, i.value.source).has_value();
+        ok &= !isReference(i.value) || resolve(i.value.ref, i.value.source).has_value();
         continue;
       }
       std::optional<Value> v = linkItem(i.value);

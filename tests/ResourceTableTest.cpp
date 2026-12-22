@@ -1361,6 +1361,27 @@ TEST(ResourceTable, ReferenceOfATypeWithNoResTypeIsNotFound) {
   EXPECT_TRUE(table.find("@anim/a", "com.lib"));
 }
 
+// The errors of a style, in the order aapt2 37.0.0 gives them: of the references of its items, of
+// its parent, then of each item's attribute and other values, but for that of a reference, which
+// aapt2 gives a second time there (#330). The golden cases compare only the first.
+TEST(ResourceTable, StyleErrorsAreInTheOrderOfLink) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(load(table, dir,
+                    {{"values/v.xml",
+                      "<resources><attr name='a' format='integer'/><style name='S' parent='nope'>"
+                      "<item name='a'>x</item><item name='nosuch'>@string/m1</item>"
+                      "<item name='a'>?attr/m2</item></style></resources>"}},
+                    "com.example", 0x7f, &errors));
+  std::vector<std::string> messages;
+  for (const Diagnostic& d : errors) messages.push_back(d.message);
+  const std::vector<std::string> expected = {
+      "resource string/m1 not found", "resource attr/m2 not found", "resource style/nope not found",
+      "expected integer but got (raw string) x", "style attribute 'attr/nosuch' not found"};
+  EXPECT_EQ(messages, expected) << errorsOf(errors);
+}
+
 // What another package does not make <public> only a private reference names: @*, * before a
 // style parent or an attribute's name, or a prefix of an .../apk/prv/res/ namespace. Any other
 // fails as private, in a values file and an XML file alike, as aapt2 37.0.0 links each case
