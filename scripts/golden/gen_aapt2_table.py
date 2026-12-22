@@ -1527,8 +1527,9 @@ CASE_FLAGS = {"com.probe.on": True, "com.probe.off": False}
 # The cases that are the package android, id 0x01, linked against nothing.
 ANDROID_CASES = {name for name in CASES if name.startswith("android-")}
 # The cases for which the C++ test loads framework/res first. aapt2 links every case but those of
-# android against PLATFORM's android.jar, which has the same resources, but hydroid takes the others
-# without it, as an app that names nothing in android needs none, and reading it takes time.
+# android against PLATFORM's android.jar, which has the same resources but for four private ones
+# (framework/README.md), but hydroid takes the others without it, as an app that names nothing in
+# android needs none, and reading it takes time.
 FRAMEWORK_CASES = {name for name in CASES if name.startswith("framework-")}
 
 
