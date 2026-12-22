@@ -3,10 +3,11 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,9 +22,33 @@
 
 namespace hydroid::res::detail {
 
+// The path of a file, which its copies share, as all that is read of a values file does: a load
+// keeps two for each value, of which the framework has 240,000, and each copy of a
+// std::filesystem::path takes memory of its own (#310).
+class SourceFile {
+ public:
+  SourceFile() = default;
+  SourceFile(std::filesystem::path path)
+      : path_(std::make_shared<const std::filesystem::path>(std::move(path))) {}
+
+  // An empty path for none.
+  operator const std::filesystem::path&() const {
+    static const std::filesystem::path kNone;
+    return path_ ? *path_ : kNone;
+  }
+
+  friend bool operator==(const SourceFile& a, const SourceFile& b) {
+    return a.path_ == b.path_ || (a.path_ && b.path_ && *a.path_ == *b.path_);
+  }
+  friend bool operator!=(const SourceFile& a, const SourceFile& b) { return !(a == b); }
+
+ private:
+  std::shared_ptr<const std::filesystem::path> path_;
+};
+
 // Where something was read, for errors.
 struct Source {
-  std::filesystem::path file;
+  SourceFile file;
   int line = 0;
 };
 
@@ -57,28 +82,26 @@ class Diagnostics {
 // A resource by name, @[package:]type/entry. An empty package is the one being loaded.
 struct ResName {
   ResName() = default;
-  ResName(std::string inPackage, ResType inType, std::string inEntry,
-          std::string_view inOtherType = {})
+  ResName(std::string inPackage, ResType inType, std::string inEntry, std::string inOtherType = {})
       : package(std::move(inPackage)),
         type(inType),
         entry(std::move(inEntry)),
-        otherType(inOtherType) {}
+        otherType(std::move(inOtherType)) {}
 
   std::string package;
   ResType type = ResType::Anim;
   std::string entry;
-  // In a reference, a type aapt2 reads that no ResType stands for, configVarying or macro, in place
-  // of `type`: no package hydroid loads has a resource of it, so that the reference is not found
-  // (#142).
-  std::string_view otherType;
+  // In a reference, a type aapt2 reads that no ResType stands for, in place of `type`: no package
+  // hydroid loads has a resource of it, so that the reference is not found. That is configVarying
+  // or macro (#142), or the name of a type of its own that has more after a '.', as string.x, of
+  // which `type` is then what comes before it (#293).
+  std::string otherType;
   // In a reference, aapt2's private_reference: @* or * before the name, or a package of an
   // http://schemas.android.com/apk/prv/res/ namespace. Such a reference may name a resource
   // another package does not make <public>, which any other fails to (#141).
   bool privateReference = false;
 
-  std::string typeName() const {
-    return otherType.empty() ? toString(type) : std::string(otherType);
-  }
+  std::string typeName() const { return otherType.empty() ? toString(type) : otherType; }
 };
 
 // android:featureFlag="name" or "!name" of a resource or an item in a values file, and what it
@@ -98,7 +121,7 @@ struct ParsedItem {
     Reference,     // @`ref`
     AttrRef,       // ?`ref`
     String,        // `text`
-    StyledString,  // `styled`
+    StyledString,  // `text` and `spans`
     Raw,           // `text`, a style item to read against the format of its attribute
     Id,            // the value of an id resource
   };
@@ -106,7 +129,7 @@ struct ParsedItem {
   Value literal;
   ResName ref;
   std::string text;
-  StyledString styled;
+  std::vector<Span> spans;
   Source source;
 };
 
@@ -128,7 +151,8 @@ struct ParsedArray {
 };
 
 struct ParsedPlurals {
-  std::array<std::optional<ParsedItem>, 6> items;
+  // By Quantity, all six. Not a std::array, see ParsedValue.
+  std::vector<std::optional<ParsedItem>> items = std::vector<std::optional<ParsedItem>>(6);
 };
 
 struct ParsedAttr {
@@ -148,11 +172,20 @@ struct ParsedAttr {
 };
 
 struct ParsedStyleable {
-  std::vector<ResName> attrs;
+  struct Attr {
+    ResName name;
+    int line = 0;  // of the <attr>, in the file of the <declare-styleable>
+  };
+  std::vector<Attr> attrs;
 };
 
 using ParsedValue = std::variant<ParsedItem, ParsedStyle, ParsedArray, ParsedPlurals, ParsedAttr,
                                  ParsedStyleable, FileRef>;
+// A load holds one for each value, nearly all of them a ParsedItem, and a variant is as large as
+// the largest of its types: what would be larger than that goes on the heap (#310). The room is for
+// the variant's own index.
+static_assert(sizeof(ParsedValue) <= sizeof(ParsedItem) + 2 * sizeof(void*),
+              "nothing in a ParsedValue is larger than a ParsedItem");
 
 struct ParsedResource {
   ResType type = ResType::Anim;
@@ -165,6 +198,8 @@ struct ParsedResource {
   // package of an id @+pkg:id/ makes, as written: one a values file makes is left out in another
   // package as well (#131), and one an XML file makes fails there, but in android (#83).
   std::string package;
+  // Of an id @+id.x/ makes, "id.x" (ResName::otherType), which the table builder has no type for.
+  std::string otherType;
   bool inXmlFile = false;  // an id an XML file makes, for the check of its package
   // A resource of a values file, whose name the table builder checks as AddResourcesToTable does,
   // when it adds it: the scanner checks those of the ids it makes, with words of its own, and the
@@ -210,18 +245,28 @@ struct ParsedXmlAttribute {
 };
 
 // The attributes of an XML file, or of one that an <aapt:attr> in it holds, which aapt2 compile
-// makes a file of its own.
+// makes a file of its own, but for those of the elements a feature flag takes out of it.
 struct ParsedXmlFile {
   ResType type = ResType::Anim;
   Config config;
-  std::string path;  // FileRef::path
+  std::string name;  // of its resource
+  // The package whose file aapt2 link takes it for, if not the one being loaded: "a" of a$b.xml. It
+  // is the package of what its attributes name with none, too.
+  std::string package;
+  // Why aapt2 link cannot read the file, which stops it before it links any of the type, or none.
+  // The file then has nothing else.
+  std::optional<Diagnostic> unreadable;
   std::vector<ParsedXmlAttribute> attributes;
+  // The errors of the android:featureFlag="" of its elements, which aapt2 link gives in place of
+  // those of its attributes.
+  std::vector<Diagnostic> flagErrors;
 };
 
 // What a res/ folder holds, in the order read: the resources of a file together, which the table
 // builder merges as aapt2 compile does the file before link merges the files (#88).
 struct ParsedFolder {
-  std::vector<ParsedResource> resources;
+  // A deque, as buildPackage takes each from the front, which frees it as it goes, but in MSVC.
+  std::deque<ParsedResource> resources;
   std::vector<SymbolDecl> symbols;
   std::vector<ParsedXmlFile> xmlFiles;
   // An error of each file that compiles to the .flat name of a file before it, as values/a.xml to
@@ -236,9 +281,9 @@ inline void Diagnostics::error(const Source& where, std::string message) {
                                : Position{});
 }
 
-// aapt2's ResourceUtils::IsValidResourceEntryName for ASCII: letters, digits, '_', '.' and '-',
-// not starting with a digit. aapt2 takes the other characters that the host's iswalnum calls
-// letters or digits ("é", "가", but not "€"), which this takes them all for.
+// aapt2's IsValidResourceEntryName: an XID_Start character or '_', then XID_Continue ones, '.' and
+// '-' (#336, #338). So "é", "가" and "a٣", but not "٣", "a€" or anything past U+FFFF (core/Xid.h),
+// and of ASCII letters, digits, '_', '.' and '-', not starting with a digit, '.' or '-'.
 bool isValidEntryName(std::string_view name);
 
 // The id resource that @+id/`name`, in a values file or an attribute of an XML file, or an <enum>

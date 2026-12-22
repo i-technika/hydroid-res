@@ -14,6 +14,7 @@ add_library(hydroid-res
   core/ValueParser.cpp
   core/ValuesParser.cpp
   core/Version.cpp
+  core/Xid.cpp
   core/Xml.cpp
   capi/hydroid_res.cpp)
 add_library(hydroid::res ALIAS hydroid-res)

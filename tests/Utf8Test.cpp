@@ -1,6 +1,6 @@
 // Utf8Reader, which the values parser reads strings with: every valid sequence reads as its code
-// point, and everything else marks the text invalid, which fails the string (#79). expat rejects
-// such a file first, so the table tests never reach the reader with it.
+// point, and everything else marks the text invalid, which fails the string (#79) or the name
+// (#338). expat gives only UTF-8, so the table tests never reach the reader with anything else.
 
 #include <gtest/gtest.h>
 
@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/Parsed.h"
 #include "core/Utf8.h"
 #include "core/ValuesParser.h"
 
@@ -102,6 +103,16 @@ TEST(BuildString, RejectsWhatIsNotUtf8) {
                         &error),
             "a\xf0\x9f\x98\x80"
             "b");
+}
+
+TEST(IsValidEntryName, RejectsWhatIsNotUtf8) {
+  // Bytes that Utf8Reader gives as themselves, and that are characters a name can have by that
+  // value: U+00E9, and U+00C3, the lead byte of a sequence cut short.
+  EXPECT_FALSE(isValidEntryName("\xe9"));
+  EXPECT_FALSE(isValidEntryName("a\xe9"));
+  EXPECT_FALSE(isValidEntryName("a\xc3"));
+  EXPECT_TRUE(isValidEntryName("\xc3\xa9"));
+  EXPECT_TRUE(isValidEntryName("a\xc3\xa9"));
 }
 #endif
 

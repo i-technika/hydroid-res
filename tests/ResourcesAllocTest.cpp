@@ -538,11 +538,14 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
   GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
 #else
   TempDir dir;
+  const std::string framework = writePackage(dir, {}, "android").u8string();
   const std::string app = writePackage(dir, {"night"}, "com.example").u8string();
+  dir.write("com.example/values/to.xml",
+            "<resources><string name=\"to\">@string/where</string></resources>");
   const std::string lib = writePackage(dir, {"ko"}, "com.example.lib").u8string();
   // Made here, as an allocation of the test that fails would throw from it.
   const std::vector<std::string> libs = {"com.example.lib0", "com.example.lib1", "com.example.lib2",
-                                         "com.example.lib3"};
+                                         "com.example.lib3", "com.example.lib4"};
   const char* locales[] = {"fr-FR", "ko-KR"};
   hydroid_res_config device{};
   device.ui_mode_night = 2;
@@ -556,12 +559,17 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
       return;
     }
     // One that fails says why, and leaves the package out (#274).
-    const auto add = [&](const std::string& res, const char* name, uint8_t id) {
-      if (hydroid_res_table_add_package(table, res.c_str(), name, id) == 1) return;
+    const auto check = [&](int added, const char* name) {
+      if (added == 1) return;
       failures++;
+      EXPECT_EQ(added, 0) << name;
       EXPECT_STREQ(hydroid_res_table_error(table), "out of memory\n");
       EXPECT_EQ(hydroid_res_table_find(table, "@string/where", name), 0u) << name;
     };
+    const auto add = [&](const std::string& res, const char* name, uint8_t id) {
+      check(hydroid_res_table_add_package(table, res.c_str(), name, id), name);
+    };
+    check(hydroid_res_table_add_framework(table, framework.c_str()), "android");
     add(app, "com.example", 0x7f);
     hydroid_res_resources* resources = hydroid_res_resources_create(table);
     if (!resources) {
@@ -571,6 +579,7 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
     }
     if (hydroid_res_resources_set_configuration(resources, &device, locales, 2) != 1) failures++;
     const uint32_t where = hydroid_res_table_find(table, "com.example:string/where", nullptr);
+    const uint32_t to = hydroid_res_table_find(table, "com.example:string/to", nullptr);
 
     const auto change = [&](size_t n) {
       add(lib, libs[n].c_str(), static_cast<uint8_t>(0x70 + n));
@@ -600,6 +609,30 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
     if (hydroid_res_resources_generation(resources, &generation) != 1) {
       failures++;
       EXPECT_EQ(generation, 0xdeadu);
+    }
+    change(4);
+    // Both what `to` holds and what it leads to are kept as they are picked, which allocates.
+    value.kind = HYDROID_RES_VALUE_BOOL;
+    uint32_t resolved = 0xdead;
+    generation = 0xdead;
+    const int found =
+        hydroid_res_resources_resolved_value(resources, to, 0, &value, &resolved, &generation);
+    if (found == -1) {
+      failures++;
+      EXPECT_EQ(value.kind, HYDROID_RES_VALUE_BOOL);
+      EXPECT_EQ(resolved, 0xdeadu);
+      EXPECT_EQ(generation, 0xdeadu);
+    } else if (to != 0) {
+      EXPECT_EQ(found, 1);
+      EXPECT_EQ(value.kind, HYDROID_RES_VALUE_STRING);
+      // `where` is 0 if it was the call that looks for it that failed.
+      if (where != 0) {
+        EXPECT_EQ(resolved, where);
+      }
+    } else {
+      EXPECT_EQ(found, 0);
+      EXPECT_EQ(value.kind, HYDROID_RES_VALUE_NULL);
+      EXPECT_EQ(resolved, 0u);
     }
     hydroid_res_resources_destroy(resources);
     hydroid_res_table_destroy(table);
