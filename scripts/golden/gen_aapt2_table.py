@@ -1732,6 +1732,9 @@ CASES = {
     "framework-xml-dollar": {"drawable/android$b.xml": f"<a {AUTO} app:text='@string/ok' x='@string/whichApplication'/>"},
     "framework-xml-dollar-missing": {"drawable/android$b.xml": "<a x='@string/s'/>",
                                      **values("<string name='s'>s</string>")},
+    "framework-xml-dollar-attribute": {"drawable/android$b.xml": f"<a {AUTO} app:a='x'/>", **values("<attr name='a'/>")},
+    "framework-xml-dollar-attr-reference": {"drawable/android$b.xml": "<a x='?a'/>", **values("<attr name='a'/>")},
+    "framework-xml-dollar-inline": {"drawable/android$b.xml": inline("<aapt:attr name='android:text'><b/></aapt:attr>")},
     "framework-missing-flag-off": {"layout/l.xml": inline("<b android:featureFlag='com.probe.off' x='@android:string/nosuch'"
                                                           " android:nosuch='1'/>")},
     "framework-private": layout("x='@android:string/whichApplication'"),
