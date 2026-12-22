@@ -1650,6 +1650,65 @@ TEST(ResourceTable, ReferenceOfATypeWithNoResTypeIsNotFound) {
   EXPECT_TRUE(table.find("@anim/a", "com.lib"));
 }
 
+// A type with a name of its own, as string.x, is read in a reference, which finds nothing: the
+// golden cases "ref-named-type-..." have what aapt2 says. What makes a resource of one, or declares
+// it, aapt2 takes, and hydroid does not read yet: an error, and not text or nothing at all (#293).
+TEST(ResourceTable, TypeWithANameOfItsOwnIsNotReadYet) {
+  const std::string newId = "@+id.x/ is not supported yet";
+  const std::vector<std::tuple<std::string, std::string, std::string>> cases = {
+      {"<item type='string.x' name='r'>@null</item>", "", "unknown resource type 'string.x'"},
+      {"<item type='id.x' name='r'/>", "", "unknown resource type 'id.x'"},
+      {"<string.x name='r'>@null</string.x>", "", "unknown resource type 'string.x'"},
+      {"<public type='string.x' name='r'/>", "", "invalid resource type 'string.x' in <public>"},
+      {"<java-symbol type='string.x' name='r'/>", "",
+       "invalid resource type 'string.x' in <java-symbol>"},
+      {"<public-group type='string.x' first-id='0x7f010000'/>", "",
+       "invalid resource type 'string.x' in <public-group>"},
+      {"<string name='r'>@+id.x/i</string>", "", newId},
+      {"<string name='r'>@+com.example:id.x/i</string>", "", newId},
+      {"<id name='i'/><id name='r'>@+id.x/i</id>", "", newId},
+      {"<attr name='a'/><style name='S'><item name='a'>@+id.x/i</item></style>", "", newId},
+      {"<id name='i'/>", "x='@+id.x/i'", newId},
+      // Where nothing looks for it: a value left out, and what link leaves alone.
+      {"<attr name='a'/><style name='S'><item name='a' android:featureFlag='off'>@+id.x/i</item>"
+       "</style>",
+       "", newId},
+      {"<string name='r' android:featureFlag='off'>@+id.x/i</string><string name='r'>r</string>",
+       "", newId},
+      {"<id name='i'/>", "tools:x='@+id.x/i'", newId},
+      {"<id name='i'/>", "tools:x='@+com.example:id.x/i'", newId},
+      // The package an XML file's id is in is known once its name is read again, as is the type.
+      {"<id name='i'/>", "tools:x='@+id.x/*com.example:i'", newId},
+      {"<id name='i'/>", "tools:x='@+id/id.x/com.example:i'", newId},
+      {"<id name='i'/>", "tools:x='@+id/configVarying/com.example:i'",
+       "@+configVarying/ is not supported yet"},
+      // After an id of the same name and another type.
+      {"<id name='i'/>", "tools:x='@+id/i' tools:y='@+id.x/i'", newId},
+  };
+  for (const auto& [values, attributes, message] : cases) {
+    SCOPED_TRACE(values + attributes);
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    dir.write("res/values/v.xml",
+              "<resources xmlns:android='http://schemas.android.com/apk/res/android'>" + values +
+                  "</resources>");
+    dir.write("res/layout/l.xml",
+              "<a xmlns:tools='http://schemas.android.com/tools' " + attributes + "/>");
+    EXPECT_FALSE(table.addPackage(dir.path() / "res", "com.example", 0x7f,
+                                  LoadOptions{{{"off", false}}}, &errors));
+    ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
+    EXPECT_EQ(errors[0].message, message);
+  }
+
+  TempDir dir;
+  ResourceTable table;
+  ASSERT_TRUE(
+      load(table, dir, {{"values/v.xml", "<resources><string name='s'>s</string></resources>"}}));
+  EXPECT_TRUE(table.find("com.example:string/s"));
+  EXPECT_FALSE(table.find("com.example:string.x/s"));
+}
+
 // The errors of a style, in the order aapt2 37.0.0 gives them: of the references of its items, of
 // its parent, then of each item's attribute and other values, but for that of a reference, which
 // aapt2 gives a second time there (#330). The golden cases compare only the first.
@@ -1917,6 +1976,20 @@ TEST(ResourceTable, MergeErrorsStopBeforeLink) {
         {"values/b.xml", strings("b")},
         {"values/c.xml", "<resources>" + publicS("0x7f010001") + "</resources>"}},
        {{"b.xml", conflictS}}},
+      // Link reads a file before it merges it, and stops at the first reference in it that it
+      // cannot read, in the order of type and name (#292).
+      {{{"values/a.xml", strings("a")},
+        {"values/b.xml", strings("b",
+                                 "<string name='z'>?*:attr/z</string>"
+                                 "<string name='c'>@**:color/c</string>")},
+        {"values/c.xml", missing}},
+       {{"b.xml",
+         "failed to deserialize resource table: reference has invalid resource name "
+         "'*:color/c'"}}},
+      {{{"values/a.xml", strings("a")},
+        {"values/b.xml", strings("b")},
+        {"values/c.xml", strings("c", "<string name='z'>?*:attr/z</string>")}},
+       {{"b.xml", conflictS}}},
       // Two conflicts in the file that fails: both, and not the one after it.
       {{{"values/a.xml", strings("a", "<string name='t'>a</string>")},
         {"values/b.xml", strings("b", "<string name='t'>b</string>")},
@@ -1939,6 +2012,26 @@ TEST(ResourceTable, MergeErrorsStopBeforeLink) {
     for (const Diagnostic& d : errors) got.emplace_back(d.file.filename().string(), d.message);
     EXPECT_EQ(got, c.errors) << errorsOf(errors);
   }
+}
+
+// Link merges the values of an entry in the order aapt2 keeps them in a file's table, not as they
+// are written: two conflicts of one string come by product.
+TEST(ResourceTable, MergeErrorsAreInTheOrderOfProducts) {
+  const std::string given =
+      "<string name='s'>s</string><string name='s' product='a'>1</string>"
+      "<string name='s' product='z'>1</string>";
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(load(table, dir,
+                    {{"values/a.xml", "<resources>" + given + "</resources>"},
+                     {"values/b.xml",
+                      "<resources>\n<string name='s' product='z'>2</string>\n"
+                      "<string name='s' product='a'>2</string></resources>"}},
+                    "com.example", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 2u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].line, 3) << errorsOf(errors);
+  EXPECT_EQ(errors[1].line, 2) << errorsOf(errors);
 }
 
 // aapt2 37.0.0 gives "no definition for declared symbol" in ReferenceLinker, of each entry before
@@ -2295,6 +2388,36 @@ TEST(ResourceTable, StagedResources) {
   EXPECT_FALSE(table.entry(*final)->isStaged);
   EXPECT_EQ(table.entry(*final)->stagedId, 0x7ffe0003u);
   EXPECT_EQ(table.entry(0x7ffe0003), nullptr);
+}
+
+// The ids of a group that runs on into the next package have the type id 0, which no resource is
+// given: aapt2 37.0.0 leaves one out of a <public-group>, as the golden cases "...-past-package"
+// have it, and has no result for one of a <staging-public-group-final> (#294).
+TEST(ResourceTable, GroupIdPastThePackage) {
+  const auto group = [](const std::string& element) {
+    return "<resources><string name='s'>s</string><" + element +
+           " type='string' first-id='0x7effffff'><public name='removed_a'/>"
+           "<public name='s'/></" +
+           element + "></resources>";
+  };
+  for (const char* element : {"public-group", "staging-public-group"}) {
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(load(table, dir, {{"values/v.xml", group(element)}}, "com.example", 0x7f, &errors))
+        << element << errorsOf(errors);
+    EXPECT_EQ(table.find("com.example:string/s"), 0x7f010000u) << element;
+    ASSERT_NE(table.entry(0x7f010000), nullptr) << element;
+    EXPECT_TRUE(table.entry(0x7f010000)->isPublic) << element;
+  }
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(load(table, dir, {{"values/v.xml", group("staging-public-group-final")}},
+                    "com.example", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message,
+            "can't assign ID 0x7f000000 to resource string/s because it has no type ID");
 }
 
 // The attrs of the framework that are not <public> are of a type of their own, which a name of an

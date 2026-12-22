@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -247,21 +247,28 @@ std::optional<std::string_view> nonEmptyAttribute(pugi::xml_node el, const char*
 }
 
 // ResourceUtils::ExtractResourceName: [package:]type/entry, where the first ':' before an entry
-// ends the package and the first '/' the type, in either order.
-void extractResourceName(std::string_view s, std::string_view* package, std::string_view* type,
+// ends the package and the first '/' the type, in either order. One with nothing before it does
+// not, and the next may. False if there is such a ':' and no package, or such a '/' and no type:
+// only the parent of a style may be written so (#324).
+bool extractResourceName(std::string_view s, std::string_view* package, std::string_view* type,
                          std::string_view* entry) {
   if (!s.empty() && s[0] == '@') s.remove_prefix(1);
   size_t start = 0;
+  bool hasPackage = false;
+  bool hasType = false;
   for (size_t i = 0; i < s.size(); i++) {
     if (type->empty() && s[i] == '/') {
+      hasType = true;
       *type = s.substr(start, i - start);
       start = i + 1;
     } else if (package->empty() && s[i] == ':') {
+      hasPackage = true;
       *package = s.substr(start, i - start);
       start = i + 1;
     }
   }
   *entry = s.substr(start);
+  return !(hasPackage && package->empty()) && !(hasType && type->empty());
 }
 
 const struct {
@@ -281,6 +288,23 @@ const struct {
 // The types of aapt2 that a reference may name and no ResType stands for (#142). aapt2 has
 // overlayable too, but does not read it in a reference: @overlayable/o is text.
 constexpr std::string_view kOtherRefTypes[] = {"configVarying", "macro"};
+
+// ParseResourceNamedType, of the type a reference names: `type`, and `otherType` where no ResType
+// is all of it (ResName::otherType). What comes before the first '.' is a type, and what follows
+// it, if anything, only names one of that type (#293). False if there is no such type.
+bool parseRefType(std::string_view name, ResType* type, std::string* otherType) {
+  const size_t dot = name.find('.');
+  if (dot != std::string_view::npos && dot + 1 == name.size()) return false;
+  const std::string_view base = name.substr(0, dot);
+  const std::optional<ResType> parsed = parseResType(base);
+  if (!parsed && std::find(std::begin(kOtherRefTypes), std::end(kOtherRefTypes), base) ==
+                     std::end(kOtherRefTypes)) {
+    return false;
+  }
+  *type = parsed.value_or(ResType::Anim);
+  if (!parsed || dot != std::string_view::npos) *otherType = std::string(name);
+  return true;
+}
 
 // Elements aapt2 reads that this does not yet.
 constexpr std::string_view kUnsupported[] = {
@@ -355,9 +379,11 @@ class Parser {
   // An id that @+[package:]id/ makes, its name checked as any resource's. aapt2's ParseXml adds it
   // to the table as soon as it reads it, before the resource it is in, and whether that one is
   // read or not.
-  void addId(const std::string& name, const Source& source, const std::string& package = "") {
+  void addId(const std::string& name, const Source& source, const std::string& package = "",
+             const std::string& otherType = "") {
     ParsedResource id = makeIdResource(name, source);
     id.package = package;
+    id.otherType = otherType;
     add(std::move(id));
   }
 
@@ -591,15 +617,11 @@ class Parser {
       // The id is in the package as written, not resolved as the reference is, as
       // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
       // (#131).
-      if (ref->create) addId(ref->name.entry, item.source, ref->name.package);
+      if (ref->create) {
+        addId(ref->name.entry, item.source, ref->name.package, ref->name.otherType);
+      }
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
       item.ref = std::move(ref->name);
-      // ParseAttributeReference takes the * of ?*android:attr/x for the package's, and the compiled
-      // file writes the name as "*android:attr/x", of which link reads the * as that of a private
-      // reference and drops it. An XML file keeps its text, so that there it stays in the package.
-      if (ref->attr && !item.ref.package.empty() && item.ref.package[0] == '*') {
-        item.ref.package.erase(0, 1);
-      }
       resolvePackage(el, item.ref);
       return true;
     }
@@ -854,7 +876,7 @@ class Parser {
   }
 
   // ResourceUtils::ParseStyleParentReference: [@|?][*][package:][style/]entry, where a type
-  // needs the @ or ? or a package.
+  // needs the @ or ? or a package. An empty package or type is as none.
   static std::optional<ResName> parseStyleParent(std::string_view s, std::string* why) {
     std::string_view name = s;
     bool leading = false;
@@ -1109,7 +1131,13 @@ class Parser {
       symbol.name = std::string(*name);
       symbol.visibility = group.visibility;
       symbol.staged = group.staged;
-      (group.alias ? symbol.stagedId : symbol.id) = id;
+      // AddResourcesToTable leaves out an id of the type 0, which 0x7f000000 after 0x7effffff is:
+      // the <public> is one with no id="" then (#294). It does not look at the one of an alias.
+      if (group.alias) {
+        symbol.stagedId = id;
+      } else if (typeId(id) != 0) {
+        symbol.id = id;
+      }
       symbol.source = at(child);
       symbols.push_back(std::move(symbol));
     }
@@ -1223,39 +1251,41 @@ ResName parseAttributeName(std::string_view text) {
   return name;
 }
 
+std::optional<ResName> parseResourceName(std::string_view text) {
+  ResName name;
+  name.privateReference = !text.empty() && text[0] == '*';
+  if (name.privateReference) text.remove_prefix(1);
+  std::string_view package;
+  std::string_view type;
+  std::string_view entry;
+  if (!extractResourceName(text, &package, &type, &entry)) return std::nullopt;
+  if (!parseRefType(type, &name.type, &name.otherType) || entry.empty()) return std::nullopt;
+  name.package = std::string(package);
+  name.entry = std::string(entry);
+  return name;
+}
+
 std::optional<ParsedReference> parseReference(std::string_view text) {
   const std::string_view t = trim(text);
   if (t.empty()) return std::nullopt;
   ParsedReference ref;
-  std::string_view package;
-  std::string_view type;
-  std::string_view entry;
   if (t[0] == '@') {
     std::string_view rest = t.substr(1);
     if (!rest.empty() && rest[0] == '+') {
       ref.create = true;
       rest.remove_prefix(1);
     }
-    if (rest.empty()) return std::nullopt;
-    const bool priv = rest[0] == '*';
-    if (priv) rest.remove_prefix(1);
-    extractResourceName(rest, &package, &type, &entry);
-    const std::optional<ResType> parsed = type.empty() ? std::nullopt : parseResType(type);
-    std::string_view otherType;
-    if (!parsed) {
-      for (std::string_view other : kOtherRefTypes) {
-        if (type == other) otherType = other;
-      }
-    }
-    if ((!parsed && otherType.empty()) || entry.empty()) return std::nullopt;
-    if (ref.create && (priv || parsed != ResType::Id)) return std::nullopt;
-    ref.name = {std::string(package), parsed.value_or(ResType::Anim), std::string(entry),
-                otherType};
-    ref.name.privateReference = priv;
+    std::optional<ResName> name = parseResourceName(rest);
+    if (!name) return std::nullopt;
+    if (ref.create && (name->privateReference || name->type != ResType::Id)) return std::nullopt;
+    ref.name = std::move(*name);
     return ref;
   }
   if (t[0] == '?') {
-    extractResourceName(t.substr(1), &package, &type, &entry);
+    std::string_view package;
+    std::string_view type;
+    std::string_view entry;
+    if (!extractResourceName(t.substr(1), &package, &type, &entry)) return std::nullopt;
     if ((!type.empty() && type != "attr") || entry.empty()) return std::nullopt;
     ref.attr = true;
     ref.name = {std::string(package), ResType::Attr, std::string(entry)};

@@ -128,6 +128,85 @@ bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stag
   return false;
 }
 
+// The order aapt2's ResourceEntry keeps its values in.
+bool valueBefore(const PendingValue& a, const PendingValue& b) {
+  const int c = compareConfigs(a.config, b.config);
+  return c != 0 ? c < 0 : a.product < b.product;
+}
+
+// `name` as aapt2 writes it (ResourceName::to_string): [package:]type/entry.
+std::string nameOf(const ResName& name) {
+  return (name.package.empty() ? "" : name.package + ":") + name.typeName() + "/" + name.entry;
+}
+
+// The name of a reference as link reads it back from the file compile wrote
+// (DeserializeReferenceFromPb): the whole of it is written and read again, by ParseResourceName. It
+// drops a * before the package, though that makes the reference no private one, and then an @.
+// Compile has resolved the xmlns prefixes by then, and none starts with either, so that
+// ?*com.probe:attr/a names com.probe, and ?*p:attr/a a package p, whatever xmlns:p is (#292). And a
+// ':' or '/' in a part may end another than it did: "*" and "com.probe:a" of ?*:com.probe:a are
+// written *:attr/com.probe:a, which is com.probe:attr/a. False if that is no name. The ids an XML
+// file makes are read so too, from the header of the file (DeserializeCompiledFileFromPb), but not
+// what its attributes refer to, which stays as written.
+bool readBack(ResName& name) {
+  std::optional<ResName> read = parseResourceName(nameOf(name));
+  if (!read) return false;
+  read->privateReference = name.privateReference;
+  name = std::move(*read);
+  return true;
+}
+
+// Where the type of `name` is in aapt2's order (ResourceType), which has two that no ResType stands
+// for: each comes right after the ResType it is given here with true.
+std::pair<ResType, bool> typeOrder(const ResName& name) {
+  const std::string base = name.otherType.substr(0, name.otherType.find('.'));
+  if (base == "configVarying") return {ResType::Color, true};
+  if (base == "macro") return {ResType::Layout, true};
+  return {name.type, false};
+}
+
+// readBack() of each reference of a value of the package `own` written at `source`, in the order
+// link reads them. False at the first that has no name, with aapt2's error, which has no line
+// there. Of an attribute of a <declare-styleable> aapt2 does not ask, and keeps one that names
+// nothing: it is left out.
+bool readBack(ParsedValue& value, const std::string& own, const Source& source, Diagnostics& diag) {
+  const auto name = [&](ResName& ref, const Source& at) {
+    if (readBack(ref)) return true;
+    // With no package where it is this one, as the other errors.
+    if (ref.package == own) ref.package.clear();
+    diag.error(at, "failed to deserialize resource table: reference has invalid resource name '" +
+                       nameOf(ref) + "'");
+    return false;
+  };
+  const auto item = [&](ParsedItem& i) {
+    const bool refers =
+        i.kind == ParsedItem::Kind::Reference || i.kind == ParsedItem::Kind::AttrRef;
+    return !refers || name(i.ref, i.source);
+  };
+  if (auto* one = std::get_if<ParsedItem>(&value)) return item(*one);
+  if (auto* style = std::get_if<ParsedStyle>(&value)) {
+    if (style->parent && !name(*style->parent, source)) return false;
+    for (ParsedStyle::Item& i : style->items) {
+      if (!name(i.attr, i.value.source) || !item(i.value)) return false;
+    }
+  } else if (auto* array = std::get_if<ParsedArray>(&value)) {
+    for (ParsedArray::Item& i : array->items) {
+      if (!item(i.value)) return false;
+    }
+  } else if (auto* plurals = std::get_if<ParsedPlurals>(&value)) {
+    for (std::optional<ParsedItem>& i : plurals->items) {
+      if (i && !item(*i)) return false;
+    }
+  } else if (auto* styleable = std::get_if<ParsedStyleable>(&value)) {
+    std::vector<ParsedStyleable::Attr> named;
+    for (ParsedStyleable::Attr& attr : styleable->attrs) {
+      if (readBack(attr.name)) named.push_back(std::move(attr));
+    }
+    styleable->attrs = std::move(named);
+  }
+  return true;
+}
+
 // The kinds of value a Value is, as attribute formats (AndroidTypeToAttributeTypeMask of the
 // Res_value it flattens to).
 uint32_t formatsOfValue(const Value& v) {
@@ -369,13 +448,13 @@ class Linker {
                                Naming naming = Naming::Resource) {
     // aapt2 looks for a macro to put its contents in place of the reference, in any package, and
     // says so when there is none.
-    if (name.otherType == "macro") {
+    if (name.otherType == "macro" || name.otherType.rfind("macro.", 0) == 0) {
       diag_.error(source, "failed to find definition for " + written(name));
       return std::nullopt;
     }
     const std::string what = described(name, naming);
-    // No package hydroid loads has a resource of a type no ResType stands for (#142), so that a
-    // reference of one is not looked for.
+    // No package hydroid loads has a resource of a type no ResType stands for (#142, #293), so that
+    // a reference of one is not looked for.
     const bool kept = name.otherType.empty();
     if (own(name.package)) {
       const auto it = kept ? findOwn(name) : ids_.end();
@@ -808,7 +887,18 @@ class IdAssigner {
                   cannot + "entry ID is already assigned to " + nameOf(other.first, other.second));
       return false;
     }
+    if (type == 0 && !untyped_) {
+      untyped_ = Diagnostic{source.file, source.line, cannot + "it has no type ID"};
+    }
     return true;
+  }
+
+  // Once all are reserved: whether each has a type id. Only that of a <staging-public-group-final>
+  // that runs on past the package before has none (#294), of which aapt2 gives the errors above
+  // too, but then stops on a check of its own, or writes an APK it cannot dump.
+  bool reserved() {
+    if (untyped_) diag_.error({untyped_->file, untyped_->line}, untyped_->message);
+    return !untyped_;
   }
 
   // The next id for `key`, once every other is reserved: of the type id of its type, or else the
@@ -849,6 +939,7 @@ class IdAssigner {
   std::map<uint8_t, ResType> types_;    // the type each type id is of
   std::map<ResType, uint8_t> typeIds_;  // the type id of the entries of each that are not staged
   std::map<ResId, const Key*> taken_;
+  std::optional<Diagnostic> untyped_;  // the error of the first id with no type id
   unsigned nextType_ = 1;
   std::map<ResType, uint32_t> nextEntry_;
 };
@@ -857,8 +948,10 @@ class IdAssigner {
 
 std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name, uint8_t id,
                                     const ResourceTable& deps, Diagnostics& diag) {
-  // The ids XML files make in other packages, by package and name, each where first made.
-  std::map<std::pair<std::string, std::string>, Source> externalIds;
+  // The ids XML files make in other packages, by package, type (typeOrder, then otherType) and
+  // name, each where first made.
+  using ExternalId = std::tuple<std::string, std::pair<ResType, bool>, std::string, std::string>;
+  std::map<ExternalId, Source> externalIds;
   // aapt2 compiles each file into a table of its own, where a weak value yields to another of the
   // file, then link merges the tables in the order of the files, where an <attr> is not weak
   // (#88). The resources of a file are together, in the order the files are read (#80), and its
@@ -877,6 +970,8 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     }
   };
   std::vector<FileTable> files;
+  // The first id with no name of each XML file that makes one, by its place in `files` (readBack).
+  std::map<size_t, Source> unnamedIds;
   // What names a value of a disabled flag in the file being read, of which it can have one:
   // package, type and name, configuration, product and flag.
   using Disabled = std::tuple<std::string, Key, std::string, std::string, std::string>;
@@ -949,10 +1044,36 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       skipChildren();
       continue;
     }
-    // An id an XML file makes in another package fails link, but in android, which it only warns
-    // of (#83).
-    if (r.inXmlFile && !r.package.empty() && r.package != name && r.package != "android") {
-      externalIds.emplace(std::pair(r.package, r.name), r.source);
+    if (r.inXmlFile) {
+      // Which may be of another type then: @+id/string/com.probe:x is com.probe:string/id/x.
+      ResName made{r.package, r.type, r.name, r.otherType};
+      if (!readBack(made)) {
+        unnamedIds.emplace(files.size() - 1, r.source);
+        continue;
+      }
+      // An id an XML file makes in another package fails link, but in android, which it only warns
+      // of (#83).
+      if (!made.package.empty() && made.package != name) {
+        if (made.package != "android") {
+          externalIds.emplace(ExternalId(made.package, typeOrder(made), made.otherType, made.entry),
+                              r.source);
+        }
+        continue;
+      }
+      r.package = std::move(made.package);
+      r.type = made.type;
+      r.name = std::move(made.entry);
+      r.otherType = std::move(made.otherType);
+    }
+    // aapt2 makes an id @+id.x/ of a type of its own. With no other resource of type id it takes a
+    // type id, so that without it the types after it would have others; with one it shares that
+    // one's, and the APK aapt2 makes names its types wrong. So it is an error, whether anything
+    // looks for the id or not (#293). One in another package is in no table.
+    if (!r.otherType.empty()) {
+      if (r.package.empty() || r.package == name) {
+        diag.error(r.source, "@+" + r.otherType + "/ is not supported yet");
+      }
+      continue;
     }
     // aapt2 keeps every value of a disabled flag in a list of its own too, where no two may be of
     // one configuration, product and flag, though the table takes another value over them both.
@@ -995,7 +1116,27 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
 
   // Every value of every entry, one for each configuration and product.
   std::map<Key, PendingEntry> entries;
-  for (FileTable& table : files) {
+  for (size_t f = 0; f < files.size(); f++) {
+    FileTable& table = files[f];
+    // Link reads all of a file before it merges any of it, and stops at one it cannot read. The
+    // error of an XML file names the resource it is, the first of its table, and not the id.
+    if (const auto unnamed = unnamedIds.find(f); unnamed != unnamedIds.end()) {
+      const Key& key = std::get<Key>(table.begin()->first);
+      diag.error(unnamed->second,
+                 "failed to read compiled header: invalid resource name for exported symbol in "
+                 "compiled file header: " +
+                     nameOf(key.first, key.second));
+      return std::nullopt;
+    }
+    // aapt2 goes through a table in this order where no <public> gives an id. The types and entries
+    // that have one come after those that do not, in the order of the ids, so that of two values it
+    // cannot read it may give the error of the other.
+    for (auto& [qualified, compiled] : table) {
+      std::stable_sort(compiled.values.begin(), compiled.values.end(), valueBefore);
+      for (PendingValue& value : compiled.values) {
+        if (!readBack(value.value, name, value.source, diag)) return std::nullopt;
+      }
+    }
     for (auto& [qualified, compiled] : table) {
       const auto& [place, package, key] = qualified;
       // aapt2 link merges only what is defined in the package being linked, written or not, after
@@ -1049,11 +1190,12 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     if (!diag.empty()) return std::nullopt;
     table.clear();  // frees what is merged before the next is (#310)
   }
-  // One error for each such id, after merging and in the order of package and name, as aapt2's
-  // VerifyNoExternalPackages gives them from the merged table.
+  // One error for each such id, after merging and in the order of package, type and name, as
+  // aapt2's VerifyNoExternalPackages gives them from the merged table.
   for (const auto& [external, source] : externalIds) {
-    const auto& [package, entry] = external;
-    diag.error(source, "defined resource '" + package + ":" + nameOf(ResType::Id, entry) +
+    const auto& [package, type, otherType, entry] = external;
+    diag.error(source, "defined resource '" +
+                           nameOf(ResName{package, type.first, entry, otherType}) +
                            "' for external package '" + package + "'");
   }
   if (!diag.empty()) return std::nullopt;
@@ -1066,11 +1208,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   std::map<Key, std::vector<PendingValue>> all;
   for (auto& [key, entry] : entries) {
     std::vector<PendingValue>& values = all[key] = std::move(entry.values);
-    std::stable_sort(values.begin(), values.end(),
-                     [](const PendingValue& a, const PendingValue& b) {
-                       const int c = compareConfigs(a.config, b.config);
-                       return c != 0 ? c < 0 : a.product < b.product;
-                     });
+    std::stable_sort(values.begin(), values.end(), valueBefore);
   }
 
   // ProductFilter with no product asked for: of each configuration, the value with no product
@@ -1119,6 +1257,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       return std::nullopt;
     }
   }
+  if (!assigner.reserved()) return std::nullopt;
   for (const auto& [key, entry] : entries) {
     if (entry.id) continue;
     // Where the entry is written.
@@ -1181,7 +1320,9 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       if (!kept[i] || v.flag.status == FlagStatus::Disabled) {
         leftLinker.link(v.value, v.source);
       } else if (std::optional<Value> value = linker.link(v.value, v.source)) {
-        entry.candidates.push_back({v.config, *value});
+        // An id is a false in the APK, and only of the type id read as one (readBack).
+        const bool isFalse = value->kind() == ValueKind::Id && key.first != ResType::Id;
+        entry.candidates.push_back({v.config, isFalse ? Value::boolean(false) : *value});
       }
     }
   }
