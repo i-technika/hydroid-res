@@ -678,6 +678,11 @@ CASES = {
     "xml-id-named-type-order-names": layout("tools:x='@+foo:id.b/a' tools:y='@+foo:id.a/z'"),
     "xml-id-named-type-order-types": layout("tools:x='@+id/string/foo:a' tools:y='@+foo:id.x/a'"),
     "xml-id-named-type-order-packages": layout("tools:x='@+foo:id/a' tools:y='@+a:id.x/q'"),
+    # configVarying comes between color and dimen, and macro between layout and menu.
+    "xml-id-config-varying-order-after": layout("tools:x='@+id/configVarying/foo:a' tools:y='@+id/color/foo:b'"),
+    "xml-id-config-varying-order-before": layout("tools:x='@+id/dimen/foo:a' tools:y='@+id/configVarying/foo:b'"),
+    "xml-id-macro-order-after": layout("tools:x='@+id/macro/foo:a' tools:y='@+id/layout/foo:b'"),
+    "xml-id-macro-order-before": layout("tools:x='@+id/menu/foo:a' tools:y='@+id/macro/foo:b'"),
     # A ':' with no package before it, or a '/' with no type, makes it text, but for the parent of a
     # style, where it is as if there were none (#324).
     "ref-empty-text": values(

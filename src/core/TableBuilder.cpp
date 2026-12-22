@@ -156,6 +156,15 @@ bool readBack(ResName& name) {
   return true;
 }
 
+// Where the type of `name` is in aapt2's order (ResourceType), which has two that no ResType stands
+// for: each comes right after the ResType it is given here with true.
+std::pair<ResType, bool> typeOrder(const ResName& name) {
+  const std::string base = name.otherType.substr(0, name.otherType.find('.'));
+  if (base == "configVarying") return {ResType::Color, true};
+  if (base == "macro") return {ResType::Layout, true};
+  return {name.type, false};
+}
+
 // readBack() of each reference of a value of the package `own` written at `source`, in the order
 // link reads them. False at the first that has no name, with aapt2's error, which has no line
 // there. Of an attribute of a <declare-styleable> aapt2 does not ask, and keeps one that names
@@ -881,8 +890,10 @@ class IdAssigner {
 
 std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name, uint8_t id,
                                     const ResourceTable& deps, Diagnostics& diag) {
-  // The ids XML files make in other packages, by package, type and name, each where first made.
-  std::map<std::tuple<std::string, ResType, std::string, std::string>, Source> externalIds;
+  // The ids XML files make in other packages, by package, type (typeOrder, then otherType) and
+  // name, each where first made.
+  using ExternalId = std::tuple<std::string, std::pair<ResType, bool>, std::string, std::string>;
+  std::map<ExternalId, Source> externalIds;
   // aapt2 compiles each file into a table of its own, where a weak value yields to another of the
   // file, then link merges the tables in the order of the files, where an <attr> is not weak
   // (#88). The resources of a file are together, in the order the files are read (#80), and its
@@ -978,7 +989,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       // of (#83).
       if (!made.package.empty() && made.package != name) {
         if (made.package != "android") {
-          externalIds.emplace(std::tuple(made.package, made.type, made.otherType, made.entry),
+          externalIds.emplace(ExternalId(made.package, typeOrder(made), made.otherType, made.entry),
                               r.source);
         }
         continue;
@@ -1101,11 +1112,12 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     // files after it.
     if (!diag.empty()) return std::nullopt;
   }
-  // One error for each such id, after merging and in the order of package and name, as aapt2's
-  // VerifyNoExternalPackages gives them from the merged table.
+  // One error for each such id, after merging and in the order of package, type and name, as
+  // aapt2's VerifyNoExternalPackages gives them from the merged table.
   for (const auto& [external, source] : externalIds) {
     const auto& [package, type, otherType, entry] = external;
-    diag.error(source, "defined resource '" + nameOf(ResName{package, type, entry, otherType}) +
+    diag.error(source, "defined resource '" +
+                           nameOf(ResName{package, type.first, entry, otherType}) +
                            "' for external package '" + package + "'");
   }
   if (!diag.empty()) return std::nullopt;

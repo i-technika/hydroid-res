@@ -93,8 +93,10 @@
 // Not read yet, and so an error: <overlayable>, <macro>, <add-resource> and <configVarying>, and a
 // type with a name of its own after a '.', which aapt2 has beside the type it is of, as string.x is
 // beside string: <item type="string.x">, <string.x>, <public>, <java-symbol> and <public-group> of
-// one, and @+id.x/name in the package being loaded, wherever it is, in a tools: attribute too. The
-// table keeps an XML file as a file, and nothing of its contents; the XML trees are step 8.
+// one, and @+id.x/name in the package being loaded, wherever it is, in a tools: attribute too. So
+// is an id of an XML file that aapt2 link reads again as one of such a type, or of configVarying or
+// macro: @+id/string.x/com.example:n is com.example:string.x/id/n. The table keeps an XML file as a
+// file, and nothing of its contents; the XML trees are step 8.
 
 namespace hydroid::res {
 
