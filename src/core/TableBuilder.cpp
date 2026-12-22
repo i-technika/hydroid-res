@@ -41,9 +41,15 @@ struct PendingEntry {
   Source stagedIdSource;
 };
 
-// The table aapt2 compile makes of a file: of each package as written ("" before any other),
-// type and name, one value for each configuration and product.
-using FileTable = std::map<std::pair<std::string, Key>, PendingEntry>;
+// The place of a resource among those a file is itself, not a values file's: an XML file is one,
+// and then one for each <aapt:attr> in it, in the order read. kNotAFile, after them all, is that of
+// any other resource, as of the ids of the XML file.
+constexpr size_t kNotAFile = std::numeric_limits<size_t>::max();
+
+// The table aapt2 compile makes of a file: of each such place, package as written ("" before any
+// other), type and name, one value for each configuration and product.
+using FileKey = std::tuple<size_t, std::string, Key>;
+using FileTable = std::map<FileKey, PendingEntry>;
 
 std::string nameOf(ResType type, const std::string& entry) {
   return std::string(toString(type)) + "/" + entry;
@@ -176,6 +182,22 @@ std::string printed(const AttrInfo& attr) {
   }
   if (attr.min != std::numeric_limits<int32_t>::min()) out += " min=" + std::to_string(attr.min);
   if (attr.max != std::numeric_limits<int32_t>::max()) out += " max=" + std::to_string(attr.max);
+  return out;
+}
+
+// "expected color reference", as aapt2's BuildAttributeMismatchMessage names the formats of an
+// attribute, in the order of their names, not as Attribute::MaskString does (formatsToString).
+std::string expectedFormats(uint32_t formats) {
+  static constexpr std::pair<uint32_t, const char*> kNames[] = {
+      {kFormatBoolean, "boolean"},   {kFormatColor, "color"},     {kFormatDimension, "dimension"},
+      {kFormatEnum, "enum"},         {kFormatFlags, "flags"},     {kFormatFloat, "float"},
+      {kFormatFraction, "fraction"}, {kFormatInteger, "integer"}, {kFormatReference, "reference"},
+      {kFormatString, "string"},
+  };
+  std::string out = "expected";
+  for (const auto& [bit, name] : kNames) {
+    if (formats & bit) out += std::string(" ") + name;
+  }
   return out;
 }
 
@@ -326,7 +348,9 @@ class Linker {
     } else if (!deps_.package(name.package)) {
       diag_.error(source, what + " not found: no package '" + name.package + "' is loaded");
       return std::nullopt;
-    } else if (kept) {
+    } else if (kept && name.type != ResType::Styleable) {
+      // aapt2 reads another package from its APK, which has no styleables, so a <declare-styleable>
+      // of one is not found, by a private reference either (#295).
       if (std::optional<ResId> id = deps_.find(name.package, name.type, name.entry)) {
         // An attr of another package that is not an <attr> aapt2 does not find, by any reference
         // (#175), before it asks whether the reference may name it: AssetManagerSymbolSource
@@ -409,7 +433,12 @@ class Linker {
       info.formats = attr.formats;
       info.min = attr.min;
       info.max = attr.max;
-      for (const AttrDecl::Symbol& s : attr.symbols) {
+      // aapt2 reads it from the bag of an APK, which has the symbols in the order of their ids, not
+      // of their names as one of this package has them (#297).
+      std::vector<AttrDecl::Symbol> symbols = attr.symbols;
+      std::sort(symbols.begin(), symbols.end(),
+                [](const AttrDecl::Symbol& a, const AttrDecl::Symbol& b) { return a.id < b.id; });
+      for (const AttrDecl::Symbol& s : symbols) {
         info.symbols.push_back({deps_.entry(s.id)->name, s.value, s.format});
       }
       return info;
@@ -451,8 +480,7 @@ class Linker {
       return Value::string(pooled(s ? *s : text));
     }
     // RawString::Print.
-    diag_.error(raw.source,
-                "expected " + formatsToString(attr.formats) + " but got (raw string) " + text);
+    diag_.error(raw.source, expectedFormats(attr.formats) + " but got (raw string) " + text);
     return std::nullopt;
   }
 
@@ -475,7 +503,7 @@ class Linker {
   // Attribute::Matches.
   static bool matches(const AttrInfo& attr, const Value& v, std::string* why) {
     if ((formatsOfValue(v) & (attr.formats | kFormatReference)) == 0) {
-      *why = "expected " + formatsToString(attr.formats);
+      *why = expectedFormats(attr.formats);
       return false;
     }
     if (v.kind() != ValueKind::Int) return true;
@@ -801,7 +829,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                                       "' has invalid entry name '" + symbol.name + "'");
         continue;
       }
-      PendingEntry& entry = files.back()[{"", {symbol.type, symbol.name}}];
+      PendingEntry& entry = files.back()[FileKey(kNotAFile, "", Key(symbol.type, symbol.name))];
       if (symbol.visibility > entry.visibility) {
         entry.visibility = symbol.visibility;
         entry.staged = symbol.staged;
@@ -860,8 +888,10 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       i += r.children;
       continue;
     }
+    const FileKey key(std::holds_alternative<FileRef>(r.value) ? i : kNotAFile, r.package,
+                      Key(r.type, r.name));
     PendingValue value{r.config, r.product, std::move(r.value), r.source, std::move(r.flag)};
-    if (!merge(files.back()[{r.package, {r.type, r.name}}].values, value, Stage::Compile)) {
+    if (!merge(files.back()[key].values, value, Stage::Compile)) {
       diag.error(r.source, "duplicate value for resource '" + resourceName + "' with config '" +
                                toString(r.config) + "'");
       i += r.children;
@@ -877,7 +907,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   std::map<Key, PendingEntry> entries;
   for (FileTable& table : files) {
     for (auto& [qualified, compiled] : table) {
-      const auto& [package, key] = qualified;
+      const auto& [place, package, key] = qualified;
       // aapt2 link merges only what is defined in the package being linked, written or not, after
       // compile has resolved what the file defines in each (#109): an <attr> a
       // <declare-styleable> defines in another package is left out, and the styleable then finds
@@ -915,6 +945,9 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
           diag.error(value.source, "resource '" + nameOf(key.first, key.second) +
                                        "' has a conflicting value for configuration (" +
                                        toString(value.config) + ")");
+          // Of an XML file and what its <aapt:attr>s hold, aapt2 merges one at a time too, the
+          // file first, and stops at the first that fails (#302).
+          if (place != kNotAFile) return std::nullopt;
         }
       }
     }
@@ -1080,12 +1113,13 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   for (auto it = ids.begin(); it != ids.end();) {
     it = std::as_const(package).entry(it->second) ? std::next(it) : ids.erase(it);
   }
-  // In the order aapt2 link writes them in: by type, configuration and path.
+  // In the order aapt2 link writes them in: by type, configuration and name, not path, in which
+  // the '-' of a-b.xml comes before the '.' of a.xml (#303).
   std::stable_sort(folder.xmlFiles.begin(), folder.xmlFiles.end(),
                    [](const ParsedXmlFile& a, const ParsedXmlFile& b) {
                      if (a.type != b.type) return a.type < b.type;
                      const int c = compareConfigs(a.config, b.config);
-                     return c != 0 ? c < 0 : a.path < b.path;
+                     return c != 0 ? c < 0 : a.name < b.name;
                    });
   for (const ParsedXmlFile& xml : folder.xmlFiles) {
     for (const ParsedXmlAttribute& attribute : xml.attributes) linker.linkXmlAttribute(attribute);
