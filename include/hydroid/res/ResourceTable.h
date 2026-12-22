@@ -80,10 +80,10 @@
 //   - android:featureFlag="" on a resource of a values file, or an item of a style or an array,
 //     keeps it only where the flag is on, or off for "!name" (LoadOptions::featureFlags). Of two
 //     values of one configuration, that of a flag comes before one with none. An element of an XML
-//     file, but for its root, is taken out with all in it where the flag is off, or on for
-//     "!name", so that nothing it names need be there; the ids its @+id/ make, and the files of
-//     the <aapt:attr>s in it, stay. Only on the root is it an attribute as any other too: aapt2
-//     takes it off the elements it keeps, so that there it need not name an <attr>. The file
+//     file, but for its root and an <aapt:attr>, is taken out with all in it where the flag is off,
+//     or on for "!name", so that nothing it names need be there; the ids its @+id/ make, and the
+//     files of the <aapt:attr>s in it, stay. Only on the root is it an attribute as any other too:
+//     aapt2 takes it off the elements it keeps, so that there it need not name an <attr>. The file
 //     itself is kept as it is, so that taking out the element, or the attribute, is for the XML
 //     trees to do.
 // It does not do what aapt2 link does by default beyond what the folder says, and what the golden
@@ -299,12 +299,15 @@ HYDROID_RES_API std::ostream& operator<<(std::ostream& os, const Diagnostic& d);
 // How addPackage reads a folder, as options of aapt2 do.
 struct LoadOptions {
   // The feature flags the folder may name in android:featureFlag="", and whether each is on, as
-  // aapt2's --feature-flags name:ro=true. A flag that is not here is an error, as in aapt2, but on
-  // the root of an XML file, and in an element another flag takes out of one. In a values file only
-  // a resource and an item of a style or an array have a flag: on any other element, as an <item>
-  // of a <plurals> or an <enum>, the attribute is not looked at, as in aapt2, and the element stays
-  // whatever the flag. aapt2 also has flags that are read when the app runs, name:rw, which hydroid
-  // does not have.
+  // aapt2's --feature-flags name:ro=true. As in aapt2, a flag that is not here is an error wherever
+  // the attribute is looked at, and nowhere else:
+  //   - In a values file, on each element right under <resources> but those passed over, as
+  //     <skip>, and on the items of styles and arrays. One whose flag is off gives no value of its
+  //     own, nor a <public type="id"> its id, but a <public>, <public-group> or <java-symbol> still
+  //     declares what it names.
+  //   - In an XML file, on each element but the root, an <aapt:attr>, and those in an element that
+  //     another flag takes out.
+  // aapt2 also has flags that are read when the app runs, name:rw, which hydroid does not have.
   std::map<std::string, bool> featureFlags;
 };
 
