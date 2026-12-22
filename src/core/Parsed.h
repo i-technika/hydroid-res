@@ -65,7 +65,10 @@ class Diagnostics {
   };
 
   void error(const Source& where, std::string message);
-  bool empty() const { return errors_.empty(); }
+  // An error aapt2 prints and goes on from. It does not fail the load, and is only given with one
+  // that does (#339).
+  void harmlessError(const Source& where, std::string message);
+  bool failed() const { return failed_; }
   const std::vector<Diagnostic>& errors() const { return errors_; }
   // The Position of each error in the folder being read when it was given, or {} with none.
   const std::vector<Position>& positions() const { return positions_; }
@@ -76,6 +79,7 @@ class Diagnostics {
  private:
   std::vector<Diagnostic> errors_;
   std::vector<Position> positions_;
+  bool failed_ = false;
   const ParsedFolder* folder_ = nullptr;
 };
 
@@ -205,6 +209,9 @@ struct ParsedResource {
   // when it adds it: the scanner checks those of the ids it makes, with words of its own, and the
   // table builder that of the id of a <public type="id"> with the symbol (#162).
   bool checkName = false;
+  // An id @+id/ makes in a values file. A name it cannot have is an error that fails nothing: the
+  // @+id/ is then not a reference but text, which fails only where text cannot be (#339).
+  bool ofReference = false;
   // How many of the resources that follow are its own: aapt2's child_resources, each followed by
   // its own in turn, which go in only if it does (#159).
   size_t children = 0;
@@ -276,6 +283,11 @@ struct ParsedFolder {
 };
 
 inline void Diagnostics::error(const Source& where, std::string message) {
+  harmlessError(where, std::move(message));
+  failed_ = true;
+}
+
+inline void Diagnostics::harmlessError(const Source& where, std::string message) {
   errors_.push_back({where.file, where.line, std::move(message)});
   positions_.push_back(folder_ ? Position{folder_->resources.size(), folder_->symbols.size()}
                                : Position{});

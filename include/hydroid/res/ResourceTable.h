@@ -287,6 +287,10 @@ struct Package {
 // qualifiers, hydroid goes on too and says nothing (#130), where it reads what is warned of at
 // all: what it does not read yet, as <overlayable>, is an error in any folder.
 //
+// One error keeps no folder from loading by itself: that of the name of @+id/-a in a values file,
+// which no id can have. As in aapt2, it is then the text @+id/-a, an error only where text cannot
+// be. It is given in its place among the errors of a folder that another keeps from loading (#339).
+//
 // The line is not always the one aapt2 gives. For the android:featureFlag of a style item, and for
 // text that is no string, as with an unescaped apostrophe, aapt2 gives the line of the end tag,
 // hydroid that of the start tag. For text in an <aapt:attr>, aapt2 gives the line where the
