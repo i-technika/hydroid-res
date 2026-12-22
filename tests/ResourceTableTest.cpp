@@ -2094,6 +2094,88 @@ TEST(ResourceTable, FeatureFlagsOfXmlFiles) {
   EXPECT_EQ(errors[3].file.filename(), "e.xml");
 }
 
+// `depth` times `open` and then `close`, with `body` in the middle.
+std::string nested(int depth, const std::string& open, const std::string& close,
+                   const std::string& body = "") {
+  std::string out;
+  for (int i = 0; i < depth; i++) out += open;
+  out += body;
+  for (int i = 0; i < depth; i++) out += close;
+  return out;
+}
+
+// An XML file is an error past some depth, however deep it is: nothing runs out of stack, not even
+// of the 1 MB of a thread on Windows (#300).
+TEST(ResourceTable, DeepXmlFiles) {
+  const std::string head =
+      "<a xmlns:android='http://schemas.android.com/apk/res/android' "
+      "xmlns:aapt='http://schemas.android.com/aapt'>";
+  const std::string linked =
+      "failed to parse proto XML: elements, and the text and xmlns in them, are nested more than "
+      "50 deep";
+  const std::string file = "elements are nested more than 2000 deep";
+  const struct {
+    std::string xml;
+    std::string message;
+  } cases[] = {
+      {nested(51, "<a>", "</a>"), linked},
+      {nested(2000, "<a>", "</a>"), linked},
+      {nested(2000, "<a x='@+id/1b'>", "</a>"), "id 'id/1b' has an invalid entry name"},
+      {nested(2001, "<a>", "</a>"), file},
+      {nested(20000, "<a x='@+id/b'>", "</a>"), file},
+      {nested(200000, "<a>", "</a>", "text"), file},
+      {head + nested(1500, "<b>", "</b>", "<aapt:attr name='x'><b/></aapt:attr>") + "</a>", linked},
+      {head + nested(20000, "<b><aapt:attr name='x'>", "</aapt:attr></b>", "<b/>") + "</a>", file},
+      {head + nested(20000, "<b android:featureFlag='com.f'>", "</b>") + "</a>", file},
+  };
+  for (const auto& [xml, message] : cases) {
+    SCOPED_TRACE(xml.substr(0, 100) + " " + std::to_string(xml.size()));
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(load(table, dir, {{"drawable/d.xml", xml}}, "com.example", 0x7f, &errors));
+    ASSERT_FALSE(errors.empty());
+    EXPECT_EQ(errors[0].message, message);
+  }
+
+  // As many <aapt:attr>s in one another as aapt2 takes on Windows.
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(
+      load(table, dir,
+           {{"drawable/d.xml",
+             head + nested(695, "<b><aapt:attr name='x'>", "</aapt:attr></b>", "<b/>") + "</a>"}},
+           "com.example", 0x7f, &errors))
+      << errorsOf(errors);
+  EXPECT_EQ(table.package("com.example")->files.size(), 696u);
+}
+
+// Of the files of a type that are too deep, aapt2 link names the first by name, then by
+// configuration, and links no file of the type, nor any after them.
+TEST(ResourceTable, DeepXmlFileStopsTheLink) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  const std::string deep = nested(50, "<a>\n", "</a>");
+  const std::string missing = "<a x='@string/m'/>";
+  EXPECT_FALSE(load(table, dir,
+                    {{"anim/a.xml", missing},
+                     {"drawable/a.xml", missing},
+                     {"drawable/c.xml", deep},
+                     {"drawable-land/b.xml", deep},
+                     {"drawable-port/b.xml", deep},
+                     {"layout/a.xml", missing}},
+                    "com.example", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 2u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message, "resource string/m not found");
+  EXPECT_EQ(errors[0].file.parent_path().filename(), "anim");
+  EXPECT_NE(errors[1].message.find("failed to parse proto XML"), std::string::npos);
+  EXPECT_EQ(errors[1].file.filename(), "b.xml");
+  EXPECT_EQ(errors[1].file.parent_path().filename(), "drawable-port");
+  EXPECT_EQ(errors[1].line, 50);
+}
+
 // The dump writes numbers as printf does in the C locale, whatever the host app set.
 TEST(TableDump, NumbersIgnoreTheLocale) {
   TempDir dir;

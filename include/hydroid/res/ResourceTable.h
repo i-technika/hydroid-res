@@ -68,6 +68,9 @@
 //     android is loaded (ResourceTable::addFramework). The XML an <aapt:attr> holds is a file of
 //     its own, a resource named for the file and the place of the <aapt:attr> in it, "$icon__0",
 //     and the attribute it stands for names that (FileRef::inlined).
+//   - No XML file, less the XML its <aapt:attr>s hold, may have elements more than 50 deep, and
+//     one 50 deep may have no text, whitespace too, and no xmlns: aapt2 link cannot read what
+//     compile makes of it.
 //   - android:featureFlag="" on a resource of a values file, or an item of a style or an array,
 //     keeps it only where the flag is on, or off for "!name" (LoadOptions::featureFlags). Of two
 //     values of one configuration, that of a flag comes before one with none. An element of an XML

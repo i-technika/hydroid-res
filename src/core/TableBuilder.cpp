@@ -205,6 +205,28 @@ class Linker {
     return std::visit(Visitor{*this, source}, value);
   }
 
+  // ResourceFileFlattener for the XML files, in the order it links them. It reads all of a type, by
+  // name and then configuration, before it links any of them, and stops at one it cannot read
+  // (#300).
+  void linkXmlFiles(const std::vector<ParsedXmlFile>& files) {
+    for (auto file = files.begin(); file != files.end();) {
+      const auto end = std::find_if(file, files.end(), [type = file->type](const ParsedXmlFile& f) {
+        return f.type != type;
+      });
+      const ParsedXmlFile* unreadable = nullptr;
+      for (auto it = file; it != end; ++it) {
+        if (it->unreadable && (!unreadable || it->name < unreadable->name)) unreadable = &*it;
+      }
+      if (unreadable) {
+        const Diagnostic& why = *unreadable->unreadable;
+        diag_.error({why.file, why.line}, why.message);
+        return;
+      }
+      for (; file != end; ++file) linkXmlFile(*file);
+    }
+  }
+
+ private:
   // ResourceFileFlattener for one XML file: FeatureFlagsFilter, and XmlReferenceLinker only if that
   // finds no error (#298).
   void linkXmlFile(const ParsedXmlFile& file) {
@@ -213,7 +235,6 @@ class Linker {
     for (const ParsedXmlAttribute& attribute : file.attributes) linkXmlAttribute(attribute);
   }
 
- private:
   // XmlReferenceLinker for one attribute of an XML file: the <attr> its namespace names must be
   // found, a reference in its value must resolve, and any other value must be one the <attr>
   // takes. An attribute of no package's namespace takes anything but an enum or flags name, and
@@ -1095,7 +1116,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                      const int c = compareConfigs(a.config, b.config);
                      return c != 0 ? c < 0 : a.path < b.path;
                    });
-  for (const ParsedXmlFile& xml : folder.xmlFiles) linker.linkXmlFile(xml);
+  linker.linkXmlFiles(folder.xmlFiles);
   if (!diag.empty()) return std::nullopt;
   return package;
 }

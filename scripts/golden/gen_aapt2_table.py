@@ -71,6 +71,11 @@ def inline(body):
     return f"<a {ANDROID} {AUTO} xmlns:aapt='http://schemas.android.com/aapt'>{body}</a>"
 
 
+def nested(depth, body=""):
+    """`depth` elements in one another, the last of which holds `body`."""
+    return "<a>" * depth + body + "</a>" * depth
+
+
 AUTO = 'xmlns:app="http://schemas.android.com/apk/res-auto"'
 TOOLS = 'xmlns:tools="http://schemas.android.com/tools"'
 
@@ -300,6 +305,36 @@ CASES = {
                              "<attr name='baz'><flag name='x' value='1'/><flag name='y' value='2'/>"
                              "</attr>"),
     "xml-link-flags-unknown": layout('app:foo="x|z"', "<attr name='foo'><flag name='x' value='1'/></attr>"),
+
+    # Link reads no XML file of more than 50 elements in one another, nor of 50 with text or an
+    # xmlns in the last (#300). It is an error of link, which reads all the files of a type before
+    # it links any, and stops there.
+    "xml-deep-50": {"drawable/d.xml": nested(49, "<b x='1'/>")},
+    "xml-deep-51": {"drawable/d.xml": nested(51)},
+    "xml-deep-49-text": {"drawable/d.xml": nested(49, "text")},
+    "xml-deep-50-text": {"drawable/d.xml": nested(50, "text")},
+    "xml-deep-50-space": {"drawable/d.xml": nested(50, " ")},
+    "xml-deep-50-comment": {"drawable/d.xml": nested(50, "<!-- c -->")},
+    "xml-deep-50-xmlns": {"drawable/d.xml": nested(49, "<b xmlns:u='urn:u'/>")},
+    "xml-deep-50-xmlns-default": {"drawable/d.xml": nested(49, "<b xmlns=''/>")},
+    "xml-deep-raw": {"raw/r.xml": nested(60)},
+    "xml-deep-after-its-ids": {"drawable/d.xml": nested(60, "<b x='@+id/1bad'/>")},
+    "xml-deep-after-values": {"drawable/d.xml": nested(60),
+                              **values("<item type='string' name='s'>@id/missing</item>")},
+    "xml-deep-before-links-of-its-type": {"drawable/a.xml": "<a x='@string/missing'/>",
+                                          "drawable/d.xml": nested(60)},
+    "xml-deep-after-links-of-type-before": {"anim/z.xml": "<a x='@string/missing'/>",
+                                            "drawable/d.xml": nested(60)},
+    "xml-deep-before-links-of-type-after": {"drawable/d.xml": nested(60),
+                                            "layout/a.xml": "<a x='@string/missing'/>"},
+    # The XML an <aapt:attr> holds is a file of its own, and its depth too.
+    "xml-deep-inline-50": {"drawable/d.xml": inline("<b><aapt:attr name='x'>" + nested(50) + "</aapt:attr></b>")},
+    "xml-deep-inline-51": {"drawable/d.xml": inline("<b><aapt:attr name='x'>" + nested(51) + "</aapt:attr></b>")},
+    "xml-deep-inline-attribute": {"drawable/d.xml": inline(nested(49, "<aapt:attr name='x'><b/></aapt:attr>"))},
+    "xml-deep-inline-space": {"drawable/d.xml": inline(nested(49, " <aapt:attr name='x'><b/></aapt:attr>"))},
+    "xml-deep-inline-in-inline": {"drawable/d.xml": inline("<b><aapt:attr name='x'>" * 60 + "<b/>"
+                                                           + "</aapt:attr></b>" * 60)},
+    "xml-deep-flag-off": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off'>" + nested(60) + "</b>")},
 
     # Values files.
     "values-empty": {"values/v.xml": "<resources/>"},

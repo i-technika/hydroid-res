@@ -215,6 +215,10 @@ struct ParsedXmlFile {
   ResType type = ResType::Anim;
   Config config;
   std::string path;  // FileRef::path
+  std::string name;  // of its resource
+  // Why aapt2 link cannot read the file, which stops it before it links any of the type, or none.
+  // The file then has nothing else.
+  std::optional<Diagnostic> unreadable;
   std::vector<ParsedXmlAttribute> attributes;
   // The errors of the android:featureFlag="" of its elements, which aapt2 link gives in place of
   // those of its attributes.
