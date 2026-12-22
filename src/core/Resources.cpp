@@ -446,12 +446,16 @@ struct Resources::Impl {
   }
 
   // AssetManager2::GetResource, with may_be_bag: a bag is given as a reference to itself. A
-  // styleable, which aapt2 gives an id and leaves out of the APK, is no resource to Android.
+  // styleable, which aapt2 gives an id, is no resource to Android whatever its value, a
+  // <declare-styleable> or a reference: aapt2 leaves the type out of the APK.
   std::optional<ResolvedValue> get(ResId id, uint16_t density) {
+    const Package* package = table.package(packageId(id));
+    const TypeTable* type = package != nullptr ? package->typeWithId(typeId(id)) : nullptr;
+    if (type == nullptr || type->type == ResType::Styleable) return std::nullopt;
     const Candidate* picked = pick(id, density);
-    if (picked == nullptr || picked->value.kind() == ValueKind::StyleableDecl) return std::nullopt;
-    return ResolvedValue{isBag(picked->value) ? Value::reference(id) : picked->value,
-                         table.package(packageId(id)), id, picked};
+    if (picked == nullptr) return std::nullopt;
+    return ResolvedValue{isBag(picked->value) ? Value::reference(id) : picked->value, package, id,
+                         picked};
   }
 
   // AssetManager2::ResolveReference: what `value`, a reference, leads to.

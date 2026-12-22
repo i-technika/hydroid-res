@@ -547,7 +547,7 @@ void addReferences(ResourceTable& table, const TempDir& dir) {
   dir.write("android/values/v.xml",
             "<resources><color name='white'>#ffffffff</color><public type='color' name='white'/>"
             "<color name='alias'>@color/white</color><public type='color' name='alias'/>"
-            "</resources>");
+            "<declare-styleable name='View'/></resources>");
   dir.write("app/values/v.xml",
             "<resources><attr name='attr' format='color'/>"
             "<string name='text'>text</string><string name='a'>@string/b</string>"
@@ -561,8 +561,14 @@ void addReferences(ResourceTable& table, const TempDir& dir) {
             "<string name='ping'>@string/pong</string><string name='pong'>@string/ping</string>"
             "<string name='to_land'>@string/land</string>"
             "<declare-styleable name='View'><attr name='attr'/></declare-styleable>"
-            "<item type='string' name='to_styleable'>@styleable/View</item>"
-            "<string name='to_to_styleable'>@string/to_styleable</string>"
+            "<item type='styleable' name='Alias'>@string/text</item>"
+            "<styleable name='Element'>@string/text</styleable>"
+            "<string name='to_View'>@styleable/View</string>"
+            "<string name='to_Alias'>@styleable/Alias</string>"
+            "<string name='to_Element'>@styleable/Element</string>"
+            "<string name='to_to_View'>@string/to_View</string>"
+            "<string name='to_to_Alias'>@string/to_Alias</string>"
+            "<string name='to_to_Element'>@string/to_Element</string>"
             "<style name='S'><item name='attr'>@color/white</item></style>"
             "<item type='style' name='T'>@style/S</item>"
             "<item type='string' name='to_style'>@style/S</item>"
@@ -714,20 +720,37 @@ TEST_F(ResourcesReferences, ToNothingAreNoValue) {
   EXPECT_EQ(value("string/to_land"), "\"land\" of com.example:string/land");
 }
 
-// aapt2 links a reference to a styleable, but writes no styleable to the APK (#304).
+// aapt2 links a reference to a styleable, but writes no styleable to the APK (#304): neither a
+// <declare-styleable> nor one that is itself a reference, which would lead on to a value.
 TEST_F(ResourcesReferences, ToAStyleableAreNoValue) {
-  const ResId styleable = id("styleable/View");
-  ASSERT_NE(resources.candidate(styleable), nullptr);
-  EXPECT_FALSE(resources.getValue(styleable));
-  EXPECT_FALSE(resources.getValue(styleable, false));
-  EXPECT_FALSE(resources.getValue(id("string/to_styleable")));
-  EXPECT_FALSE(resources.getValue(id("string/to_to_styleable")));
-  EXPECT_FALSE(resources.resolve(*table.package("com.example"), Value::reference(styleable)));
-  // The reference itself is there, as in the APK.
-  const std::optional<ResolvedValue> v = resources.getValue(id("string/to_styleable"), false);
-  ASSERT_TRUE(v);
-  EXPECT_EQ(v->value.kind(), ValueKind::Reference);
-  EXPECT_EQ(v->value.ref(), styleable);
+  const Package& app = *table.package("com.example");
+  for (const char* name : {"View", "Alias", "Element"}) {
+    SCOPED_TRACE(name);
+    const ResId styleable = id(std::string("styleable/") + name);
+    // The table has it, for what reads its attributes, though no APK does.
+    ASSERT_NE(resources.candidate(styleable), nullptr);
+    EXPECT_FALSE(resources.getValue(styleable));
+    EXPECT_FALSE(resources.getValue(styleable, false));
+    EXPECT_FALSE(resources.getValue(id(std::string("string/to_") + name)));
+    EXPECT_FALSE(resources.getValue(id(std::string("string/to_to_") + name)));
+    EXPECT_FALSE(resources.resolve(app, Value::reference(styleable)));
+    // The reference itself is there, as in the APK.
+    const std::optional<ResolvedValue> v =
+        resources.getValue(id(std::string("string/to_") + name), false);
+    ASSERT_TRUE(v);
+    EXPECT_EQ(v->value.kind(), ValueKind::Reference);
+    EXPECT_EQ(v->value.ref(), styleable);
+  }
+  // One of the framework, and ids there is nothing by: of its type, and of no type or package.
+  const std::optional<ResId> android = table.find("android:styleable/View");
+  ASSERT_TRUE(android);
+  for (const ResId none : {*android, *android + 1, id("styleable/View") | 0xffff, ResId{0x7f7f0000},
+                           ResId{0x02010000}}) {
+    SCOPED_TRACE(none);
+    EXPECT_FALSE(resources.getValue(none));
+    EXPECT_FALSE(resources.getValue(none, false));
+    EXPECT_FALSE(resources.resolve(app, Value::reference(none)));
+  }
 }
 
 // The density is of the resource asked for, and not of those it leads to.
