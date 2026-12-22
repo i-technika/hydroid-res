@@ -247,8 +247,7 @@ bool isBag(const Value& value) {
     case ValueKind::Style:
     case ValueKind::Array:
     case ValueKind::Plurals:
-    case ValueKind::AttrDecl:
-    case ValueKind::StyleableDecl: return true;
+    case ValueKind::AttrDecl: return true;
     default: return false;
   }
 }
@@ -446,10 +445,11 @@ struct Resources::Impl {
     return best;
   }
 
-  // AssetManager2::GetResource, with may_be_bag: a bag is given as a reference to itself.
+  // AssetManager2::GetResource, with may_be_bag: a bag is given as a reference to itself. A
+  // styleable, which aapt2 gives an id and leaves out of the APK, is no resource to Android.
   std::optional<ResolvedValue> get(ResId id, uint16_t density) {
     const Candidate* picked = pick(id, density);
-    if (picked == nullptr) return std::nullopt;
+    if (picked == nullptr || picked->value.kind() == ValueKind::StyleableDecl) return std::nullopt;
     return ResolvedValue{isBag(picked->value) ? Value::reference(id) : picked->value,
                          table.package(packageId(id)), id, picked};
   }

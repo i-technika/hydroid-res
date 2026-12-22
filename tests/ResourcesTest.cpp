@@ -560,6 +560,9 @@ void addReferences(ResourceTable& table, const TempDir& dir) {
             "<string name='self'>@string/self</string>"
             "<string name='ping'>@string/pong</string><string name='pong'>@string/ping</string>"
             "<string name='to_land'>@string/land</string>"
+            "<declare-styleable name='View'><attr name='attr'/></declare-styleable>"
+            "<item type='string' name='to_styleable'>@styleable/View</item>"
+            "<string name='to_to_styleable'>@string/to_styleable</string>"
             "<style name='S'><item name='attr'>@color/white</item></style>"
             "<item type='style' name='T'>@style/S</item>"
             "<item type='string' name='to_style'>@style/S</item>"
@@ -676,6 +679,22 @@ TEST_F(ResourcesReferences, ToNothingAreNoValue) {
   EXPECT_TRUE(resources.getValue(id("string/to_land"), false));
   resources.setConfiguration(dev("land"));
   EXPECT_EQ(value("string/to_land"), "\"land\" of com.example:string/land");
+}
+
+// aapt2 links a reference to a styleable, but writes no styleable to the APK (#304).
+TEST_F(ResourcesReferences, ToAStyleableAreNoValue) {
+  const ResId styleable = id("styleable/View");
+  ASSERT_NE(resources.candidate(styleable), nullptr);
+  EXPECT_FALSE(resources.getValue(styleable));
+  EXPECT_FALSE(resources.getValue(styleable, false));
+  EXPECT_FALSE(resources.getValue(id("string/to_styleable")));
+  EXPECT_FALSE(resources.getValue(id("string/to_to_styleable")));
+  EXPECT_FALSE(resources.resolve(*table.package("com.example"), Value::reference(styleable)));
+  // The reference itself is there, as in the APK.
+  const std::optional<ResolvedValue> v = resources.getValue(id("string/to_styleable"), false);
+  ASSERT_TRUE(v);
+  EXPECT_EQ(v->value.kind(), ValueKind::Reference);
+  EXPECT_EQ(v->value.ref(), styleable);
 }
 
 // The density is of the resource asked for, and not of those it leads to.
