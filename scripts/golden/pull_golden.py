@@ -102,6 +102,12 @@ def main() -> None:
             env["ANDROID_SERIAL"] = args.serial  # otherwise Gradle installs on every connected device
         subprocess.run([str(gradlew), f":{module}:installDebug", f":{module}:installDebugAndroidTest"],
                        cwd=GOLDEN_PROJECT, env=env, check=True)
+        if args.app == "localeconfig":
+            # A dump that was cut short leaves the app's own languages set on the device. They are
+            # cleared before the app starts: a process that starts with them has its Resources
+            # choose by the LocaleConfig, which clearing them afterwards does not undo (#357).
+            subprocess.run(adb + ["shell", "cmd", "locale", "set-app-locales", package, "--locales", "''"],
+                           check=True)
         result = subprocess.run(
             adb + ["shell", "am", "instrument", "-w",
                    f"{package}.test/androidx.test.runner.AndroidJUnitRunner"],

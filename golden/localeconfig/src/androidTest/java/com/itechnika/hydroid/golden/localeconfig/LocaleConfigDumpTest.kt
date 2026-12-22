@@ -115,6 +115,16 @@ class LocaleConfigDumpTest {
     fun dumpAll() {
         check(Build.VERSION.SDK_INT >= 36) { "needs API 36, which has SDK_INT_FULL" }
         val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = target.getSystemService(LocaleManager::class.java)
+        // A dump that was cut short leaves the app's languages set. pull_golden.py clears them before
+        // the app starts; here it is too late for this process, whose Resources were made of more
+        // than one language and so were given the LocaleConfig (#357).
+        val left = manager.applicationLocales
+        if (!left.isEmpty) {
+            manager.applicationLocales = LocaleList.getEmptyLocaleList()
+            error("the app still had the languages ${left.toLanguageTags()} of a dump that was cut short: " +
+                "they are cleared now, so run the dump again")
+        }
         val outDir = File(target.filesDir, "golden").apply {
             deleteRecursively()
             mkdirs()
@@ -126,32 +136,69 @@ class LocaleConfigDumpTest {
         // ContextImpl.setResources gave it no LocaleConfig; the app's languages then update it,
         // as the system gives them, before the device's.
         check(target.resources.configuration.locales.size() == 1) { "the device has more than one language" }
-        val manager = target.getSystemService(LocaleManager::class.java)
         try {
             for (tags in appLocales) {
-                setAppLocales(target, manager, LocaleList.forLanguageTags(tags))
-                val given = target.resources.configuration.locales.toLanguageTags()
-                val steps = JSONArray().put(step("app locales", given, target.resources))
+                val locales = LocaleList.forLanguageTags(tags)
+                manager.applicationLocales = locales
+                val steps = JSONArray().put(appStep(target, locales))
                 File(outDir, "${fileName("app $tags")}.json").writeText(
                     JSONObject().put("name", "app $tags").put("localeConfig", false)
                         .put("steps", steps).toString(2))
             }
         } finally {
-            setAppLocales(target, manager, LocaleList.getEmptyLocaleList())
+            manager.applicationLocales = LocaleList.getEmptyLocaleList()
         }
     }
 
     private fun fileName(name: String) = name.replace(' ', '_').replace(',', '+')
 
-    /** Sets the app's own languages, and waits until its resources have them first. */
-    private fun setAppLocales(target: Context, manager: LocaleManager, locales: LocaleList) {
-        manager.applicationLocales = locales
+    /**
+     * The step of the app's own Resources, once Android has given them `locales`. An update sets
+     * their Configuration first, and the AssetManager that picks the strings last, and the
+     * Configuration can be read in between, with strings still of the locales before (#288). The
+     * main thread does all of an update in one message (ActivityThread.handleConfigurationChanged),
+     * so what runs there sees both before it or both after it.
+     */
+    private fun appStep(target: Context, locales: LocaleList): JSONObject {
         val deadline = SystemClock.uptimeMillis() + 10_000
-        while (!locales.isEmpty && target.resources.configuration.locales.get(0) != locales.get(0)) {
-            check(SystemClock.uptimeMillis() < deadline) { "the app was not given $locales" }
+        while (true) {
+            val (given, dumped) = onMainThread {
+                val now = target.resources.configuration.locales
+                now to if (now.startsWith(locales)) appStep(target) else null
+            }
+            if (dumped != null) {
+                // Once more, after any update that was under way or waiting: a step read too early
+                // differs, and must not be written. Resources made anew would not do to compare
+                // with: making any Context from the app's, which has more than one language by now,
+                // gives the app's own Resources the LocaleConfig (ContextImpl's constructor calls
+                // setResources with them), and their next update then chooses by it.
+                val again = onMainThread { appStep(target) }
+                check(dumped.toString() == again.toString()) {
+                    "the app's resources were read before they were updated: $dumped, then $again"
+                }
+                return dumped
+            }
+            check(SystemClock.uptimeMillis() < deadline) {
+                "the app was not given ${locales.toLanguageTags()}: it has ${given.toLanguageTags()}"
+            }
             Thread.sleep(50)
         }
     }
+
+    private fun appStep(target: Context) =
+        step("app locales", target.resources.configuration.locales.toLanguageTags(), target.resources)
+
+    /** What `read` gives on the main thread, between its messages. */
+    private fun <T> onMainThread(read: () -> T): T {
+        var result: T? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = read() }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+
+    /** Whether these are `first` and then others, as Android puts the device's after the app's. */
+    private fun LocaleList.startsWith(first: LocaleList) =
+        size() >= first.size() && (0 until first.size()).all { get(it) == first.get(it) }
 
     private fun Configuration.set(step: Step, scale: Float) {
         densityDpi = 320
