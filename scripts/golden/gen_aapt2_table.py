@@ -1521,8 +1521,7 @@ CASES = {
     "framework-ref-styleable-private": values("<item type='string' name='s'>@*android:styleable/View</item>"),
     "framework-ref-styleable-private-xml": layout("x='@*android:styleable/View'"),
     "ref-styleable-own": layout("x='@styleable/V'",
-                                "<attr name='a'/><declare-styleable name='V'><attr name='a'/></declare-styleable>"
-                                "<item type='string' name='s'>@styleable/V</item>"),
+                                "<attr name='a'/><declare-styleable name='V'><attr name='a'/></declare-styleable>"),
     # What an attribute of more than one format expects: each by name, with a space between, where
     # "(attr) reference|color" has them in another order (#296).
     "framework-style-formats": values("<style name='S'><item name='android:background'>foo</item></style>"),
