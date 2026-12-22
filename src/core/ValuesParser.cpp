@@ -982,7 +982,7 @@ class Parser {
         attr.children = children_.size() - ids;
         children_.insert(children_.begin() + static_cast<ptrdiff_t>(ids), std::move(attr));
       }
-      styleable.attrs.push_back(std::move(ref));
+      styleable.attrs.push_back({std::move(ref), doc_.line(child)});
       return true;
     });
     res.value = std::move(styleable);
