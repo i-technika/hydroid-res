@@ -206,9 +206,13 @@ class ValuePrinter {
   }
 
  private:
-  // The entry of `id` if it is of this package: the dump of an APK knows the names of no others.
+  // The entry of `id` if it is of this package and in its APK, which a styleable is not (viewOf):
+  // the dump of an APK knows the names of no others.
   const Entry* ownEntry(ResId id) const {
-    return packageId(id) == package_.id ? package_.entry(id) : nullptr;
+    if (packageId(id) != package_.id) return nullptr;
+    const TypeTable* type = package_.typeWithId(typeId(id));
+    if (type == nullptr || type->type == ResType::Styleable) return nullptr;
+    return package_.entry(id);
   }
 
   std::string refName(ResId id) const {

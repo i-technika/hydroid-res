@@ -63,5 +63,11 @@ execute_process(COMMAND "${RC}" dump "${DIR}/app" RESULT_VARIABLE result ERROR_V
 if(result EQUAL 0 OR NOT err MATCHES "android:color/white")
   message(FATAL_ERROR "hydroid-rc dump without the framework ends with ${result}:\n${err}")
 endif()
+# DIR has folders, but of no resources.
+execute_process(COMMAND "${RC}" dump "${DIR}/app" --framework "${DIR}"
+  RESULT_VARIABLE result ERROR_VARIABLE err)
+if(result EQUAL 0 OR NOT err MATCHES "no resources; expected the framework's res/ folder")
+  message(FATAL_ERROR "hydroid-rc dump with an empty framework ends with ${result}:\n${err}")
+endif()
 message(STATUS "hydroid-rc follows references into the framework")
 file(REMOVE_RECURSE "${DIR}")

@@ -1,6 +1,6 @@
-// A table with framework/res, the resources of the Android framework, in it. Reading them takes
-// seconds in a debug build, and ctest runs each test in a process of its own, so a test takes it
-// only for what needs the framework itself.
+// A table with framework/res, the resources of the Android framework, in it. Reading them takes 10
+// to 40 seconds in a debug build, and ctest runs each test in a process of its own, so a test takes
+// it only for what needs the framework itself.
 
 #pragma once
 
