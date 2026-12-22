@@ -1065,9 +1065,10 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       r.name = std::move(made.entry);
       r.otherType = std::move(made.otherType);
     }
-    // aapt2 makes an id @+id.x/ of a type of its own, which takes a type id, so that without it the
-    // types after it would have others: an error, whether anything looks for the id or not (#293).
-    // One in another package is in no table.
+    // aapt2 makes an id @+id.x/ of a type of its own. With no other resource of type id it takes a
+    // type id, so that without it the types after it would have others; with one it shares that
+    // one's, and the APK aapt2 makes names its types wrong. So it is an error, whether anything
+    // looks for the id or not (#293). One in another package is in no table.
     if (!r.otherType.empty()) {
       if (r.package.empty() || r.package == name) {
         diag.error(r.source, "@+" + r.otherType + "/ is not supported yet");
