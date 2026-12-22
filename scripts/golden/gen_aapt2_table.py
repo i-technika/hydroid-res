@@ -189,11 +189,13 @@ CASES = {
     "xml-link-missing-xml-folder-txt": {"xml/x.txt": '<a x="@string/missing"/>'},
     "xml-link-missing-drawable": {"drawable/d.xml": '<a x="@string/missing"/>'},
     "xml-link-missing-menu-in-config": {"menu-land/m.xml": '<menu x="@string/missing"/>'},
-    # The first error is that of drawable/b.xml: link takes the files by type, then configuration,
-    # and only then name (#319).
+    # Link takes the files by type, then configuration, and only then name (#319): the first error
+    # is that of drawable/b.xml, and with no such file that of drawable-land/, not of layout/.
     "xml-link-missing-in-order": {"layout/a.xml": '<a x="@string/of_layout"/>',
                                   "drawable-land/a.xml": '<a x="@string/of_drawable_land"/>',
                                   "drawable/b.xml": '<a x="@string/of_drawable"/>'},
+    "xml-link-missing-by-type": {"layout/a.xml": '<a x="@string/of_layout"/>',
+                                 "drawable-land/b.xml": '<a x="@string/of_drawable_land"/>'},
     "xml-link-raw-not-linked": {"raw/r.xml": '<a x="@string/missing"/>'},
     "xml-link-text-not-linked": {"layout/l.xml": "<a>@string/missing</a>"},
     "xml-link-found": layout('x="@string/s" y="?attr/a" z="?a" w="@id/later" v="@+id/later" '

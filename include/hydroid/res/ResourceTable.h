@@ -265,7 +265,9 @@ struct Package {
 // The line is not always the one aapt2 gives. For the android:featureFlag of a style item, and for
 // text that is no string, as with an unescaped apostrophe, aapt2 gives the line of the end tag,
 // hydroid that of the start tag. For text in an <aapt:attr>, aapt2 gives the line where the
-// whitespace before it starts, hydroid that of the text itself.
+// whitespace before it starts, hydroid that of the text itself. hydroid gives a line to some errors
+// aapt2 gives none: those of the XML parser in a values file, of ids that conflict, of a product=""
+// with no default and of a parent style that is not found.
 struct Diagnostic {
   std::filesystem::path file;  // empty for none
   int line = 0;                // 0 for none
