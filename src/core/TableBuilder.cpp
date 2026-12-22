@@ -1113,6 +1113,16 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   for (auto it = ids.begin(); it != ids.end();) {
     it = std::as_const(package).entry(it->second) ? std::next(it) : ids.erase(it);
   }
+  // aapt2 link links only the XML files that are in the table, not one a value of an enabled flag
+  // has taken the place of (#329). The ids it makes and what its <aapt:attr>s hold stay.
+  const auto replaced = [&](const ParsedXmlFile& xml) {
+    const std::vector<PendingValue>& values = all[{xml.type, xml.name}];
+    return std::none_of(values.begin(), values.end(), [&](const PendingValue& v) {
+      return v.config == xml.config && std::holds_alternative<FileRef>(v.value);
+    });
+  };
+  folder.xmlFiles.erase(std::remove_if(folder.xmlFiles.begin(), folder.xmlFiles.end(), replaced),
+                        folder.xmlFiles.end());
   // In the order aapt2 link writes them in: by type, configuration and name, not path, in which
   // the '-' of a-b.xml comes before the '.' of a.xml (#303).
   std::stable_sort(folder.xmlFiles.begin(), folder.xmlFiles.end(),

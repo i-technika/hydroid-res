@@ -1551,6 +1551,22 @@ CASES = {
                                "drawable/a.xml": "<a x='@string/first'/>"},
     "xml-link-order-by-name-no-extension": {"xml/a-b": "<a x='@string/second'/>",
                                             "xml/a.xml": "<a x='@string/first'/>"},
+    # A value of a flag that is on takes the place of an XML file, which link then does not link,
+    # though the ids it makes stay, and so do what its <aapt:attr>s hold, which it links (#329).
+    "flag-on-over-xml-file": {"xml/a.xml": "<a x='@string/missing' y='@+id/made'/>",
+                              **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-inline-attr": {
+        "xml/a.xml": inline("<b y='@string/missing'><aapt:attr name='x'><c/></aapt:attr></b>"),
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-inline-attr-missing": {
+        "xml/a.xml": inline("<b><aapt:attr name='x'><c y='@string/missing'/></aapt:attr></b>"),
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-of-other-config": {
+        "xml-land/a.xml": "<a x='@string/missing'/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-off-beside-xml-file": {
+        "xml/a.xml": "<a x='@string/missing'/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.off'>@null</item>")},
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
     # By an id it had while staged a resource is not named; by its name it has its own.
