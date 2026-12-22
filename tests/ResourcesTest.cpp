@@ -4,11 +4,14 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -603,7 +606,11 @@ class ResourcesReferences : public testing::Test {
   }
   // What the resource `name` leads to, as describe has it, and the name of what it is of.
   std::string value(const std::string& name, uint16_t density = 0) const {
-    return said(resources.getValue(id(name), true, density));
+    return said(resources.getValue(id(name), density));
+  }
+  // The value of the resource itself, a reference or not.
+  std::optional<ResolvedValue> kept(ResId of) const {
+    return resources.getValue(of, 0, nullptr, References::Keep);
   }
   std::string said(const std::optional<ResolvedValue>& v) const {
     if (!v) return "none";
@@ -632,7 +639,7 @@ TEST_F(ResourcesReferences, AreFollowedToTheirEnd) {
 }
 
 TEST_F(ResourcesReferences, AreLeftAloneIfAskedTo) {
-  const std::optional<ResolvedValue> a = resources.getValue(id("string/a"), false);
+  const std::optional<ResolvedValue> a = kept(id("string/a"));
   ASSERT_TRUE(a);
   EXPECT_EQ(a->value.kind(), ValueKind::Reference);
   EXPECT_EQ(a->value.ref(), id("string/b"));
@@ -698,7 +705,7 @@ TEST_F(ResourcesReferences, AreFollowedTwentyTimesPastTheFirst) {
 // A bag has no value of its own, but a reference to one is a value: the reference.
 TEST_F(ResourcesReferences, ToABagStayReferences) {
   EXPECT_FALSE(resources.getValue(id("style/S")));
-  EXPECT_FALSE(resources.getValue(id("style/S"), false));
+  EXPECT_FALSE(kept(id("style/S")));
   EXPECT_FALSE(resources.getValue(id("attr/attr")));
   for (const char* name : {"style/T", "string/to_style", "string/to_to_style"}) {
     const std::optional<ResolvedValue> v = resources.getValue(id(name));
@@ -715,7 +722,7 @@ TEST_F(ResourcesReferences, ToNothingAreNoValue) {
   EXPECT_FALSE(resources.getValue(0x7f7f0000));
   // What it names has a value in values-land/ alone.
   EXPECT_FALSE(resources.getValue(id("string/to_land")));
-  EXPECT_TRUE(resources.getValue(id("string/to_land"), false));
+  EXPECT_TRUE(kept(id("string/to_land")));
   resources.setConfiguration(dev("land"));
   EXPECT_EQ(value("string/to_land"), "\"land\" of com.example:string/land");
 }
@@ -730,13 +737,12 @@ TEST_F(ResourcesReferences, ToAStyleableAreNoValue) {
     // The table has it, for what reads its attributes, though no APK does.
     ASSERT_NE(resources.candidate(styleable), nullptr);
     EXPECT_FALSE(resources.getValue(styleable));
-    EXPECT_FALSE(resources.getValue(styleable, false));
+    EXPECT_FALSE(kept(styleable));
     EXPECT_FALSE(resources.getValue(id(std::string("string/to_") + name)));
     EXPECT_FALSE(resources.getValue(id(std::string("string/to_to_") + name)));
     EXPECT_FALSE(resources.resolve(app, Value::reference(styleable)));
     // The reference itself is there, as in the APK.
-    const std::optional<ResolvedValue> v =
-        resources.getValue(id(std::string("string/to_") + name), false);
+    const std::optional<ResolvedValue> v = kept(id(std::string("string/to_") + name));
     ASSERT_TRUE(v);
     EXPECT_EQ(v->value.kind(), ValueKind::Reference);
     EXPECT_EQ(v->value.ref(), styleable);
@@ -748,7 +754,7 @@ TEST_F(ResourcesReferences, ToAStyleableAreNoValue) {
                            ResId{0x02010000}}) {
     SCOPED_TRACE(none);
     EXPECT_FALSE(resources.getValue(none));
-    EXPECT_FALSE(resources.getValue(none, false));
+    EXPECT_FALSE(kept(none));
     EXPECT_FALSE(resources.resolve(app, Value::reference(none)));
   }
 }
@@ -758,6 +764,58 @@ TEST_F(ResourcesReferences, ArePickedForAnotherDensityAtTheFirstAlone) {
   EXPECT_EQ(value("string/b", kDensityHdpi), "\"b of hdpi\" of com.example:string/b");
   EXPECT_EQ(value("string/a", kDensityHdpi), "\"text\" of com.example:string/text");
   EXPECT_EQ(value("string/text", kDensityHdpi), "\"hdpi\" of com.example:string/text");
+}
+
+// Whether getValue takes arguments of these types.
+template <typename Enabled, typename... Args>
+struct GetValueTakes : std::false_type {};
+template <typename... Args>
+struct GetValueTakes<
+    std::void_t<decltype(std::declval<const Resources&>().getValue(std::declval<Args>()...))>,
+    Args...> : std::true_type {};
+template <typename... Args>
+constexpr bool kGetValueTakes = GetValueTakes<void, Args...>::value;
+
+static_assert(kGetValueTakes<ResId>);
+static_assert(kGetValueTakes<ResId, uint16_t>);
+static_assert(kGetValueTakes<ResId, uint16_t, uint32_t*>);
+static_assert(kGetValueTakes<ResId, uint16_t, std::nullptr_t, References>);
+// What would be taken for another argument, and passed over in silence (#306).
+static_assert(!kGetValueTakes<ResId, uint32_t*>);
+static_assert(!kGetValueTakes<ResId, References>);
+static_assert(!kGetValueTakes<ResId, bool>);
+static_assert(!kGetValueTakes<ResId, const bool&>);
+static_assert(!kGetValueTakes<ResId, bool, uint16_t>);
+static_assert(!kGetValueTakes<ResId, bool, uint16_t, uint32_t*>);
+static_assert(!kGetValueTakes<ResId, bool, uint32_t*>);
+static_assert(!kGetValueTakes<ResId, bool, uint32_t*, References>);
+static_assert(!kGetValueTakes<ResId, uint16_t, bool>);
+static_assert(!kGetValueTakes<ResId, uint16_t, uint32_t*, bool>);
+
+TEST_F(ResourcesReferences, AreReadWithADensityAndAGeneration) {
+  resources.setConfiguration(dev("land"));
+  const uint32_t now = resources.generation();
+  uint32_t generation = now + 1;
+  EXPECT_EQ(said(resources.getValue(id("string/b"), kDensityHdpi, &generation)),
+            "\"b of hdpi\" of com.example:string/b");
+  EXPECT_EQ(generation, now);
+
+  // With its references kept, b is the text of values-hdpi/, or the reference of values/.
+  generation = now + 1;
+  EXPECT_EQ(said(resources.getValue(id("string/b"), kDensityHdpi, &generation, References::Keep)),
+            "\"b of hdpi\" of com.example:string/b");
+  EXPECT_EQ(generation, now);
+  generation = now + 1;
+  const std::optional<ResolvedValue> b =
+      resources.getValue(id("string/b"), 0, &generation, References::Keep);
+  ASSERT_TRUE(b);
+  EXPECT_EQ(b->value, Value::reference(id("string/text")));
+  EXPECT_EQ(generation, now);
+
+  // It is set where there is no value too.
+  generation = now + 1;
+  EXPECT_FALSE(resources.getValue(0, 0, &generation));
+  EXPECT_EQ(generation, now);
 }
 
 // The items of a bag, which are of no resource of their own.
