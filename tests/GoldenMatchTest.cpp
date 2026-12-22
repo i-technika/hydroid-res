@@ -246,9 +246,13 @@ TEST(GoldenMatch, FrameworkValuesDifferByDevice) {
       "drawable/fw_density_reference",
       "string/fw_cancel",  // by language
   };
-  const std::map<std::string, std::set<std::string>> golden =
+  std::map<std::string, std::set<std::string>> golden =
       goldenValues([&](const std::string& key) { return differ.count(key) != 0; });
   EXPECT_EQ(golden.size(), differ.size());
+  // The app's own texts for the pseudo-locales, which are not of the framework.
+  for (const char* own : {"en-rXA", "ar-rXB"}) {
+    EXPECT_EQ(golden["string/fw_cancel"].erase(own), 1u) << own;
+  }
   for (const auto& [key, values] : golden) EXPECT_GT(values.size(), 1u) << key;
 }
 

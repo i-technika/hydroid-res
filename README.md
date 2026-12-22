@@ -165,8 +165,9 @@ and what is compared is that both leave the reference and name the same attribut
 The emulator does not have all of the framework as AOSP's `res/` has it, so these are left out:
 
 - The strings of the pseudo-locales en-XA and ar-XB, which the Android build makes and `res/` does
-  not have. The app has an `fw_cancel` of its own for them, and one for en and ar that leads to the
-  framework again.
+  not have. The app has an `fw_cancel` of its own for them. Those of `values-en/` and `values-ar/`,
+  which lead to the framework as that of `values/` does, are not needed: AOSP's locale tables give
+  en-XA and ar-XB scripts of their own, so no other device of en or ar takes their folders.
 - What a runtime resource overlay of the emulator replaces, such as
   `bool/config_sendPackageName`, false in AOSP and true there. `adb shell cmd overlay lookup
   --verbose android android:<type>/<name>` says where a value comes from: that of a resource the
