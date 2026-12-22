@@ -5,7 +5,7 @@ Package name=com.itechnika.hydroid.golden id=7f
       () (attr) type=reference|color
   type bool id=02 entryCount=2
     resource 0x7f020000 bool/fw_bool
-      () @0x01110000
+      () @0x01110001
     resource 0x7f020001 bool/is_tablet
       () false
       (sw600dp-v13) true

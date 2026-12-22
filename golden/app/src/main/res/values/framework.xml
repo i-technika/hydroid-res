@@ -20,7 +20,7 @@
     <dimen name="fw_reference">@android:dimen/config_restrictedIconSize</dimen>
     <fraction name="fw_size">@android:dimen/dialog_min_width_major</fraction>
     <integer name="fw_integer">@android:integer/config_mediumAnimTime</integer>
-    <bool name="fw_bool">@android:bool/config_sendPackageName</bool>
+    <bool name="fw_bool">@android:bool/config_showDefaultAssistant</bool>
 
     <!-- The framework's translations. -->
     <string name="fw_cancel">@android:string/cancel</string>
