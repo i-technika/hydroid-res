@@ -1365,6 +1365,7 @@ TEST(ResourceTable, ReferenceOfATypeWithNoResTypeIsNotFound) {
 // golden cases "ref-named-type-..." have what aapt2 says. What makes a resource of one, or declares
 // it, aapt2 takes, and hydroid does not read yet: an error, and not text or nothing at all (#293).
 TEST(ResourceTable, TypeWithANameOfItsOwnIsNotReadYet) {
+  const std::string newId = "@+id.x/ is not supported yet";
   const std::vector<std::tuple<std::string, std::string, std::string>> cases = {
       {"<item type='string.x' name='r'>@null</item>", "", "unknown resource type 'string.x'"},
       {"<item type='id.x' name='r'/>", "", "unknown resource type 'id.x'"},
@@ -1374,22 +1375,32 @@ TEST(ResourceTable, TypeWithANameOfItsOwnIsNotReadYet) {
        "invalid resource type 'string.x' in <java-symbol>"},
       {"<public-group type='string.x' first-id='0x7f010000'/>", "",
        "invalid resource type 'string.x' in <public-group>"},
-      {"<string name='r'>@+id.x/i</string>", "", "resource id.x/i not found"},
-      {"<string name='r'>@+com.example:id.x/i</string>", "", "resource id.x/i not found"},
-      {"<id name='i'/><id name='r'>@+id.x/i</id>", "", "resource id.x/i not found"},
-      {"<attr name='a'/><style name='S'><item name='a'>@+id.x/i</item></style>", "",
-       "resource id.x/i not found"},
-      {"<id name='i'/>", "x='@+id.x/i'", "resource id.x/i not found"},
+      {"<string name='r'>@+id.x/i</string>", "", newId},
+      {"<string name='r'>@+com.example:id.x/i</string>", "", newId},
+      {"<id name='i'/><id name='r'>@+id.x/i</id>", "", newId},
+      {"<attr name='a'/><style name='S'><item name='a'>@+id.x/i</item></style>", "", newId},
+      {"<id name='i'/>", "x='@+id.x/i'", newId},
+      // Where nothing looks for it: a value left out, and what link leaves alone.
+      {"<attr name='a'/><style name='S'><item name='a' android:featureFlag='off'>@+id.x/i</item>"
+       "</style>",
+       "", newId},
+      {"<string name='r' android:featureFlag='off'>@+id.x/i</string><string name='r'>r</string>",
+       "", newId},
+      {"<id name='i'/>", "tools:x='@+id.x/i'", newId},
+      {"<id name='i'/>", "tools:x='@+foo:id.x/i'", newId},
   };
   for (const auto& [values, attributes, message] : cases) {
     SCOPED_TRACE(values + attributes);
     TempDir dir;
     ResourceTable table;
     std::vector<Diagnostic> errors;
-    EXPECT_FALSE(load(table, dir,
-                      {{"values/v.xml", "<resources>" + values + "</resources>"},
-                       {"layout/l.xml", "<a " + attributes + "/>"}},
-                      "com.example", 0x7f, &errors));
+    dir.write("res/values/v.xml",
+              "<resources xmlns:android='http://schemas.android.com/apk/res/android'>" + values +
+                  "</resources>");
+    dir.write("res/layout/l.xml",
+              "<a xmlns:tools='http://schemas.android.com/tools' " + attributes + "/>");
+    EXPECT_FALSE(table.addPackage(dir.path() / "res", "com.example", 0x7f,
+                                  LoadOptions{{{"off", false}}}, &errors));
     ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
     EXPECT_EQ(errors[0].message, message);
   }

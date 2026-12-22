@@ -605,8 +605,10 @@ class Parser {
         ref && (!ref->create || isValidEntryName(ref->name.entry))) {
       // The id is in the package as written, not resolved as the reference is, as
       // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
-      // (#131). The one of @+id.x/ is not made: no table has its type (#293).
-      if (ref->create && ref->name.otherType.empty()) {
+      // (#131).
+      if (ref->create && !ref->name.otherType.empty()) {
+        diag_.error(item.source, newIdNotSupported(ref->name));
+      } else if (ref->create) {
         addId(ref->name.entry, item.source, ref->name.package);
       }
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
@@ -1260,6 +1262,10 @@ std::optional<ParsedReference> parseReference(std::string_view text) {
     return ref;
   }
   return std::nullopt;
+}
+
+std::string newIdNotSupported(const ResName& name) {
+  return "@+" + name.typeName() + "/ is not supported yet";
 }
 
 std::optional<std::string> buildString(std::string_view raw, std::string* error) {

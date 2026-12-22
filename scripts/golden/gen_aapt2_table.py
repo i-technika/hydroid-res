@@ -538,6 +538,42 @@ CASES = {
     # An XML file keeps its text, * and all.
     "ref-star-xml": layout("x='@**com.probe:string/s'", "<string name='s'>s</string>"),
     "ref-star-alone-xml": layout("x='?*:attr/a'", "<attr name='a' format='string'/>"),
+    # After the *, if any, it drops an @ as well.
+    "ref-at-package": values(
+        "<string name='s'>s</string><attr name='a' format='string'/><style name='P'/>"
+        "<string name='r1'>@string/@com.probe:s</string><string name='r2'>@@@com.probe:string/s</string>"
+        "<string name='r3'>@**@com.probe:string/s</string><string name='r4'>?attr/@com.probe:a</string>"
+        "<string name='r5'>?*@com.probe:a</string><array name='x'><item>@string/@com.probe:s</item></array>"
+        "<plurals name='x'><item quantity='other'>@string/@com.probe:s</item></plurals>"
+        "<style name='T' parent='@style/@com.probe:P'><item name='@com.probe:a'>@string/@com.probe:s</item></style>"
+        "<style name='U' parent='*@com.probe:P'><item name='**@com.probe:a'>x</item></style>"
+        "<declare-styleable name='W'><attr name='@com.probe:a'/></declare-styleable>"),
+    "ref-at-twice": values("<string name='s'>s</string><string name='r'>@string/@@com.probe:s</string>"),
+    "ref-at-star": values("<string name='s'>s</string><string name='r'>@string/@*com.probe:s</string>"),
+    "ref-at-alone": values("<string name='s'>s</string><string name='r'>@string/@:s</string>"),
+    "ref-at-alone-after-star": values("<string name='s'>s</string><string name='r'>@string/*@:s</string>"),
+    "ref-at-alone-attr": values("<attr name='a' format='string'/><string name='r'>?attr/@:a</string>"),
+    "ref-at-alone-style-key": values("<attr name='a' format='string'/><style name='S'><item name='@:a'>x</item></style>"),
+    "ref-at-alone-style-parent": values("<style name='P'/><style name='S' parent='@style/@:P'/>"),
+    "ref-at-alone-styleable": values("<attr name='a' format='string'/><declare-styleable name='S'>"
+                                     "<attr name='@:a'/><attr name='a'/></declare-styleable>"),
+    "ref-at-xml": layout("x='@string/@com.probe:s'", "<string name='s'>s</string>"),
+    # It reads the ids an XML file makes again too, but not what refers to them in it. Its error of
+    # one with no name is of the file, whatever file of an <aapt:attr> the id is in.
+    "xml-id-star-package": layout("tools:x='@+id/*com.probe:x' tools:y='@+id/x' tools:z='@+id/*com.probe:z'",
+                                  "<id name='y'>@id/x</id>"),
+    "xml-id-at-package": layout("tools:x='@+id/@com.probe:x' tools:y='@+id/*@com.probe:y'", "<id name='z'>@id/x</id>"),
+    "xml-id-star-package-android": layout("tools:x='@+id/*android:x' tools:y='@+id/@android:y'"),
+    "xml-id-star-package-other": layout("tools:x='@+id/*foo:x' tools:y='@+id/foo:x'"),
+    "xml-id-star-package-twice": layout("tools:x='@+id/**com.probe:x'"),
+    "xml-id-at-star-package": layout("tools:x='@+id/@*com.probe:x'"),
+    "xml-id-star-package-linked": layout("x='@+id/*com.probe:x'"),
+    "xml-id-star-alone": layout("tools:x='@+id/*:x'"),
+    "xml-id-at-alone": layout("tools:x='@+id/@:x'", "<string name='z'>?*:attr/z</string>"),
+    "xml-id-star-alone-then-bad-file": layout("tools:x='@+id/*:x'", "<string name='z'>it's</string>"),
+    "xml-id-star-alone-inline": {
+        "layout/l.xml": f"<a {TOOLS} xmlns:aapt='http://schemas.android.com/aapt'>"
+                        "<aapt:attr name='x'><b tools:y='@+id/*:y'/></aapt:attr></a>"},
     # A resource of type attr that is not an <attr> no reference finds, but one with no value of
     # the default configuration (#175).
     "attrref-attr-item-not-an-attr": values("<string name='s'>x</string><item type='attr' name='r'>@string/s</item>"
@@ -1249,6 +1285,12 @@ CASES = {
     "staging-final-past-package": values("<string name='s'>s</string>"
                                          "<staging-public-group-final type='string' first-id='0x7fffffff'>"
                                          "<public name='removed_a'/><public name='s'/></staging-public-group-final>"),
+    # It gives the error of a type id that two types have before it stops.
+    "staging-final-past-package-two-types": values(
+        "<string name='s'>s</string><bool name='b'>true</bool>"
+        "<staging-public-group-final type='string' first-id='0x7effffff'><public name='removed_a'/><public name='s'/>"
+        "</staging-public-group-final><staging-public-group-final type='bool' first-id='0x7effffff'>"
+        "<public name='removed_a'/><public name='b'/></staging-public-group-final>"),
     "public-group-in-config": values("<string name='a'>a</string>"
                                      "<public-group type='string' first-id='0x7f010004'>"
                                      "<public name='a'/></public-group>", "values-land"),
@@ -1637,6 +1679,11 @@ CASES = {
         "<string name='r'>@**android:string/ok</string><string name='p'>@**android:string/whichApplication</string>"
         "<style name='S' parent='@**android:style/Theme'><item name='**android:textColor'>#fff</item></style>"
         "<declare-styleable name='V'><attr name='**android:text'/></declare-styleable>"),
+    "framework-at-package": values(
+        "<string name='r1'>@string/@android:ok</string><string name='r2'>?attr/@android:textColor</string>"
+        "<style name='S' parent='@style/@android:Theme'><item name='@android:textColor'>#fff</item></style>"
+        "<declare-styleable name='W'><attr name='@android:text'/></declare-styleable>"),
+    "framework-at-package-private": values("<string name='r'>@string/@android:whichApplication</string>"),
     "framework-star-package-not-private": values("<string name='r'>@string/*android:whichApplication</string>"),
     "framework-star-attr-ref-prefix": {
         "values/v.xml": "<resources xmlns:a='http://schemas.android.com/apk/res/android'>"

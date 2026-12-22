@@ -136,14 +136,17 @@ bool valueBefore(const PendingValue& a, const PendingValue& b) {
 
 // The name of a reference as link reads it back from the file compile wrote
 // (DeserializeReferenceFromPb): ParseResourceName drops a * before the package, though that makes
-// the reference no private one. Compile has resolved the xmlns prefixes by then, and none starts
-// with a *, so that ?*com.probe:attr/a names com.probe, and ?*p:attr/a a package p, whatever
-// xmlns:p is (#292). False where the package is no more than the *. An XML file keeps the text of
-// its references, so that there a * stays.
+// the reference no private one, and then an @. Compile has resolved the xmlns prefixes by then, and
+// none starts with either, so that ?*com.probe:attr/a names com.probe, and ?*p:attr/a a package p,
+// whatever xmlns:p is (#292). False where nothing else is in the package. The ids an XML file makes
+// are read so too, from the header of the file (DeserializeCompiledFileFromPb), but not what its
+// attributes refer to, which stays as written.
 bool readBack(ResName& name) {
-  if (name.package.empty() || name.package[0] != '*') return true;
-  if (name.package.size() == 1) return false;
-  name.package.erase(0, 1);
+  if (name.package.empty()) return true;
+  size_t dropped = name.package[0] == '*' ? 1 : 0;
+  if (dropped < name.package.size() && name.package[dropped] == '@') dropped++;
+  if (dropped == name.package.size()) return false;
+  name.package.erase(0, dropped);
   return true;
 }
 
@@ -759,12 +762,6 @@ class IdAssigner {
       diag_.error(source, cannot + "package already has ID " + hex("%x", packageId(id)));
       return false;
     }
-    // Only that of a <staging-public-group-final> that runs on past the package before (#294).
-    // aapt2 stops on a check of its own then, or writes an APK it cannot dump.
-    if (type == 0) {
-      diag_.error(source, cannot + "it has no type ID");
-      return false;
-    }
     constexpr const char* kOverlap =
         "Staged public resource type IDs have conflict with non staged public resources type IDs, "
         "please restart staged resource type ID assignment at 0xff in public-staging.xml and also "
@@ -800,7 +797,18 @@ class IdAssigner {
                   cannot + "entry ID is already assigned to " + nameOf(other.first, other.second));
       return false;
     }
+    if (type == 0 && !untyped_) {
+      untyped_ = Diagnostic{source.file, source.line, cannot + "it has no type ID"};
+    }
     return true;
+  }
+
+  // Once all are reserved: whether each has a type id. Only that of a <staging-public-group-final>
+  // that runs on past the package before has none (#294), of which aapt2 gives the errors above
+  // too, but then stops on a check of its own, or writes an APK it cannot dump.
+  bool reserved() {
+    if (untyped_) diag_.error({untyped_->file, untyped_->line}, untyped_->message);
+    return !untyped_;
   }
 
   // The next id for `key`, once every other is reserved: of the type id of its type, or else the
@@ -841,6 +849,7 @@ class IdAssigner {
   std::map<uint8_t, ResType> types_;    // the type each type id is of
   std::map<ResType, uint8_t> typeIds_;  // the type id of the entries of each that are not staged
   std::map<ResId, const Key*> taken_;
+  std::optional<Diagnostic> untyped_;  // the error of the first id with no type id
   unsigned nextType_ = 1;
   std::map<ResType, uint32_t> nextEntry_;
 };
@@ -869,6 +878,8 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     }
   };
   std::vector<FileTable> files;
+  // The first id with no name of each XML file that makes one, by its place in `files` (readBack).
+  std::map<size_t, Source> unnamedIds;
   // What names a value of a disabled flag in the file being read, of which it can have one:
   // package, type and name, configuration, product and flag.
   using Disabled = std::tuple<std::string, Key, std::string, std::string, std::string>;
@@ -933,6 +944,14 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       i += r.children;
       continue;
     }
+    if (r.inXmlFile) {
+      ResName made{r.package, r.type, r.name};
+      if (!readBack(made)) {
+        unnamedIds.emplace(files.size() - 1, r.source);
+        continue;
+      }
+      r.package = std::move(made.package);
+    }
     // An id an XML file makes in another package fails link, but in android, which it only warns
     // of (#83).
     if (r.inXmlFile && !r.package.empty() && r.package != name && r.package != "android") {
@@ -969,8 +988,21 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
 
   // Every value of every entry, one for each configuration and product.
   std::map<Key, PendingEntry> entries;
-  for (FileTable& table : files) {
-    // Link reads all of a file before it merges any of it, and stops at one it cannot read.
+  for (size_t f = 0; f < files.size(); f++) {
+    FileTable& table = files[f];
+    // Link reads all of a file before it merges any of it, and stops at one it cannot read. The
+    // error of an XML file names the resource it is, the first of its table, and not the id.
+    if (const auto unnamed = unnamedIds.find(f); unnamed != unnamedIds.end()) {
+      const Key& key = std::get<Key>(table.begin()->first);
+      diag.error(unnamed->second,
+                 "failed to read compiled header: invalid resource name for exported symbol in "
+                 "compiled file header: " +
+                     nameOf(key.first, key.second));
+      return std::nullopt;
+    }
+    // aapt2 goes through a table in this order where no <public> gives an id. The types and entries
+    // that have one come after those that do not, in the order of the ids, so that of two values it
+    // cannot read it may give the error of the other.
     for (auto& [qualified, compiled] : table) {
       std::stable_sort(compiled.values.begin(), compiled.values.end(), valueBefore);
       for (PendingValue& value : compiled.values) {
@@ -1095,6 +1127,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       return std::nullopt;
     }
   }
+  if (!assigner.reserved()) return std::nullopt;
   for (const auto& [key, entry] : entries) {
     if (entry.id) continue;
     // Where the entry is written.
