@@ -22,8 +22,8 @@ The GTK4 and WinUI 3 adapters call the C++ core directly, and Swift goes through
 
 The table has the structure of Android's `resources.arsc`: three levels, package → type → entry, and each entry holds a list of candidate values, one per set of qualifiers. Ids use Android's `0xPPTTEEEE` form too, so they can be compared directly with aapt2's output when debugging.
 
-- **Package ids:** the framework (`android`) is `0x01` and an app is `0x7f`. Libraries such as AppCompat can be added as packages of their own. A resource of another package is named `@package:type/name` and looked up by name in the packages loaded before (the `-I` of aapt2 link). Only what that package opened with `<public>` can be named so; the rest only through a private reference such as `@*`. Before the framework is bundled (step 6), an `@android:` reference in values is the error "no package 'android' is loaded" (the `android:` attributes of XML files, and the @android: references in their values, are left alone).
-- **Type and entry ids:** assigned as aapt2 assigns them. An id given by `<public id="">` is kept, type id included. The other types take the lowest type ids left, from 1, in the order of `ResType` (anim, animator, array, attr, …). Only the types that exist take one, and styleable, which does not exist at runtime, takes one too. The other entries take the lowest entry ids left within their type, from 0, in the byte order of their names. The same input always gives the same ids.
+- **Package ids:** the framework (`android`) is `0x01` and an app is `0x7f`. Libraries such as AppCompat can be added as packages of their own. A resource of another package is named `@package:type/name` and looked up by name in the packages loaded before (the `-I` of aapt2 link). Only what that package opened with `<public>` can be named so; the rest only through a private reference such as `@*`. In a table without the framework, an `@android:` reference in values is the error "no package 'android' is loaded" (the `android:` attributes of XML files, and the @android: references in their values, are left alone).
+- **Type and entry ids:** assigned as aapt2 assigns them. An id given by `<public id="">` is kept, type id included. The other types take the lowest type ids left, from 1, in the order of `ResType` (anim, animator, array, attr, …). Only the types that exist take one, and styleable, which does not exist at runtime, takes one too. The attrs of the framework that are not public are kept apart, in the type `^attr-private`, which comes after attr. Staged resources, those not final yet, use the type id their `<staging-public-group>` gives, so one type may have several type ids. The other entries take the lowest entry ids left within their type, from 0, in the byte order of their names. The same input always gives the same ids.
 - **Lookup by name:** an inflater looks resources up by name, as in `@string/title`, so there is a hash map of `"package:type/name" → ResId`.
 
 ```cpp
@@ -56,10 +56,13 @@ struct Candidate { Config config; Value value; };  // Config is the next section
 struct Entry {
   uint16_t id;                       // entry id
   std::string name;
-  bool isPublic;                     // <public>
+  bool isPublic;                     // <public>, <declare-styleable>
+  bool isStaged;                     // in a <staging-public-group>
+  ResId stagedId;                    // the id it had while staged (<staging-public-group-final>), or 0
   std::vector<Candidate> candidates; // one per configuration, in compareConfigs order
 };
 
+// A type with staged resources has more than one TypeTable. ResType::AttrPrivate is ^attr-private
 struct TypeTable { ResType type; uint8_t id; std::vector<Entry> entries; };
 
 struct Package {
@@ -86,8 +89,8 @@ Strings and compound values are kept in the pools of the `Package`, one per kind
 | plurals | Six slots: zero, one, two, few, many, other |
 | attr declaration | The format bits, the minimum and maximum, and the list of enums or flags (the ResId of the name's id resource → value, in the order of the names) |
 | declare-styleable | A list of attr ResIds, which an inflater passes to obtainStyledAttributes |
-| color/ state list | A list of (list of state conditions, color). Added in step 8. For now only a FileRef in the files pool (the path inside the APK and the kind of file) |
-| layout, drawable and xml files | The parsed XML tree, with attribute values already turned into Values. Added in step 8. For now only a FileRef in the files pool (the path inside the APK and the kind of file) |
+| color/ state list | A list of (list of state conditions, color). Added in step 8. For now only a FileRef in the files pool (the path inside the APK, the kind of file, the original in `res/` as `source`, and the place in it as `inlined`) |
+| layout, drawable and xml files | The parsed XML tree, with attribute values already turned into Values. Added in step 8. For now only a FileRef in the files pool (the path inside the APK, the kind of file, the original in `res/` as `source`, and the place in it as `inlined`). `inlined` is there only for a part of a file, as the XML in an `<aapt:attr>` |
 
 A string is stored once, in the strings pool of its package. The binary table for shipping (`.hrt`) serializes this structure with offsets in place of pointers, so that the file can be mapped with mmap in one go and used as it is.
 
@@ -159,7 +162,7 @@ bool isBetterThan(const Config& a, const Config& b, const Config& device);  // n
 - **Two ways to write a region:** both `ko-rKR` (an `r` before the region) and the BCP 47 form `b+ko+KR` are accepted. A variant can be given only in the `b+` form (`b+de+DE+1901`), and makes a configuration of its own, as in aapt2.
 - **Old language codes:** Android looks resources up by the old codes. So folder names are kept as they are, and the `he`, `id` and `yi` of a device's locale are changed to `iw`, `in` and `ji` (`Resources::setConfiguration`). Hebrew is `values-iw/`, and `values-he/` is picked on no device (golden `locale_he-IL`).
 - **The device's Config:** kept in the shape Android passes to its resources. The script of the locale is set only when the tag gives it (`sr-Latn`); otherwise matching works it out from the language and region. Of the screen's pixels (`screenWidth`×`screenHeight`), the longer side is the width however the device is held. Android does not pass `navHidden` to its resources, so it is left empty, and so `values-navexposed/` and `values-navhidden/` are picked on no device. The `keysHidden` of a device with a soft keyboard is `keyssoft`. `Resources::setConfiguration` sees to the language, the version, the screen's pixels and `navHidden`.
-- **The device's sdkVersion:** if the device's Config has no version (`sdkVersion` and `minorVersion` both 0), it is filled with the API level Hydroid emulates, **37** (Android 17): `kEmulatedSdkVersion` in `Version.h`. A device that gives a version itself (in tests, for one) keeps it. That is what makes `-v21` and `-v26` folders picked as on the latest Android. Everything it is compared with is at this level too: the golden dump is of an API 37.0 emulator, the golden app has compileSdk and targetSdk 37 (AGP 9.5.1), and the aapt2 golden files are what build-tools 37.0.0 links against `platforms/android-37.0`. The `@android:` framework resources, when bundled (step 6), will come from android-37.0 too; for now `golden/aosp` has only the folder list of android17-release. The matching code (`ConfigMatch.cpp`, `LocaleData.cpp`) is ported from the same release, and the locale tables (`LocaleDataTables.inc`) are made from the same commit as `golden/aosp` (BRANCH and COMMIT in `scripts/gen_locale_data.py`). 37 is the highest level at which all of these exist. 37.0 is used, not 37.1 or 37.2, to keep a minor version out of the comparison. To raise the level, raise them all together; if one is out of step, the `SdkBaseline` tests fail (they do not check the AGP version or the contents of the locale tables).
+- **The device's sdkVersion:** if the device's Config has no version (`sdkVersion` and `minorVersion` both 0), it is filled with the API level Hydroid emulates, **37** (Android 17): `kEmulatedSdkVersion` in `Version.h`. A device that gives a version itself (in tests, for one) keeps it. That is what makes `-v21` and `-v26` folders picked as on the latest Android. Everything it is compared with is at this level too: the golden dump is of an API 37.0 emulator, the golden app has compileSdk and targetSdk 37 (AGP 9.5.1), and the aapt2 golden files are what build-tools 37.0.0 links against `platforms/android-37.0`. The `@android:` framework resources (`framework/`) come from android17-release, from the same commit as the folder list `golden/aosp`. The matching code (`ConfigMatch.cpp`, `LocaleData.cpp`) is ported from the same release, and the locale tables (`LocaleDataTables.inc`) are made from the same commit as `golden/aosp` (BRANCH and COMMIT in `scripts/gen_locale_data.py`). 37 is the highest level at which all of these exist. 37.0 is used, not 37.1 or 37.2, to keep a minor version out of the comparison. To raise the level, raise them all together; if one is out of step, the `SdkBaseline` tests fail (they do not check the AGP version, nor what the locale tables and `framework/` hold, which the `locale tables` job of the full CI compares with AOSP's).
 - **Implied versions:** aapt2 adds a minimum version to some qualifiers by itself (`hdpi` is `hdpi-v4`, `anydpi` is `anydpi-v21`, `feminine` is `feminine-v34`). `parseConfig` adds the same, so it gives the Config aapt2 prints.
 - **Numbering systems (#51):** the numbering system of a device's locale (the `nu-latn` of `ar-EG-u-nu-latn`) is not handled. A folder name cannot give one (aapt2 link rejects `b+ar+u+nu+latn`), so every resource candidate has none, and Android's locale comparison uses it only when the candidates differ in it.
 
@@ -182,9 +185,19 @@ class Resources {                                // one table and one device con
  public:
   explicit Resources(const ResourceTable& table);
   void setConfiguration(const Config& device, const std::vector<Config>& locales = {});
+  void setLocaleConfig(const LocaleConfig& config);  // the app's; from the next setConfiguration on
   Config configuration() const;                  // the device configuration, once the language is chosen
   uint32_t generation() const;                   // goes up whenever the results may change
   const Candidate* candidate(ResId id, uint32_t* generation = nullptr) const;
+  const Candidate* candidateForDensity(ResId id, uint16_t density,  // picked for another density
+                                       uint32_t* generation = nullptr) const;
+  // The value with every reference followed, and the resource it is of. References::Keep follows none
+  std::optional<ResolvedValue> getValue(ResId id, uint16_t density = 0,
+                                        uint32_t* generation = nullptr,
+                                        References references = References::Follow) const;
+  // The same for a value of an item of a style, array or plurals
+  std::optional<ResolvedValue> resolve(const Package& package, const Value& value,
+                                       uint32_t* generation = nullptr) const;
 };
 ```
 
@@ -230,12 +243,12 @@ Once a candidate is picked, references are followed to the end, and attribute va
 
 **Following references**
 
-- `@type/name`: resolved again in the table. A reference may point to another reference, so this repeats, with a depth limit and a visited set to catch cycles.
+- `@type/name`: resolved again in the table. A reference may point to another reference, so this repeats. Cycles are ended as Android's `AssetManager2::ResolveReference` ends them, by a limit on the number of steps (twenty after the first reference) and by checking whether a resource names itself; the value is then the reference it stopped at. There is no visited set.
 - `@android:type/name`: looked up in the framework package (0x01).
 - `?attr/name`, `?android:attr/name`: looked up in the current Theme, and if the value found is another reference, the rules above repeat.
 - `@null` is an empty value, and `@+id/name` is registered as an entry of the id type at load.
 
-**The framework resource bundle.** Most of an app's resources lean on `@android:` and `?android:attr/`, so the parts needed (attrs.xml, themes, styles, colors, dimens) of AOSP's `frameworks/base/core/res/res`, at android-37.0, ship with Hydroid. AOSP is under Apache 2.0, so it can be bundled. The `app:` attributes and themes of AppCompat and Material Components are added later, as packages of their own.
+**The framework resource bundle.** Most of an app's resources lean on `@android:` and `?android:attr/`, so all of AOSP's `frameworks/base/core/res/res`, translations and images too, is in the repository's `framework/` (android17-release, 11,201 files, about 62 MB), and `ResourceTable::addFramework` reads it. The ids are those of the `android.jar` of android-37.0. AOSP is under Apache 2.0, so it can be bundled; the notice is `framework/NOTICE`. The `app:` attributes and themes of AppCompat and Material Components are added later, as packages of their own.
 
 **Style inheritance**
 
