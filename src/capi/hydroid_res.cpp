@@ -363,7 +363,7 @@ int hydroid_res_resources_resolved_value(const hydroid_res_resources* resources,
   std::optional<res::ResolvedValue> found;
   uint32_t of = 0;
   try {
-    found = resources->resources.getValue(id, /*resolveRefs=*/true, density, &of);
+    found = resources->resources.getValue(id, density, &of);
   } catch (...) {
     return -1;
   }
