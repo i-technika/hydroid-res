@@ -474,6 +474,28 @@ CASES = {
     "xml-id-dash-first": layout("android:id='@+id/-a'"),
     "xml-id-dot-first": layout("android:id='@+id/.a'"),
     "file-name-dash-first": {"raw/-a.txt": "x", "layout/-.xml": "<a/>"},
+    # Past ASCII, XID_Start characters first and XID_Continue ones after, of a table that ends at
+    # U+FFFF (#338): the ends of ranges and the characters next to them, wherever aapt2 checks.
+    "values-name-xid": values("".join(f"<item type='id' name='{name}'/>" for name in [
+        "\u00aa", "\u00b5", "\u00c0", "\u00d6", "\u00d8", "\u02c1", "\u0370", "\u2177", "\u4e00", "\uac00",
+        "\ud7a3", "\uffda", "\uffdc", "_\u00b7", "a\u00b7", "a\u0300", "a\u036f", "a\u0663", "a.\uac00-\u0301"])),
+    **{f"values-name-xid-not-first-{ord(c):04x}": values(f"<item type='id' name='{c}'/>")
+       for c in "\u00a9\u00b2\u00b7\u00bd\u00d7\u02c2\u0300\u036f\u0663\u20ac\ud7a4\uffdd\ufffd\U00010000\U0001d400\U0010ffff"},
+    **{f"values-name-xid-not-after-{ord(c):04x}": values(f"<item type='id' name='a{c}'/>")
+       for c in "\u00b2\u00bd\u00d7\u02c2\u20ac\ud7a4\uffdd\ufffd\U00010000\U0001d400\U0010ffff"},
+    "values-name-xid-enum": values("<attr name='a'><enum name='\u00b2' value='1'/></attr>"),
+    "values-name-xid-flag": values("<attr name='a'><flag name='a\u20ac' value='1'/></attr>"),
+    "values-name-xid-public": values("<public type='string' name='a\u20ac'/>"),
+    "values-name-xid-java-symbol": values("<java-symbol type='string' name='\u0663'/>"),
+    "values-name-xid-styleable": values("<declare-styleable name='s\u20ac'/>"),
+    "values-name-xid-reference": values("<string name='s'>@string/a\u20ac</string>"),
+    # Text, but for the last.
+    "values-name-xid-id-plus-text": values("<string name='s'>@+id/a\u20ac</string>"
+                                           "<array name='a'><item>@+id/\u0663</item>"
+                                           "<item>@+id/\U0001d400</item><item>@+id/a\u0663</item></array>"),
+    "xml-id-xid": layout("android:id='@+id/\uac00\u0663' x='@+id/\uac00'"),
+    "xml-id-xid-not-first": layout("android:id='@+id/\u0663'"),
+    "xml-id-xid-not-after": layout("android:id='@+id/a\u20ac'"),
     "values-name-space": values("<integer name='a b'>1</integer>"),
     "values-name-dollar": values("<integer name='a$b'>1</integer>"),
     "values-duplicate": values("<string name='q'>x</string><string name='q'>y</string>"),

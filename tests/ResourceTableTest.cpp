@@ -1047,6 +1047,111 @@ TEST(ResourceTable, NamesDoNotStartWithADashOrADot) {
       load(table, dir, values("<dimen name='d'>@+id/-a</dimen>"), "com.example", 0x7f, &errors));
 }
 
+// Those of `codePoints` that no name can have after `before`: the names that fail of an id for
+// each.
+std::vector<uint32_t> refusedAfter(const std::string& before,
+                                   const std::vector<uint32_t>& codePoints) {
+  std::string text = "<resources>";  // of the first id, on line 2
+  for (uint32_t c : codePoints) {
+    text += "\n<item type='id' name='" + before;
+    if (c < 0x800) {
+      text += static_cast<char>(0xc0 | c >> 6);
+    } else {
+      if (c < 0x10000) {
+        text += static_cast<char>(0xe0 | c >> 12);
+      } else {
+        text += static_cast<char>(0xf0 | c >> 18);
+        text += static_cast<char>(0x80 | (c >> 12 & 0x3f));
+      }
+      text += static_cast<char>(0x80 | (c >> 6 & 0x3f));
+    }
+    text += static_cast<char>(0x80 | (c & 0x3f));
+    text += "'/>";
+  }
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  load(table, dir, {{"values/v.xml", text + "</resources>"}}, "com.example", 0x7f, &errors);
+  std::vector<uint32_t> refused;
+  for (const Diagnostic& d : errors) {
+    EXPECT_NE(d.message.find("' has invalid entry name '"), std::string::npos) << d;
+    if (d.line < 2 || static_cast<size_t>(d.line) - 2 >= codePoints.size()) {
+      ADD_FAILURE() << d;
+      break;
+    }
+    refused.push_back(codePoints[static_cast<size_t>(d.line) - 2]);
+  }
+  return refused;
+}
+
+// The characters past ASCII a name can start with, and have after that (#338), at the ends of
+// ranges of aapt2's table and next to them. Each is as aapt2 37.0.0 has it.
+TEST(ResourceTable, NamesHaveTheCharactersAapt2Takes) {
+  struct Character {
+    uint32_t codePoint;
+    bool first;
+    bool after;
+  };
+  const std::vector<Character> characters = {
+      {0x80, false, false},    {0xa9, false, false},    {0xaa, true, true},
+      {0xab, false, false},    {0xb2, false, false},    {0xb5, true, true},
+      {0xb6, false, false},    {0xb7, false, true},     {0xb8, false, false},
+      {0xba, true, true},      {0xbd, false, false},    {0xbf, false, false},
+      {0xc0, true, true},      {0xd6, true, true},      {0xd7, false, false},
+      {0xd8, true, true},      {0xf6, true, true},      {0xf7, false, false},
+      {0xf8, true, true},      {0x2c1, true, true},     {0x2c2, false, false},
+      {0x2ff, false, false},   {0x300, false, true},    {0x36f, false, true},
+      {0x370, true, true},     {0x374, true, true},     {0x375, false, false},
+      {0x65f, false, true},    {0x663, false, true},    {0x20ac, false, false},
+      {0x2177, true, true},    {0x4dff, false, false},  {0x4e00, true, true},
+      {0xabff, false, false},  {0xac00, true, true},    {0xd7a3, true, true},
+      {0xd7a4, false, false},  {0xffd9, false, false},  {0xffda, true, true},
+      {0xffdc, true, true},    {0xffdd, false, false},  {0xfffd, false, false},
+      {0x10000, false, false}, {0x1d400, false, false}, {0x20000, false, false},
+      {0x10ffff, false, false}};
+  std::vector<uint32_t> codePoints;
+  std::vector<uint32_t> notFirst;
+  std::vector<uint32_t> notAfter;
+  for (const Character& c : characters) {
+    codePoints.push_back(c.codePoint);
+    if (!c.first) notFirst.push_back(c.codePoint);
+    if (!c.after) notAfter.push_back(c.codePoint);
+  }
+  EXPECT_EQ(refusedAfter("", codePoints), notFirst);
+  EXPECT_EQ(refusedAfter("a", codePoints), notAfter);
+}
+
+struct XidRange {
+  uint32_t first;
+  uint32_t last;
+};
+
+#include "core/XidTables.inc"
+
+// And every other up to U+FFFF is as the table says, both ends of each range too.
+TEST(ResourceTable, NamesHaveTheCharactersOfTheTable) {
+  std::vector<bool> first(0x10000);
+  std::vector<bool> after(0x10000);
+  for (const XidRange& r : kXidStart) {
+    for (uint32_t c = r.first; c <= r.last; c++) first[c] = after[c] = true;
+  }
+  for (const XidRange& r : kXidContinueOnly) {
+    for (uint32_t c = r.first; c <= r.last; c++) after[c] = true;
+  }
+  std::vector<uint32_t> codePoints;
+  std::vector<uint32_t> notFirst;
+  std::vector<uint32_t> notAfter;
+  for (uint32_t c = 0x80; c < 0xfffe; c++) {  // U+FFFE and U+FFFF are not XML's
+    if (c >= 0xd800 && c < 0xe000) continue;
+    codePoints.push_back(c);
+    if (!first[c]) notFirst.push_back(c);
+    if (!after[c]) notAfter.push_back(c);
+  }
+  // Not EXPECT_EQ, which prints them all.
+  EXPECT_TRUE(refusedAfter("", codePoints) == notFirst);
+  EXPECT_TRUE(refusedAfter("a", codePoints) == notAfter);
+}
+
 // A file aapt2 fails with "invalid file path 'res/...'" fails with what is wrong with its path,
 // on the file. Aapt2Table.CasesLikeAapt2 compares only aapt2's words, "invalid file path".
 TEST(ResourceTable, InvalidFilePathSaysWhy) {

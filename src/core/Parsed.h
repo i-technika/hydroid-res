@@ -249,9 +249,9 @@ inline void Diagnostics::error(const Source& where, std::string message) {
                                : Position{});
 }
 
-// aapt2's ResourceUtils::IsValidResourceEntryName for ASCII: letters, digits, '_', '.' and '-',
-// not starting with a digit, '.' or '-' (#336). aapt2 takes the other characters that the host's
-// iswalnum calls letters or digits ("é", "가", but not "€"), which this takes them all for.
+// aapt2's IsValidResourceEntryName: an XID_Start character or '_', then XID_Continue ones, '.' and
+// '-' (#336, #338). So "é", "가" and "a٣", but not "٣", "a€" or anything past U+FFFF (core/Xid.h),
+// and of ASCII letters, digits, '_', '.' and '-', not starting with a digit, '.' or '-'.
 bool isValidEntryName(std::string_view name);
 
 // The id resource that @+id/`name`, in a values file or an attribute of an XML file, or an <enum>
