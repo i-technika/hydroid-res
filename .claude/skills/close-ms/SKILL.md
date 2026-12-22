@@ -35,7 +35,7 @@ disable-model-invocation: true
 | --- | --- | --- |
 | 서브이슈 | `hgh subs <N>`에 `OPEN` 없음 | **질문 지점** (아래) |
 | 미해결 리뷰 스레드 | `/fix-issue` 6~8단계의 GraphQL에서 `isResolved: false` 없음 | 목록을 보여 주고 멈춤 |
-| main과 충돌 없음, 뒤처지지 않음 | `gh pr view <M> --json mergeable,mergeStateStatus`: `MERGEABLE`, `DIRTY`/`BEHIND` 아님 | **질문 지점**: main을 `<branch>`에 merge해 올릴지(충돌은 해결하고 빌드·테스트), 멈출지 |
+| main과 충돌 없음, 뒤처지지 않음 | `gh pr view <M> --json mergeable,mergeStateStatus`: `MERGEABLE`, `DIRTY`/`BEHIND` 아님 | **질문 지점**: main을 `<branch>`에 merge해 올릴지(충돌은 해결하고 push. 3단계의 full CI가 확인한다), 멈출지 |
 | 서브이슈 PR이 남지 않음 | `gh pr list --state open --base <branch>` 비어 있음 | 목록을 보여 주고 멈춤 |
 | PR 메타데이터 | 담당자(로그인한 계정), label, 마일스톤, `hgh fields <M>`에 `Hydroid Project`, `hgh links <M>`에 `<N>` | 빠진 것을 채운다(`gh pr edit`, `hgh copy-fields <N> <M>`). Development만 API로 못 채우므로 PR URL과 함께 연결을 부탁하고, PR 본문의 `Closes #<N>`이 있으면 진행 |
 

@@ -62,38 +62,16 @@ gh issue develop <N> --base <base> --name fix/<N>-<slug> --checkout
 
 1. 이슈의 재현 조건과 완료 기준을 코드에서 확인하고 고친다. 회귀를 막는 테스트를 함께 넣는다.
    주변 코드의 주석 밀도, 이름, 관용구를 따른다.
-2. 빌드와 테스트(CI의 `core` job과 같은 preset. CI는 `-DHYDROID_RES_REQUIRE_NDK_TESTS=ON`도 붙인다):
-   ```
-   cmake --preset debug -DHYDROID_RES_REQUIRE_LOCALE_TESTS=ON
-   cmake --build --preset debug --parallel
-   ctest --preset debug
-   ```
-   이어서 Release로 한 번 더(CI의 `release` job과 같은 preset. NDK 플래그는 위와 같다):
-   ```
-   cmake --preset release -DHYDROID_RES_REQUIRE_LOCALE_TESTS=ON
-   cmake --build --preset release --parallel
-   ctest --preset release
-   ```
-   quick 범위의 `core (ubuntu-24.04, release)`는 GCC만 보고, `core (windows-2022, release)`는 full 범위에서만
-   돈다. MSVC `/O2`에서만 나는 경고(C4702 등)도 `/WX`로 빌드를 멈추므로, 서브이슈 단계에서 그것을 볼 수 있는
-   곳은 이 PC(Windows, MSVC)의 Release 빌드뿐이다(#258, #267). 다만 이 PC의 MSVC는 CI의 windows-2022(VS 2022)와
-   버전이 다를 수 있어, CI의 VS 2022에서만 나는 경고는 여전히 단계 PR의 full CI에서야 드러날 수 있다. 이
-   PC의 MSVC에서만 나는 경고도 `/WX`로 빌드를 멈추므로 CI에서 나지 않더라도 고친다. 빌드
-   디렉터리가 다르므로(`build/debug`, `build/release`) 서로를 덮지 않는다.
-   `-DHYDROID_RES_REQUIRE_LOCALE_TESTS=ON`은 configure와 빌드를 멈추지 않는다. decimal-comma 로케일이 이
-   PC에 없으면, 그 로케일이 필요한 테스트(`HYDROID_NEED_DECIMAL_COMMA`를 쓰는 것)가 skip 대신 `ctest`에서
-   `no locale with a decimal comma is installed`로 실패한다(`tests/DecimalCommaLocale.h`). 그때는 Debug와
-   Release를 `-DHYDROID_RES_REQUIRE_LOCALE_TESTS=OFF`로 다시 configure하고(옵션을 빼기만 하면 CMake 캐시의
-   `ON`이 남는다) 빌드와 `ctest`를 다시 돌려 그 테스트가 skip되는지 보고, PR의 테스트 항목에 그렇게 적는다.
-   이후 이 PC에서 다시 돌릴 때는 언제나(이 스킬의 이후 단계와 `/open-ms`에서도) 위 블록의 `=ON` 대신
-   `=OFF`로 configure한다. `=ON`을 주면 캐시가 다시 `ON`이 되어 같은 테스트가 또 실패한다.
+2. 커밋해 push하고(4단계의 커밋 메시지 규칙) 공용 절차 **빌드와 테스트**대로 GitHub Actions에서 `scope=quick`을
+   돌린다. 이 PC에서는 빌드하지 않는다. Windows나 macOS에서 다르게 도는 코드(경로, 로케일, MSVC 경고)를 고쳤으면
+   처음부터 `scope=full`로 돌린다.
 3. 바꾼 `*.h`, `*.cpp`에 clang-format 23.1.5(`.clang-format`)로 `--dry-run --Werror`를 돌린다.
    서브이슈 PR의 CI(quick)도 `clang-format` job을 돌리지만, push하기 전에 여기서 먼저 확인한다. 23.1.5가
    없으면 건너뛰고 PR에 "clang-format은 이 PR의 CI에서 확인됩니다"라고 적는다.
 4. golden(`golden/`, `scripts/golden/`)을 다시 만들어야 하면 해당 스크립트와 README의 조건(호스트 OS,
    build-tools 버전)을 지키고, 바뀐 행 수를 기록한다.
-5. 테스트가 실제로 잡는지 보려고 파일을 임시로 바꿀 때는, 먼저 scratchpad에 사본을 두고 그 사본으로 되돌린다.
-   `git checkout -- <file>`이나 `git stash`로 되돌리면 아직 커밋하지 않은 수정까지 지워진다.
+5. 테스트가 실제로 잡는지 볼 때는 고친 코드를 일부러 되돌린 커밋을 `tmp/<N>-<slug>` 브랜치에 올려 CI에서
+   그 테스트가 실패하는지 본다(공용 절차 **빌드와 테스트**). 작업 브랜치에는 올리지 않는다.
 6. 실패하면 원인을 고쳐 다시 돌린다. 같은 실패를 세 번 고쳐도 안 되면 **질문 지점**: 상황과 선택지
    (접근 바꾸기 / 여기서 중단 / 실패를 PR에 적고 계속)를 묻는다.
 7. 작업하다가 이 이슈의 범위 밖 문제(다른 버그, 낡은 주석, 빠진 테스트 등)를 발견하면 고치지 말고
@@ -127,15 +105,15 @@ PR 본문(한국어, 기존 PR과 같은 구성):
 - `## 요약`: 이슈 번호와 무엇이 문제였는지. base가 기본 브랜치가 아니면
   `> base가 기본 브랜치가 아니라서 머지해도 #<N>은 자동으로 닫히지 않습니다.`를 넣는다.
 - `## 변경`: 파일별로 무엇을 바꿨는지.
-- `## 테스트`: 실제로 돌린 것만 `- [x]`로(로컬 Debug와 Release는 따로 적는다). 돌리지 못한 것은 `- [ ]`와
-  이유. CI는 quick 범위(Linux의 GCC static, shared, release, Clang ASan·UBSan, clang-format)만 돈다고 적는다.
+- `## 테스트`: 실제로 돌린 것만 `- [x]`로, CI 실행 링크와 함께 적는다. 돌리지 못한 것은 `- [ ]`와
+  이유. PR에서는 quick 범위가 돌고 머지 전에 full을 한 번 돌린다고 적는다.
 - 하네스가 알려 준 PR attribution 줄로 끝낸다.
 
 ### 질문 지점: 개발자 문의
 
 수정 중에 개발자가 정해야 할 것이 있었다면(설계 선택, 범위, 의도적 동작인지 여부 등) 여기서 묻는다.
 질문마다 2~4개 선택지를 만들고, 권하는 것을 첫 번째에 `(권장)`으로 둔다. 한 번에 최대 4개까지.
-답을 받으면 반영해서 빌드·테스트·커밋·push하고 PR 본문을 고친다(`gh pr edit --body-file`).
+답을 받으면 반영해서 커밋·push하고 CI를 확인한 뒤 PR 본문을 고친다(`gh pr edit --body-file`).
 물을 것이 없으면 묻지 않고 넘어간다.
 
 ## 5. 리뷰 (새 컨텍스트)
@@ -147,8 +125,9 @@ PR 본문(한국어, 기존 PR과 같은 구성):
 > 않는다. 작업 트리는 이미 PR head에 있다.
 >
 > 1. `gh pr view <M>`, `gh pr diff <M>`, `gh issue view <N> --comments`를 읽고, 바뀐 코드 주변까지 읽는다.
-> 2. `cmake --preset debug`, `cmake --build --preset debug --parallel`, `ctest --preset debug`로 빌드하고
->    테스트한다. 주장을 확인할 때는 실제로 돌려 보고, 임시로 바꾼 것은 반드시 되돌린다.
+> 2. 이 PC에서는 빌드하지 않는다. `gh pr checks <M>`과 PR head의 CI 로그로 빌드·테스트 결과를 본다. 주장을
+>    확인할 때는 `.claude/shared/workflow.md`의 **빌드와 테스트**대로 `tmp/<N>-<slug>` 브랜치에 테스트나 변경을 올려
+>    CI에서 실제로 돌려 보고, 다 보면 그 브랜치를 지운다. PR 브랜치에는 push하지 않는다.
 > 3. 정확성 버그, 이슈의 완료 기준을 못 채운 것, 테스트가 못 잡는 경우, 코드와 어긋난 주석·문서·README를 찾는다.
 >    취향 문제는 넣지 않는다.
 > 4. 각 지적마다 `gh issue list --state all --search "<핵심 단어>"`로 기존 이슈를 찾는다. 같은 문제를 다루는
@@ -180,7 +159,7 @@ Resolve는 `gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input
 2. **범위 밖**: 묻지 않고 공용 절차 **서브이슈 등록**으로 메인 이슈 `<P>`의 서브이슈를 만든다(출처
    `PR #<M> 리뷰 <번호>번에서 나온 항목입니다.`). 답글 "새 서브이슈 #Y로 분리했습니다"를 달고 Resolve.
    리뷰어가 범위 밖이라고 했어도 이 이슈의 완료 기준에 드는 것이면 **이번 PR**로 옮겨 3번으로 처리한다.
-3. **이번 PR**: 고치고, 3단계처럼 빌드·테스트·포맷을 돌린다. 지적을 잘못 짚었다고 판단하면 고치지 않고 근거를
+3. **이번 PR**: 고치고, 3단계처럼 포맷과 CI를 확인한다. 지적을 잘못 짚었다고 판단하면 고치지 않고 근거를
    답글로 단다. 반영한 지적을 한 커밋에 묶는다. 본문은 `From the review of PR #<M>:` 다음에 `- ` 목록.
    push한 뒤 스레드마다 짧은 답글("고쳤습니다(<짧은 SHA>): <무엇을>")을 달고 Resolve.
 4. 3단계에서 적어 둔 **추가 이슈 목록**도 공용 절차 **서브이슈 등록**으로 등록한다(출처
@@ -209,7 +188,7 @@ Resolve는 `gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input
 | PR 메타데이터 | `gh pr view <M> --json assignees,labels,milestone`: 로그인한 계정, 이슈와 같은 label·마일스톤. `hgh fields <M>`: `Hydroid Project` |
 | Development | `hgh links <M>`에 `<N>` 있음 (없으면 4단계의 안내를 다시 하고 표에 ❌로 둔다) |
 | 이슈 담당자 | `hgh kind <N>`의 `assignees`에 로그인한 계정 |
-| 로컬 빌드·테스트 | HEAD에서 3단계의 Debug와 Release 빌드, 두 `ctest` 통과 |
+| CI (full) | HEAD에서 `gh workflow run ci.yml -f scope=full --ref <branch>`, 공용 절차 **CI 범위**의 16개 job 모두 통과. 다른 항목이 모두 맞은 뒤 마지막에 돌린다 |
 | CI (quick) | `gh pr checks <M> --watch`(백그라운드). `core (ubuntu-24.04)`, `core (ubuntu-24.04, shared)`, `core (ubuntu-24.04, release)`, `core (Clang, ASan and UBSan)`, `clang-format` 다섯 개 통과 |
 
 - CI가 실패하면 로그(`gh run view <id> --log-failed`)를 보고, 이 PR 때문이면 고쳐서 push하고 다시 확인한다.

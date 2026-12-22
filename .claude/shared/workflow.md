@@ -37,10 +37,8 @@ full의 16개: 기존 11개 — `core (ubuntu-24.04 / macos-15 / windows-2022)`,
 `locale tables`(`scripts/gen_locale_data.py`로 `src/core/LocaleDataTables.inc`를 다시 만들어 비교.
 android.googlesource.com에서 내려받으므로 네트워크 문제로 실패할 수 있다).
 
-quick 범위의 release는 Linux(GCC)뿐이다. MSVC 최적화 빌드에서만 나는 경고는 `/fix-issue` 3단계의 로컬
-Release 빌드(`cmake --preset release`)가 서브이슈 단계에서 본다. 이 PC가 Windows(MSVC)라 PR마다 Windows 러너
-시간을 쓰지 않아도 된다(#267). 이 PC의 MSVC는 CI의 windows-2022(VS 2022)와 버전이 다를 수 있으므로, CI의
-VS 2022에서만 나는 경고는 여전히 full 범위의 `core (windows-2022, release)`에서야 드러날 수 있다.
+quick 범위는 Linux뿐이라 MSVC와 macOS를 보지 않는다. 그래서 서브이슈 PR도 머지하기 전에 HEAD에서 full을 한 번
+돌린다(아래 **빌드와 테스트**). MSVC 최적화 빌드에서만 나는 경고(#258, #267)도 여기서 드러난다.
 
 full 실행 결과를 확인할 때는 job 이름과 수가 위 목록과 맞는지 본다(빠진 job이 있으면 범위가 quick으로
 돈 것이다):
@@ -49,6 +47,25 @@ gh run view <run id> --json jobs --jq '.jobs[] | "\(.name)\t\(.conclusion)"'
 ```
 CI는 오래 걸리므로 `gh pr checks <M> --watch` 또는 `gh run watch <run id> --exit-status`를 백그라운드로
 돌리고 끝날 때 알림을 받는다. 실패하면 `gh run view <id> --log-failed`로 원인을 본다.
+
+## 빌드와 테스트
+
+**빌드와 `ctest`는 이 PC에서 하지 않고 GitHub Actions에서 한다**(개발자 결정, 2026-12-22). 저장소가 공개라서
+표준 호스트 러너가 무료이고, 이 PC는 다른 작업과 같이 쓴다. 자체 러너(`self-hosted`)는 쓰지 않는다. 다른
+사람의 PR이 그 기계에서 코드를 돌릴 수 있게 되기 때문이다.
+
+| 언제 | 무엇을 |
+| --- | --- |
+| 작업 중 | 커밋을 push하고 `gh workflow run ci.yml -f scope=quick --ref <브랜치>`. PR을 연 뒤에는 push마다 quick이 저절로 돈다. Windows나 macOS에서만 나는 문제를 볼 때는 `scope=full` |
+| 서브이슈 PR 머지 전 | 마지막 HEAD에서 `gh workflow run ci.yml -f scope=full --ref <브랜치>`, 16개 통과 |
+| 단계 PR | base가 `main`이라 push마다 full이 저절로 돈다 |
+
+- 실행 id는 `gh run list --workflow ci.yml --branch <브랜치> --event workflow_dispatch --limit 1 --json databaseId,headSha,status`로
+  찾고, `headSha`가 `git rev-parse HEAD`와 같은지 본다. 새로 push해서 필요 없어진 실행은 `gh run cancel <id>`로 끝낸다.
+- 한 번 도는 데 몇 분이 걸리므로, push하기 전에 고친 곳을 다시 읽어 컴파일 오류를 먼저 거르고 수정은 묶어서 올린다.
+- 테스트가 실제로 잡는지 보려고 코드를 일부러 깨 보거나 리뷰어가 주장을 확인할 때는, 작업 브랜치에 올리지 않고
+  `tmp/<N>-<slug>` 브랜치에 push해 돌린다. 다 보면 만든 쪽이 `git push origin --delete tmp/<N>-<slug>`로 지운다.
+- 이 PC에서 하는 것은 clang-format 확인과 에뮬레이터가 필요한 golden 덤프뿐이다. CI에는 golden을 다시 뜨는 job이 없다.
 
 ## Git Bash에서 `gh`에 넘기는 인자
 
