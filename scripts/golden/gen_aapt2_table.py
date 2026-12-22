@@ -472,6 +472,13 @@ CASES = {
     "values-broken-in-cdata-dimen": broken("<dimen name='d'>", "<![CDATA[x"),
     "values-broken-in-id": broken("<id name='i'>foo"),
     "values-broken-in-item-id": broken("<item type='id' name='i'>foo"),
+    # aapt2 names the element in this error, but none, as "<>", where the XML breaks off in it.
+    "values-broken-in-id-reference": broken("<id name='i'>@string/s"),
+    "values-broken-in-item-id-reference": broken("<item type='id' name='i'>@string/s"),
+    "values-broken-in-item-id-empty": broken("<item type='id' name='i'>@empty", "</resources>"),
+    "values-broken-in-bag-id-span": broken("<bag type='id' name='i'>s<i>i</i>"),
+    "values-broken-after-id-reference": broken("<id name='i'>@string/s</id>"),
+    "values-broken-after-item-id-reference": broken("<item type='id' name='i'>@string/s</item>"),
     "values-broken-in-string-item-format": broken("<item type='string' name='s' format='integer'>x"),
     "values-broken-after-apostrophe": broken("<string name='s'>it's</string>"),
     "values-broken-in-apostrophe": broken("<string name='s'>it's"),

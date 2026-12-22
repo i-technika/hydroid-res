@@ -861,6 +861,16 @@ TEST(ResourceTable, ErrorsBeforeBrokenXml) {
       {{{"values/v.xml", start + "<string name='s'>%s %s</b>"}}, {"v.xml:1: " + mismatched}},
       {{{"values/v.xml", start + "<item type='id' name='i'>foo</b>"}}, {"v.xml:1: " + mismatched}},
       {{{"values/v.xml", start + "<dimen name='d'></b>"}}, {"v.xml:1: " + mismatched}},
+      // The one error that names its element once the value is read, when aapt2 is at none.
+      {{{"values/v.xml", start + "<id name='i'>@string/s</id>\n<id name='j'>@string/s</b>"}},
+       {"v.xml:1: <id> inner element must either be a resource reference or empty",
+        "v.xml:2: <> inner element must either be a resource reference or empty",
+        "v.xml:2: " + mismatched}},
+      {{{"values/v.xml", start + "<item type='id' name='i'>@empty</item>\n"
+                                 "<item type='id' name='j'>@empty</b>"}},
+       {"v.xml:1: <item> inner element must either be a resource reference or empty",
+        "v.xml:2: <> inner element must either be a resource reference or empty",
+        "v.xml:2: " + mismatched}},
       {{{"values/v.xml", start + "<string name='s'>s<xliff:g>g<xliff:g>h</b>"}},
        {"v.xml:1: illegal nested XLIFF 'g' tag", "v.xml:1: not a valid string",
         "v.xml:1: " + mismatched}},

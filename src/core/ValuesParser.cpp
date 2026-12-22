@@ -472,7 +472,9 @@ class Parser {
       if (empty) {
         item.kind = ParsedItem::Kind::Id;
       } else if (item.kind != ParsedItem::Kind::Reference || item.ref.type != ResType::Id) {
-        error(el, "<" + std::string(element) +
+        // aapt2 names the element its parser is at once the value is read, which is none where the
+        // XML breaks off in it (#350).
+        error(el, "<" + (doc_.isUnclosed(el) ? "" : std::string(element)) +
                       "> inner element must either be a resource reference or empty");
         return false;
       }
