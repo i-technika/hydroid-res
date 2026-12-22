@@ -273,11 +273,12 @@ hydroid_res_table_add_package_with_flags(table, "app/src/main/res", "com.example
 hydroid-rc dump app/src/main/res --feature-flags a.b=true,c.d=false
 ```
 
-The text is read as aapt2 37.0.0 reads it, and what aapt2 refuses is an error, but for three
-things. A flag without `:ro` is on or off as `a.b:ro=true` is, where aapt2 leaves it to the app as
-it runs, and refuses it on an item of a style or an array. A flag with no value (`a.b`) is an error where the folder names it, which in aapt2 one
-without `:ro` is not everywhere. And `@flags.txt`, which aapt2 reads the flags in a file for, is an
-error. `parseFeatureFlags` in `include/hydroid/res/ResourceTable.h` has the details.
+The text is read as aapt2 37.0.0 reads it, and what aapt2 refuses is an error, but for three things.
+A flag without `:ro` is on or off as `a.b:ro=true` is, where aapt2 leaves it to the app as it runs,
+and refuses it on an item of a style or an array. A flag with no value (`a.b`) is an error where the
+folder names it, which in aapt2 one without `:ro` is not everywhere. And `@flags.txt`, which aapt2
+reads the flags in a file for, is an error. `parseFeatureFlags` in
+`include/hydroid/res/ResourceTable.h` has the details.
 The framework is loaded with flags of its own.
 
 ## Locale tables
