@@ -5,14 +5,17 @@ Usage: python scripts/golden/pull_golden.py [--serial SERIAL] [--skip-run] [--ap
 Needs adb on PATH (or ANDROID_HOME set) and a debuggable build of the golden app.
 --app localeconfig dumps the app with a LocaleConfig into golden/localeconfig/data/ (#249), and
 --app nolocale the app with no locales but the pseudo-locales into golden/nolocale/data/ (#252).
-localeconfig needs an emulator whose AVD has hw.keyboard=no, which is checked first (#289).
+localeconfig needs an emulator whose AVD has hw.keyboard=no, which is checked first (#289). All
+three first wait for the device to have an mcc and mnc, which it has not just after it boots (#322).
 """
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,6 +28,8 @@ APPS = {
     "nolocale": ("nolocale", "com.itechnika.hydroid.golden.nolocale",
                  GOLDEN_PROJECT / "nolocale" / "data"),
 }
+# How long to wait for the mcc and mnc; an emulator has them some seconds after sys.boot_completed.
+MCC_TIMEOUT_SECONDS = 60
 
 
 def find_adb() -> str:
@@ -43,18 +48,37 @@ def find_adb() -> str:
     sys.exit("adb not found: add platform-tools to PATH or set ANDROID_HOME")
 
 
-def check_no_dpad(adb: list[str]) -> None:
+def wait_for_config(adb: list[str]) -> str:
+    """The device's configuration, as the qualifiers of a folder name, once it has an mcc and mnc.
+    They come from the SIM, which is read only some seconds after the device has booted, and the
+    dumps record them wherever a condition does not set its own (#322)."""
+    deadline = time.monotonic() + MCC_TIMEOUT_SECONDS
+    waiting = False
+    while True:
+        # Not capture_output: this is the first use of the device, and adb says on stderr if it has none.
+        output = subprocess.run(adb + ["shell", "am", "get-config"],
+                                check=True, stdout=subprocess.PIPE, text=True).stdout
+        # "config: mcc310-mnc260-en-rUS-...-qwerty-navhidden-nonav-...", then lines of other things.
+        config = next((line for line in output.splitlines() if line.startswith("config:")), "")
+        if re.match(r"config: mcc\d+-mnc\d+-", config):
+            return config
+        if time.monotonic() >= deadline:
+            sys.exit(f"the device has no mcc and mnc after {MCC_TIMEOUT_SECONDS} seconds, and the dump "
+                     "would differ from the golden data without them: it needs a SIM, as an emulator has\n"
+                     f"am get-config: {config or output.strip() or 'no output'}")
+        if not waiting:
+            print("waiting for the device to have an mcc and mnc", flush=True)
+            waiting = True
+        time.sleep(1)
+
+
+def check_no_dpad(config: str) -> None:
     """Stops unless the device has no navigation keys, which the dumps of an app's own Resources
     record as they are; an emulator with hw.keyboard=yes has a keyboard with a d-pad (#289)."""
-    # Not capture_output: this is the first use of the device, and adb says on stderr if it has none.
-    output = subprocess.run(adb + ["shell", "am", "get-config"],
-                            check=True, stdout=subprocess.PIPE, text=True).stdout
-    # "config: mcc310-mnc260-en-rUS-...-qwerty-navhidden-nonav-...", then lines of other things.
-    config = next((line for line in output.splitlines() if line.startswith("config:")), "")
     if not {"navhidden", "nonav"} <= set(config.split("-")):
         sys.exit("the device must be navhidden-nonav, or the dump differs from the golden data: use an "
                  "AVD with hw.keyboard=no in its config.ini\n"
-                 f"am get-config: {config or output.strip() or 'no output'}")
+                 f"am get-config: {config}")
 
 
 def main() -> None:
@@ -68,8 +92,9 @@ def main() -> None:
     adb = [find_adb()] + (["-s", args.serial] if args.serial else [])
 
     if not args.skip_run:
+        config = wait_for_config(adb)
         if args.app == "localeconfig":  # the others set the navigation of every condition
-            check_no_dpad(adb)
+            check_no_dpad(config)
         gradlew = GOLDEN_PROJECT / ("gradlew.bat" if os.name == "nt" else "gradlew")
         # Not connectedDebugAndroidTest: it uninstalls the app afterwards, deleting the dump.
         env = dict(os.environ)

@@ -106,7 +106,9 @@ emulator has a keyboard with a d-pad, and its configuration is `navexposed-dpad`
 `golden/localeconfig` dumps the app's own `Resources` too, which have the device's, so
 `pull_golden.py --app localeconfig` first checks the device and stops if it has a d-pad. What
 else a condition does not set is the emulator's: the keyboard, the touchscreen and the mcc in all
-but the few that change them, and the display's 1080x2400 pixels in every one.
+but the few that change them, and the display's 1080x2400 pixels in every one. The mcc
+and mnc come from the SIM, which an emulator reads only some seconds after it has booted, so
+`pull_golden.py` waits for them, up to a minute, before any dump (#322).
 
 Open `golden/` in Android Studio, or build it with `golden/gradlew`. Then:
 
