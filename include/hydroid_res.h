@@ -45,7 +45,8 @@ HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, cons
                                                   const char* name, uint8_t id);
 
 /* Loads the res/ folder of the Android framework at `res`, as ResourceTable::addFramework does: the
- * package android with the id 1, which the packages loaded after it may name. In all else it is as
+ * package android with the id 1, which the packages loaded after it may name. A folder with no
+ * resources fails, as framework/ in place of framework/res. In all else it is as
  * hydroid_res_table_add_package. */
 HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, const char* res);
 
