@@ -63,7 +63,8 @@ bool ResourceTable::addPackage(const std::filesystem::path& res, std::string_vie
 
 bool ResourceTable::addFramework(const std::filesystem::path& res,
                                  std::vector<Diagnostic>* errors) {
-  // The flags framework/res names, as they are in its release: android.jar has what they keep.
+  // The flags framework/res names, as they are in its release: android.jar has what they keep,
+  // which gen_aapt2_table.py checks as it makes framework.tsv.
   LoadOptions options;
   options.featureFlags = {
       {"android.app.api_notification_action_custom", true},
