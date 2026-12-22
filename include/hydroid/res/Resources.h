@@ -169,7 +169,8 @@ class Resources {
   // Resources.getValue has it: @string/a that is @string/b that is "text" is "text". nullopt if
   // there is none, where Android throws NotFoundException: the table has no such resource, or one
   // a reference leads to, none of its values matches, or it is a bag, a style, array, plurals or
-  // <attr>, which candidate() gives.
+  // <attr>, which candidate() gives. Nor is there one for a styleable, though candidate() gives
+  // it: aapt2 writes none to an APK, so to Android @styleable/x leads to nothing.
   //   - A reference to a bag stays a reference, to the bag itself, as Android leaves it: @style/A
   //     that is @style/B gives @style/B, and `id` the id of B.
   //   - A reference to an attribute, ?attr/x, is left as it is. It takes a theme (step 7).

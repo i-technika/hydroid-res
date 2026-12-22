@@ -21,6 +21,9 @@ the first path. Where the zip holds one name twice, as of values-/a.xml and valu
 zip as it is and fails on it (#122). The flags turn off what aapt2 link does beyond what the
 folder says, which hydroid's ResourceTable does not do either: versioning styles and XML files,
 removing values of a locale with no default, and removing values another configuration repeats.
+aapt2 is given framework/res with the feature flags hydroid gives it, so that both would take a wrong
+one alike: what it makes of it is compared with android.jar, the ids and names of all its resources
+and the values of those with a flag, and the script stops where they differ (#312).
 The C++ test Aapt2TableTest loads each folder and checks that it dumps the same, or fails with a
 first error that says what aapt2's does, so CI needs no Android SDK.
 
@@ -35,6 +38,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -1005,6 +1009,26 @@ CASES = {
                                                  "</declare-styleable><declare-styleable name='T'>"
                                                  "<attr name='com.probe:a' format='integer'/>"
                                                  "</declare-styleable>"),
+    # A value may be a reference to a styleable, but an APK holds no styleable, so the dump has the
+    # id where it has the name of any other resource (#326).
+    "styleable-ref": values("<declare-styleable name='V'/><item type='string' name='s'>@styleable/V</item>"
+                            "<string name='t'>@*com.probe:styleable/V</string><string name='u'>@string/s</string>"
+                            "<item type='color' name='c'>@styleable/V</item>"
+                            "<item type='style' name='T'>@styleable/V</item>"),
+    "styleable-ref-array": values("<declare-styleable name='V'/><array name='r'><item>@styleable/V</item>"
+                                  "<item>@array/r</item></array>"),
+    "styleable-ref-plurals": values("<declare-styleable name='V'/><plurals name='p'>"
+                                    "<item quantity='one'>@styleable/V</item><item quantity='other'>x</item></plurals>"),
+    "styleable-ref-style": values("<declare-styleable name='V'><attr name='a' format='color'/></declare-styleable>"
+                                  "<style name='S'><item name='a'>@styleable/V</item></style>"),
+    "styleable-ref-style-parent": values("<declare-styleable name='V'/><style name='S' parent='@styleable/V'/>"),
+    "styleable-ref-public": values("<public type='styleable' name='V' id='0x7f0a0000'/><declare-styleable name='V'/>"
+                                   "<item type='string' name='s'>@styleable/V</item>"),
+    # One that is a reference itself is left out too.
+    "styleable-ref-to-item": values("<declare-styleable name='V'/><item type='styleable' name='W'>@styleable/V</item>"
+                                    "<item type='string' name='s'>@styleable/W</item>"),
+    "styleable-ref-in-xml": layout("app:a='@styleable/V'", "<declare-styleable name='V'><attr name='a'/>"
+                                                           "</declare-styleable><attr name='a'/>"),
 
     # Styles.
     "style-parents": values("<style name='A'/><style name='B' parent='A'/><style name='C' parent='@style/A'/>"
@@ -1877,6 +1901,85 @@ def framework_dump(aapt2: Path, work: Path) -> str:
     return dump_of(aapt2, apk)
 
 
+# What starts a package, a type or a resource in a dump, indent and all. A string can have lines of
+# its own, which start with no indent or any.
+DUMP_ITEM = re.compile(r"Package name=|  type \S+ id=|    resource 0x[0-9a-f]{8} ")
+
+# The resources that only one of framework/res and android.jar has. Any other stops the script.
+ONLY_IN_FRAMEWORK = {"string/hardware", "string/show_ime", "string/user_switched"}
+ONLY_IN_JAR = {"raw/remote_views_color_resources"}
+
+
+def resources_of(dump: str) -> dict:
+    """The resources of `dump`: the line of each, with its id, name, PUBLIC and STAGED_ID, and the
+    lines of its values. Not the lines a staged resource has again under its STAGED_ID, as aapt2
+    writes those only where it has more than one value, which the flags of link change."""
+    resources = {}
+    body = None  # the lines below the last resource, if any
+    for line in dump.splitlines():
+        if DUMP_ITEM.match(line):
+            body = resources.setdefault(line.strip(), []) if line.startswith("    ") else None
+        elif body is not None:
+            body.append(line)
+    staged = {(m[2], m[1]) for m in (re.search(r" (\S+) PUBLIC STAGED_ID=(\S+)$", line)
+                                     for line in resources) if m}
+    return {line: body for line, body in resources.items()
+            if tuple(line.split()[1:3]) not in staged}
+
+
+def flagged_resources(types: set) -> dict:
+    """The resources of framework/res that have an android:featureFlag, or something in them has,
+    as type/name, and the flags of each. Stops at one of none of `types`, those a dump has."""
+    attribute = "{http://schemas.android.com/apk/res/android}featureFlag"
+    flagged = {}
+    for file in sorted(FRAMEWORK_RES.glob("*/*.xml")):
+        if b"featureFlag" not in file.read_bytes():
+            continue
+        root = ET.parse(file).getroot()
+        in_values = file.parent.name.partition("-")[0] == "values"
+        for element in root if in_values else [root]:
+            flags = {e.get(attribute).lstrip("!") for e in element.iter() if e.get(attribute)}
+            if not flags:
+                continue
+            kind = element.get("type") if element.tag == "item" else element.tag
+            if kind in ("string-array", "integer-array"):
+                kind = "array"
+            # A dump has neither what is in an XML file nor styleables.
+            if not in_values or kind not in types:
+                sys.exit(f"{file.relative_to(ROOT)} has the flags {sorted(flags)} where the dump of "
+                         "android.jar does not show what they keep: compare them another way")
+            flagged.setdefault(f"{kind}/{element.get('name')}", set()).update(flags)
+    return flagged
+
+
+def check_framework(ours: str, jar: str) -> None:
+    """Stops unless `ours`, the dump of framework/res, has the resources `jar`, that of
+    android.jar, has, by the same ids, and those with a feature flag have the same values. The
+    other values can differ, as android.jar is not linked with LINK_FLAGS."""
+    ours, jar = resources_of(ours), resources_of(jar)
+    # A private attr is of the type ^attr-private in a dump.
+    our_values, jar_values = ({line.split()[2].replace("^attr-private/", "attr/"): body
+                               for line, body in dump.items()} for dump in (ours, jar))
+    flagged = flagged_resources({res.partition("/")[0] for res in jar_values})
+    wrong = []
+    for res, flags in flagged.items():
+        mine, theirs = our_values.get(res), jar_values.get(res)
+        if mine != theirs:
+            wrong.append(f"{res}, of the flags {', '.join(sorted(flags))}, is {mine} in "
+                         f"framework/res and {theirs} in android.jar")
+    unused = set(framework_flags()) - set().union(*flagged.values())
+    wrong += [f"no resource has the flag {flag}" for flag in sorted(unused)]
+    for name, here, there, known in [("framework/res", ours, jar, ONLY_IN_FRAMEWORK),
+                                     ("android.jar", jar, ours, ONLY_IN_JAR)]:
+        only = {line: line.split()[2] for line in here if line not in there}
+        wrong += [f"only in {name}: {line}" for line, res in only.items() if res not in known]
+        wrong += [f"not only in {name} any more: {res}" for res in sorted(known - set(only.values()))]
+    if wrong:
+        more = [f"and {len(wrong) - 20} more"] if len(wrong) > 20 else []
+        sys.exit("\n  ".join(["framework/res, with the flags of ResourceTable::addFramework, is not "
+                              f"what {PLATFORM}/android.jar has:", *wrong[:20], *more]))
+
+
 def fnv1a(text: str) -> str:
     """The 64-bit FNV-1a hash of `text` as UTF-8, which Aapt2TableTest takes too."""
     h = 0xcbf29ce484222325
@@ -1896,9 +1999,7 @@ def digest(dump: str) -> str:
             out[-1] += "\t" + fnv1a("".join(body))
 
     for line in dump.splitlines(keepends=True):
-        # A string can have lines of its own, which start with no indent or any: only what a
-        # resource, type or package starts with, indent and all, ends the lines of one.
-        if re.match(r"Package name=|  type \S+ id=|    resource 0x[0-9a-f]{8} ", line):
+        if DUMP_ITEM.match(line):
             close()
             out.append(line.rstrip("\n"))
             body = [] if line.startswith("    resource ") else None
@@ -1934,7 +2035,9 @@ def main() -> None:
                 sys.exit(f"aapt2 rejects {res.relative_to(ROOT)}: {error}")
             write_dump(out, dump)
             print(f"wrote {out.relative_to(ROOT)}")
-        write_dump(framework_out, digest(framework_dump(aapt2, tmp / "framework")))
+        dump = framework_dump(aapt2, tmp / "framework")
+        check_framework(dump, dump_of(aapt2, jar))
+        write_dump(framework_out, digest(dump))
         print(f"wrote {framework_out.relative_to(ROOT)}")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             results = dict(zip(CASES, pool.map(lambda n: run_case(aapt2, jar, tmp, n), CASES)))
