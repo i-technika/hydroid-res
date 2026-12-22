@@ -33,8 +33,9 @@
 //     have a '.' in its name: a values file, and one compiled as XML or PNG (layout/a.b.xml,
 //     drawable/a.b.png), fails the load, as aapt2 fails it. So do two files aapt2 compiles to
 //     one name, as values-/a.xml and values/a.xml.
-//   - What a PNG holds is not read, so a .png that is no PNG loads, as aapt2 compile --no-crunch
-//     takes it. Without that option aapt2 refuses it, and a .9.png that is no PNG with it too.
+//   - What a PNG holds is not checked, so a .png that is no PNG loads, as aapt2 compile
+//     --no-crunch takes it; without that option aapt2 refuses it. A .9.png loads too that aapt2
+//     refuses with the option and without, as one that is no PNG or has no nine-patch border.
 //   - Type ids go to the types there are, in the order of ResType from 1, styleable included,
 //     although it holds nothing at runtime. Entry ids go to the entries of a type in the order of
 //     their names, as bytes, from 0. An id a <public id=""> gives is kept, and left out of those
