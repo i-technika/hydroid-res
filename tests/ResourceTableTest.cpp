@@ -2164,6 +2164,9 @@ TEST(ResourceTable, XmlFileWithDollarInItsName) {
                    "a", 0x7e));
   EXPECT_TRUE(load(table, dir, {{"drawable/a$b.xml", xml("@string/s")}}, "com.two", 0x7d));
   EXPECT_FALSE(load(table, dir, {{"drawable/d.xml", xml("@a:string/s")}}, "com.three", 0x7c));
+  // What a file taken for one of android names is not looked for with no package android, as what
+  // any names in it is not.
+  EXPECT_TRUE(load(table, dir, {{"drawable/android$b.xml", xml("@string/s")}}, "com.four", 0x7b));
 }
 
 // `depth` times `open` and then `close`, with `body` in the middle.

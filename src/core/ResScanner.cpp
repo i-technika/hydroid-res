@@ -268,7 +268,8 @@ class XmlFileCollector {
                          std::to_string(kMaxLinkedDepth) + " deep"};
       return;
     }
-    addLinked(document.root, document.inlined.empty() ? pugi::xml_node() : document.root, out);
+    addLinked(document.root, /*isRoot=*/true,
+              document.inlined.empty() ? pugi::xml_node() : document.root, out);
     // XmlReferenceLinker reads the name as NameMangler writes that of a resource of a static
     // library, package$name (#301). A '$' at the start, as the name of the XML an <aapt:attr> holds
     // has, gives no package.
@@ -468,29 +469,50 @@ class XmlFileCollector {
   // takes it out of its file, with all in it, before link looks at any attribute of the file
   // (#298). A flag the options do not have, "" too, is an error.
   bool disabled(pugi::xml_node element, std::vector<Diagnostic>& errors) const {
-    for (pugi::xml_attribute a : element.attributes()) {
-      if (localName(a.name()) != "featureFlag" ||
-          attributeNamespace(element, a) != kAndroidNamespace) {
-        continue;
-      }
-      std::string flag(trim(a.value()));
-      const bool negated = !flag.empty() && flag[0] == '!';
-      if (negated) flag.erase(0, 1);
-      const auto value = options_.featureFlags.find(flag);
-      if (value != options_.featureFlags.end()) return value->second == negated;
-      errors.push_back({file_, doc_.line(element),
-                        "element '" + std::string(localName(element.name())) + "' has flag '" +
-                            flag + "' not found in flags from --feature_flags parameter"});
-      return false;
-    }
+    const std::optional<std::string> text = featureFlag(element);
+    if (!text) return false;
+    std::string flag(trim(*text));
+    const bool negated = !flag.empty() && flag[0] == '!';
+    if (negated) flag.erase(0, 1);
+    const auto value = options_.featureFlags.find(flag);
+    if (value != options_.featureFlags.end()) return value->second == negated;
+    errors.push_back({file_, doc_.line(element),
+                      "element '" + std::string(localName(element.name())) + "' has flag '" + flag +
+                          "' not found in flags from --feature_flags parameter"});
     return false;
   }
 
+  // The android:featureFlag of `element`: the one written, or else the one an <aapt:attr> stands
+  // for, which names its file, and so no flag.
+  std::optional<std::string> featureFlag(pugi::xml_node element) const {
+    for (pugi::xml_attribute a : element.attributes()) {
+      if (isFeatureFlag(attributeNamespace(element, a), localName(a.name()))) return a.value();
+    }
+    for (const auto& [parent, attribute] : added_) {
+      if (parent == element && isFeatureFlag(attribute)) {
+        const ResName& file = attribute.value.ref;
+        return "@" + file.typeName() + "/" + file.entry;
+      }
+    }
+    return std::nullopt;
+  }
+
+  static bool isFeatureFlag(std::string_view ns, std::string_view name) {
+    return ns == kAndroidNamespace && name == "featureFlag";
+  }
+
+  static bool isFeatureFlag(const ParsedXmlAttribute& added) {
+    return added.attr && added.attr->package == "android" && !added.attr->privateReference &&
+           added.attr->entry == "featureFlag";
+  }
+
   // `element`, whose own flag aapt2 has looked at, or not at all if it is the root of its file, and
-  // what is in it, which is no deeper than kMaxLinkedDepth.
-  void addLinked(pugi::xml_node element, pugi::xml_node inlineRoot, ParsedXmlFile& out) const {
+  // what is in it, which is no deeper than kMaxLinkedDepth. aapt2 takes the android:featureFlag off
+  // an element once it has looked at it, so that only that of a root is linked.
+  void addLinked(pugi::xml_node element, bool isRoot, pugi::xml_node inlineRoot,
+                 ParsedXmlFile& out) const {
     for (const Attribute& a : attributesOf(element)) {
-      if (a.ns == kToolsNamespace) continue;
+      if (a.ns == kToolsNamespace || (!isRoot && isFeatureFlag(a.ns, a.name))) continue;
       ParsedXmlAttribute attribute;
       if (std::optional<NamespacePackage> package = namespacePackage(a.ns)) {
         attribute.attr = ResName{std::move(package->package), ResType::Attr, std::string(a.name)};
@@ -515,7 +537,9 @@ class XmlFileCollector {
     }
     // Those of its <aapt:attr>s aapt2 adds after them, in the order written.
     for (const auto& [parent, attribute] : added_) {
-      if (parent == element) out.attributes.push_back(attribute);
+      if (parent == element && (isRoot || !isFeatureFlag(attribute))) {
+        out.attributes.push_back(attribute);
+      }
     }
     // aapt2 looks at the flags of all the children before it goes into any, so the errors of theirs
     // come before those of what is in them.
@@ -526,7 +550,7 @@ class XmlFileCollector {
         kept.push_back(child);
       }
     }
-    for (pugi::xml_node child : kept) addLinked(child, inlineRoot, out);
+    for (pugi::xml_node child : kept) addLinked(child, /*isRoot=*/false, inlineRoot, out);
   }
 
   const XmlDocument& doc_;

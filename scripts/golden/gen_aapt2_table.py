@@ -335,6 +335,28 @@ CASES = {
     "xml-dollar-own-package-private": {
         "drawable/a$b.xml": "<a xmlns:p='http://schemas.android.com/apk/prv/res/com.probe' p:y='@*com.probe:string/s'/>",
         **values("<string name='s'>s</string><attr name='y'/>")},
+    # A <declare-styleable> is public with no <public>, one of a disabled flag too, but no other
+    # styleable is.
+    "xml-dollar-own-styleable": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+        **values("<attr name='y'/><declare-styleable name='V'><attr name='y'/></declare-styleable>")},
+    "xml-dollar-own-styleable-item": {"drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+                                      **values("<item type='styleable' name='V'>@null</item>")},
+    "xml-dollar-own-styleable-item-public": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+        **values("<item type='styleable' name='V'>@null</item><public type='styleable' name='V'/>")},
+    "xml-dollar-own-styleable-element": {"drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+                                         **values("<styleable name='V'/>")},
+    "xml-dollar-own-styleable-item-land": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>", **values("<declare-styleable name='V'/>"),
+        **values("<item type='styleable' name='V'>@null</item>", "values-land")},
+    "xml-dollar-own-styleable-flag-off": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+        **values("<declare-styleable name='V' android:featureFlag='com.probe.off'/>"
+                 "<item type='styleable' name='V'>@null</item>")},
+    "xml-dollar-own-styleable-flag-off-only": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+        **values("<declare-styleable name='V' android:featureFlag='com.probe.off'/>")},
 
     # Link reads no XML file of more than 50 elements in one another, nor of 50 with text or an
     # xmlns in the last (#300). It is an error of link, which reads all the files of a type before
@@ -1574,6 +1596,12 @@ CASES = {
                                                         "<b android:featureFlag='com.probe.w2'/>")},
     "flag-xml-unknown-after-other-file": {"anim/a.xml": "<a x='@string/missing'/>",
                                           "drawable/d.xml": inline("<b android:featureFlag='com.probe.what'/>")},
+    # One an <aapt:attr> stands for is looked at too, but not over one written.
+    "flag-xml-inline": {"drawable/d.xml": inline("<b><aapt:attr name='android:featureFlag'><c/></aapt:attr></b>")},
+    "flag-xml-inline-private": {"drawable/d.xml": inline("<b><aapt:attr name='*android:featureFlag'><c/></aapt:attr></b>")},
+    "flag-xml-inline-root": {"drawable/d.xml": inline("<aapt:attr name='android:featureFlag'><c/></aapt:attr>")},
+    "flag-xml-inline-written": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off' x='@string/missing'>"
+                                                         "<aapt:attr name='android:featureFlag'><c/></aapt:attr></b>")},
 
     # The package android: its attrs that are not public are of a type of their own, once any is.
     "android-private-attrs": values(
@@ -1605,6 +1633,21 @@ CASES = {
         "layout/l.xml": f"<a {ANDROID} android:a='x'/>",
         **values("<attr name='a' format='integer'/><attr name='b' format='integer'/>"
                  "<public type='attr' name='b'/>")},
+    # Link takes android:featureFlag off the elements it keeps, but for the root, before it looks for
+    # the <attr>, which there is none of here (#298).
+    "android-flag-xml-on": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.on'/>"
+                                                     "<b android:featureFlag='!com.probe.off'/>")},
+    "android-flag-xml-on-root": {"drawable/d.xml": f"<a {ANDROID} android:featureFlag='com.probe.on'/>"},
+    "android-flag-xml-on-inline-root": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><c android:featureFlag='com.probe.on'/></aapt:attr>")},
+    "android-flag-xml-on-in-inline": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><c><d android:featureFlag='com.probe.on'/></c></aapt:attr>")},
+    "android-flag-xml-on-other": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.on' android:nosuch='1'/>")},
+    "android-flag-xml-on-private": {"drawable/d.xml": inline(
+        "<b xmlns:p='http://schemas.android.com/apk/prv/res/android' p:featureFlag='com.probe.on'/>")},
+    "android-flag-xml-on-auto": {"drawable/d.xml": inline("<b app:featureFlag='com.probe.on'/>")},
+    "android-flag-xml-on-twice": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.on'>"
+                                                           "<aapt:attr name='android:featureFlag'><c/></aapt:attr></b>")},
     "android-staged-attrs": values(
         "<attr name='a'/><attr name='b'/><attr name='c'/><attr name='d'/>"
         "<public-group type='attr' first-id='0x01010000'><public name='c'/></public-group>"

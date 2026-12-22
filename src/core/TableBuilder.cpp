@@ -940,8 +940,17 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     }
     const FileKey key(std::holds_alternative<FileRef>(r.value) ? i : kNotAFile, r.package,
                       Key(r.type, r.name));
+    PendingEntry& entry = files.back()[key];
+    // ParseDeclareStyleable makes every <declare-styleable> public, one of a disabled flag too.
+    // What an <item type="styleable"> or a <styleable> makes is not.
+    if (std::holds_alternative<ParsedStyleable>(r.value) &&
+        entry.visibility != Visibility::Public) {
+      entry.visibility = Visibility::Public;
+      entry.staged = false;
+      entry.visibilitySource = r.source;
+    }
     PendingValue value{r.config, r.product, std::move(r.value), r.source, std::move(r.flag)};
-    if (!merge(files.back()[key].values, value, Stage::Compile)) {
+    if (!merge(entry.values, value, Stage::Compile)) {
       diag.error(r.source, "duplicate value for resource '" + resourceName + "' with config '" +
                                toString(r.config) + "'");
       i += r.children;
