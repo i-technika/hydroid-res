@@ -471,6 +471,16 @@ CASES = {
     "null-and-empty": values("<integer name='i'>@null</integer><integer name='j'>@empty</integer>"
                              "<string name='s'> @null </string><string name='t'>@empty</string>"),
     "styled-non-strings": values("<integer name='i'><b>1</b></integer><color name='c'><i>#fff</i></color>"),
+    # The attributes of a tag in a string, by namespace and then by name.
+    "span-attribute-order": {"values/v.xml": (
+        "<resources xmlns:p='urn:b' xmlns:q='urn:a'>"
+        "<string name='a'><font size='12' fgcolor='#f00'>a</font></string>"
+        "<string name='b'><font b='1' B='2' a='3' _='4'>a</font></string>"
+        "<string name='c'><font ab='1' a='2' a-b='3' a1='4' \u00e9='5'>a</font></string>"
+        "<string name='d'><font z='1' p:y='2' q:x='3' a='4'>a</font></string>"
+        "<string name='e'><font p:x='1' q:x='2' x='3'>a</font></string>"
+        "<string name='f'><font z='1' xml:lang='en' a='3'>a</font></string>"
+        "</resources>\n")},
     "literal-mismatch": values("<integer name='i'>1.5</integer>"),
     "color-text": values("<color name='c'>red</color>"),
     "item-any-text": values("<item type='color' name='c'>red</item>"
