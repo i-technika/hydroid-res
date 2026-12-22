@@ -2467,6 +2467,84 @@ TEST(ResourceTable, XmlFileWithDollarInItsName) {
   EXPECT_TRUE(load(table, dir, {{"drawable/android$b.xml", xml("@string/s")}}, "com.four", 0x7b));
 }
 
+// What is not in the package a file is taken for one of, which is loaded, is an error that names
+// the package, as the project may well have the name (#343). aapt2 37.0.0 has errors of the same
+// names, in the same order and on the same lines.
+TEST(ResourceTable, XmlFileWithDollarInItsNameOfALoadedPackage) {
+  TempDir dir;
+  ResourceTable packages;
+  ASSERT_TRUE(load(packages, dir, {{"values/v.xml", "<resources><attr name='text'/></resources>"}},
+                   "android", kFrameworkPackageId));
+  // The attr n is not an <attr>.
+  ASSERT_TRUE(load(packages, dir,
+                   {{"values/v.xml",
+                     "<resources><attr name='b'/><string name='t'>t</string>"
+                     "<item type='attr' name='n'>@null</item></resources>"}},
+                   "a", 0x7e));
+
+  // The errors of a file in an app that has attr/a and string/s, each after its line.
+  const auto errorsIn = [&packages](const std::string& file, const std::string& rest) {
+    TempDir app;
+    ResourceTable table = packages;
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(load(table, app,
+                      {{"values/v.xml",
+                        "<resources><attr name='a'/><string name='s'>s</string>"
+                        "<public type='string' name='s'/></resources>"},
+                       {"drawable/" + file,
+                        "<x xmlns:app='http://schemas.android.com/apk/res-auto' "
+                        "xmlns:android='http://schemas.android.com/apk/res/android' "
+                        "xmlns:a='http://schemas.android.com/apk/res/a' "
+                        "xmlns:aapt='http://schemas.android.com/aapt' " +
+                            rest}},
+                      "com.one", 0x7f, &errors));
+    std::vector<std::string> out;
+    for (const Diagnostic& e : errors) {
+      EXPECT_EQ(e.file.filename(), file);
+      out.push_back(std::to_string(e.line) + ": " + e.message);
+    }
+    return out;
+  };
+  using Errors = std::vector<std::string>;
+
+  const std::string inAndroid =
+      " in package 'android', which the file is taken for one of by the '$' in its name";
+  EXPECT_EQ(
+      errorsIn("android$b.xml",
+               "app:a='x'\n p='@string/s'\n q='@com.one:string/s'>"
+               "<y android:zz='1'\n app:zz='1'/></x>"),
+      (Errors{"1: resource string/s not found" + inAndroid, "1: attribute a not found" + inAndroid,
+              "3: attribute zz not found" + inAndroid, "3: attribute zz not found" + inAndroid}));
+  EXPECT_EQ(errorsIn("android$b.xml", "><aapt:attr name='android:text'><v/></aapt:attr></x>"),
+            Errors{"1: resource drawable/$android$b__0 not found" + inAndroid});
+
+  const std::string inA =
+      " in package 'a', which the file is taken for one of by the '$' in its name";
+  const std::pair<std::string, std::string> cases[] = {
+      {"app:a='x'", "attribute a not found" + inA},
+      {"a:zz='1'", "attribute zz not found" + inA},
+      {"app:n='1'", "attribute n not found" + inA},
+      {"p='?n'", "resource attr/n not found" + inA},
+      {"p='@string/s'", "resource string/s not found" + inA},
+      {"p='@a:string/s'", "resource string/s not found" + inA},
+      {"p='@+id/i'", "resource id/i not found" + inA},
+      {"p='@styleable/V'", "resource styleable/V not found" + inA},
+      // Not of that package.
+      {"p='@com.one:string/zz'", "resource string/zz not found"},
+      {"android:zz='1'", "attribute android:zz not found"},
+      {"p='@com.no:string/zz'",
+       "resource com.no:string/zz not found: no package 'com.no' is loaded"},
+  };
+  for (const auto& [attribute, error] : cases) {
+    EXPECT_EQ(errorsIn("a$b.xml", attribute + "/>"), Errors{"1: " + error}) << attribute;
+  }
+
+  // A file with no '$' in its name.
+  EXPECT_EQ(errorsIn("d.xml", "app:zz='1' a:zz='1' p='@string/zz' q='@a:string/s'/>"),
+            (Errors{"1: resource string/zz not found", "1: resource a:string/s not found",
+                    "1: attribute zz not found", "1: attribute a:zz not found"}));
+}
+
 // `depth` times `open` and then `close`, with `body` in the middle.
 std::string nested(int depth, const std::string& open, const std::string& close,
                    const std::string& body = "") {

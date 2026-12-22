@@ -401,7 +401,7 @@ class Linker {
         // (#175), before it asks whether the reference may name it: AssetManagerSymbolSource
         // finds an attr only with the bag of one.
         if (name.type == ResType::Attr && !attrInfo(name, *id)) {
-          diag_.error(source, what + " not found");
+          diag_.error(source, what + " not found" + lookedIn(name));
           return std::nullopt;
         }
         // ReferenceLinker::IsSymbolVisible: what another package does not make <public> only a
@@ -413,8 +413,16 @@ class Linker {
         return std::nullopt;
       }
     }
-    diag_.error(source, what + " not found");
+    diag_.error(source, what + " not found" + lookedIn(name));
     return std::nullopt;
+  }
+
+  // Where resolve() has looked for `name`, for the errors that writtenPackage() leaves the package
+  // out of, if that is not this one: the name may well be in this one (#343).
+  std::string lookedIn(const ResName& name) const {
+    if (own(name.package) || name.package != callSite_) return "";
+    return " in package '" + callSite_ +
+           "', which the file is taken for one of by the '$' in its name";
   }
 
   uint32_t pooled(const std::string& s) {
