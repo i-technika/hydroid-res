@@ -69,11 +69,24 @@
 //     android is loaded (ResourceTable::addFramework). The XML an <aapt:attr> holds is a file of
 //     its own, a resource named for the file and the place of the <aapt:attr> in it, "$icon__0",
 //     and the attribute it stands for names that (FileRef::inlined).
+//   - aapt2 link takes an XML file with a '$' in its name, past its start, for one of the package
+//     before that: what drawable/a$b.xml names with no package must be in a package named a, and
+//     what it names of its own by the package's name must be <public>, or a <declare-styleable>.
+//     What drawable/android$b.xml names with no package is left alone, as above, while no package
+//     android is loaded.
+//   - No XML file, less the XML its <aapt:attr>s hold, may have elements more than 50 deep, and
+//     one 50 deep may have no text, whitespace too, and no xmlns: aapt2 link cannot read what
+//     compile makes of it. Nor may a file be more than 2000 deep with its <aapt:attr>s and what
+//     they hold, which is a limit of hydroid's own: aapt2 on Windows crashes before that.
 //   - android:featureFlag="" on a resource of a values file, or an item of a style or an array,
 //     keeps it only where the flag is on, or off for "!name" (LoadOptions::featureFlags). Of two
-//     values of one configuration, that of a flag comes before one with none. On an element of an
-//     XML file it is an attribute as any other: aapt2 takes such an element out, or leaves it to
-//     the app to do so, which is for the XML trees to do.
+//     values of one configuration, that of a flag comes before one with none. An element of an XML
+//     file, but for its root and an <aapt:attr>, is taken out with all in it where the flag is off,
+//     or on for "!name", so that nothing it names need be there; the ids its @+id/ make, and the
+//     files of the <aapt:attr>s in it, stay. Only on the root is it an attribute as any other too:
+//     aapt2 takes it off the elements it keeps, so that there it need not name an <attr>. The file
+//     itself is kept as it is, so that taking out the element, or the attribute, is for the XML
+//     trees to do.
 // It does not do what aapt2 link does by default beyond what the folder says, and what the golden
 // files are made without: add versions of styles and XML files for the attributes they use,
 // remove the values of a locale with no default, and remove values a more general configuration
@@ -206,7 +219,7 @@ struct Candidate {
 struct Entry {
   uint16_t id = 0;  // its entry id
   std::string name;
-  bool isPublic = false;  // <public>
+  bool isPublic = false;  // <public>, or a <declare-styleable>
   bool isStaged = false;  // in a <staging-public-group>
   // The id it had while staged, as a <staging-public-group-final> gives it, or 0. The table does
   // not find the entry by it.
@@ -219,7 +232,8 @@ struct TypeTable {
   ResType type = ResType::Anim;
   uint8_t id = 0;
   // In the order of their ids, which leave out those no entry has: those before an id a <public>
-  // gives, or between two.
+  // gives, or between two, and that of an entry whose every value is of a flag that is off, which
+  // takes an id but is not here.
   std::vector<Entry> entries;
 };
 
@@ -228,7 +242,9 @@ struct TypeTable {
 struct Package {
   uint8_t id = 0;
   std::string name;
-  std::vector<TypeTable> types;  // in the order of their ids, as the entries of one
+  // In the order of their ids, as the entries of one. A type with no entry left, as every value in
+  // it is of a flag that is off, takes an id but is not here.
+  std::vector<TypeTable> types;
 
   std::vector<std::string> strings;  // String
   std::vector<StyledString> styledStrings;
@@ -272,9 +288,9 @@ struct Package {
 // text that is no string, as with an unescaped apostrophe, aapt2 gives the line of the end tag,
 // hydroid that of the start tag. For text in an <aapt:attr>, aapt2 gives the line where the
 // whitespace before it starts, hydroid that of the text itself. hydroid gives a line to some errors
-// aapt2 gives none: those of the XML parser in a values file, of ids that conflict, of a <public>
-// with an invalid name, of a product="" with no default and of a parent style that is not found or
-// is private.
+// aapt2 gives none: those of the XML parser in a values file, of an XML file too deep for link to
+// read, of ids that conflict, of a <public> with an invalid name, of a product="" with no default
+// and of a parent style that is not found or is private.
 struct Diagnostic {
   std::filesystem::path file;  // empty for none
   int line = 0;                // 0 for none
@@ -289,8 +305,15 @@ HYDROID_RES_API std::ostream& operator<<(std::ostream& os, const Diagnostic& d);
 // How addPackage reads a folder, as options of aapt2 do.
 struct LoadOptions {
   // The feature flags the folder may name in android:featureFlag="", and whether each is on, as
-  // aapt2's --feature-flags name:ro=true. A flag that is not here is an error, as in aapt2. aapt2
-  // also has flags that are read when the app runs, name:rw, which hydroid does not have.
+  // aapt2's --feature-flags name:ro=true. As in aapt2, a flag that is not here is an error wherever
+  // the attribute is looked at, and nowhere else:
+  //   - In a values file, on each element right under <resources> but those passed over, as
+  //     <skip>, and on the items of styles and arrays. One whose flag is off gives no value of its
+  //     own, nor a <public type="id"> its id, but a <public>, <public-group> or <java-symbol> still
+  //     declares what it names.
+  //   - In an XML file, on each element but the root, an <aapt:attr>, and those in an element that
+  //     another flag takes out.
+  // aapt2 also has flags that are read when the app runs, name:rw, which hydroid does not have.
   std::map<std::string, bool> featureFlags;
 };
 

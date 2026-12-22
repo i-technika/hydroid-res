@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -13,6 +13,7 @@
 #include "core/PathUtf8.h"
 #include "core/Utf8.h"
 #include "core/Whitespace.h"
+#include "core/Xid.h"
 #include "core/Xml.h"
 #include "hydroid/res/ValueParser.h"
 
@@ -139,13 +140,13 @@ class StringBuilder {
   std::string error_;
 };
 
-// The XML under a value element as ResourceParser::FlattenXmlSubtree sees it: text, tags with no
-// namespace (spans), <xliff:g> (untranslatable, but kept) and other tags, whose text is kept.
-struct FlatNode {
-  enum class Kind : uint8_t { Plain, Segment, Span, Untranslatable };
-  Kind kind = Kind::Plain;
-  std::string data;  // Segment: the text; Span: the tag and its attributes
-  std::vector<std::unique_ptr<FlatNode>> children;
+// The XML under a value element as ResourceParser::FlattenXmlSubtree sees it, in the order written:
+// text, and where each tag with no namespace (a span) starts and ends. Of <xliff:g>
+// (untranslatable, but kept) and other tags only the text is kept, in pieces of its own.
+struct FlatPiece {
+  enum class Kind : uint8_t { Text, Span, SpanEnd };
+  Kind kind;
+  std::string data;  // Text: the text; Span: the tag and its attributes
 };
 
 // A value element's text as aapt2 reads it: `raw` is its text and that of its tags, as written,
@@ -580,7 +581,8 @@ class Parser {
     item.source = at(el);
     if (!flat->styled.spans.empty()) {
       item.kind = ParsedItem::Kind::StyledString;
-      item.styled = std::move(flat->styled);
+      item.text = std::move(flat->styled.text);
+      item.spans = std::move(flat->styled.spans);
       return item;
     }
     if (tryParseItem(el, flat->raw, formats, item)) return item;
@@ -630,104 +632,111 @@ class Parser {
     return false;
   }
 
+  // Goes through the tags in one another, of any depth, without calling itself for each, which
+  // would run out of stack (#334).
   std::optional<Flattened> flatten(pugi::xml_node el) {
+    struct OpenTag {
+      pugi::xml_node element;
+      bool span;
+      bool xliffG;
+    };
     Flattened out;
-    FlatNode root;
+    std::vector<FlatPiece> pieces;
     std::string current;
-    FlatNode* first = nullptr;
-    FlatNode* last = nullptr;
+    std::optional<size_t> first;  // the first piece of text, and the last
+    std::optional<size_t> last;
     bool sawSpan = false;
     bool inXliffG = false;
-    bool failed = false;
 
-    auto flush = [&](FlatNode& parent) {
+    auto flush = [&] {
       if (current.empty()) return;
-      auto segment = std::make_unique<FlatNode>();
-      segment->kind = FlatNode::Kind::Segment;
-      segment->data = std::move(current);
-      current.clear();
-      last = segment.get();
+      last = pieces.size();
       if (!first) first = last;
-      parent.children.push_back(std::move(segment));
+      pieces.push_back({FlatPiece::Kind::Text, std::move(current)});
+      current.clear();
     };
-    auto walk = [&](auto& self, pugi::xml_node node, FlatNode& parent) -> void {
-      for (pugi::xml_node child : node.children()) {
-        if (failed) return;
-        if (child.type() == pugi::node_pcdata || child.type() == pugi::node_cdata) {
-          current += child.value();
-          out.raw += child.value();
-          continue;
-        }
-        if (child.type() != pugi::node_element) continue;
-        flush(parent);
-        const std::string ns = elementNamespace(child);
-        auto inner = std::make_unique<FlatNode>();
-        const bool xliffG = ns == kXliffNamespace && localName(child.name()) == "g";
-        if (ns.empty()) {
-          // An HTML tag, which is a span named for it and its attributes, in the order
-          // XmlPullParser keeps them in: by namespace, then by name.
-          inner->kind = FlatNode::Kind::Span;
-          inner->data = child.name();
-          std::vector<std::tuple<std::string, std::string_view, const char*>> attributes;
-          for (pugi::xml_attribute a : child.attributes()) {
-            if (isNamespaceDeclaration(a)) continue;
-            attributes.emplace_back(attributeNamespace(child, a), localName(a.name()), a.value());
-          }
-          std::sort(attributes.begin(), attributes.end(), [](const auto& a, const auto& b) {
-            return std::tie(std::get<0>(a), std::get<1>(a)) <
-                   std::tie(std::get<0>(b), std::get<1>(b));
-          });
-          for (const auto& [uri, name, value] : attributes) {
-            inner->data += ';';
-            inner->data += name;
-            inner->data += '=';
-            inner->data += value;
-          }
-          sawSpan = true;
-        } else if (xliffG) {
-          if (inXliffG) {
-            error(child, "illegal nested XLIFF 'g' tag");
-            failed = true;
-            return;
-          }
-          inXliffG = true;
-          inner->kind = FlatNode::Kind::Untranslatable;
-        }
-        // Any other tag (another XLIFF tag, or another namespace) only keeps its text.
-        FlatNode& added = *parent.children.emplace_back(std::move(inner));
-        self(self, child, added);
-        flush(added);
-        if (xliffG) inXliffG = false;
+    std::vector<OpenTag> open;
+    std::optional<NamespaceScope> namespaces;  // once there is a tag
+    for (pugi::xml_node node = el.first_child(); node || !open.empty();) {
+      if (!node) {  // the end of the innermost tag
+        const OpenTag tag = open.back();
+        open.pop_back();
+        flush();
+        if (tag.span) pieces.push_back({FlatPiece::Kind::SpanEnd, {}});
+        if (tag.xliffG) inXliffG = false;
+        namespaces->leave(tag.element);
+        node = tag.element.next_sibling();
+        continue;
       }
-    };
-    walk(walk, el, root);
-    if (failed) return std::nullopt;
-    flush(root);
+      if (node.type() == pugi::node_pcdata || node.type() == pugi::node_cdata) {
+        current += node.value();
+        out.raw += node.value();
+      }
+      if (node.type() != pugi::node_element) {
+        node = node.next_sibling();
+        continue;
+      }
+      flush();
+      if (!namespaces) namespaces.emplace(el);
+      namespaces->enter(node);
+      const std::string_view ns = namespaces->ofElement(node);
+      const bool span = ns.empty();
+      const bool xliffG = ns == kXliffNamespace && localName(node.name()) == "g";
+      if (span) {
+        // An HTML tag, which is a span named for it and its attributes, in the order
+        // XmlPullParser keeps them in: by namespace, then by name.
+        std::string name = node.name();
+        std::vector<std::tuple<std::string_view, std::string_view, const char*>> attributes;
+        for (pugi::xml_attribute a : node.attributes()) {
+          if (isNamespaceDeclaration(a)) continue;
+          attributes.emplace_back(namespaces->ofAttribute(a), localName(a.name()), a.value());
+        }
+        std::sort(attributes.begin(), attributes.end(), [](const auto& a, const auto& b) {
+          return std::tie(std::get<0>(a), std::get<1>(a)) <
+                 std::tie(std::get<0>(b), std::get<1>(b));
+        });
+        for (const auto& [uri, attribute, value] : attributes) {
+          name += ';';
+          name += attribute;
+          name += '=';
+          name += value;
+        }
+        pieces.push_back({FlatPiece::Kind::Span, std::move(name)});
+        sawSpan = true;
+      } else if (xliffG) {
+        if (inXliffG) {
+          error(node, "illegal nested XLIFF 'g' tag");
+          return std::nullopt;
+        }
+        inXliffG = true;
+      }
+      // Any other tag (another XLIFF tag, or another namespace) only keeps its text.
+      open.push_back({node, span, xliffG});
+      node = node.first_child();
+    }
+    flush();
 
     // With no tags, the first piece of text loses its leading whitespace and the last its
     // trailing whitespace, as written: before \-escapes and "quotes" are read.
-    if (!sawSpan) {
-      if (first) first->data = std::string(trimLeading(first->data));
-      if (last) last->data = std::string(trimTrailing(last->data));
+    if (!sawSpan && first) {
+      pieces[*first].data = std::string(trimLeading(pieces[*first].data));
+      pieces[*last].data = std::string(trimTrailing(pieces[*last].data));
     }
 
     StringBuilder builder;
-    auto build = [&](auto& self, const FlatNode& node) -> void {
-      for (const std::unique_ptr<FlatNode>& child : node.children) {
-        switch (child->kind) {
-          case FlatNode::Kind::Segment: builder.appendText(child->data); break;
-          case FlatNode::Kind::Span: {
-            const size_t span = builder.startSpan(child->data);
-            self(self, *child);
-            builder.endSpan(span);
-            break;
-          }
-          case FlatNode::Kind::Plain:
-          case FlatNode::Kind::Untranslatable: self(self, *child); break;
-        }
+    std::vector<size_t> spans;  // those not ended yet
+    for (FlatPiece& piece : pieces) {
+      switch (piece.kind) {
+        case FlatPiece::Kind::Text: builder.appendText(piece.data); break;
+        case FlatPiece::Kind::Span:
+          spans.push_back(builder.startSpan(std::move(piece.data)));
+          break;
+        case FlatPiece::Kind::SpanEnd:
+          builder.endSpan(spans.back());
+          spans.pop_back();
+          break;
       }
-    };
-    build(build, root);
+    }
     if (!builder.error().empty()) {
       error(el, builder.error());
       return std::nullopt;
@@ -1162,7 +1171,7 @@ class Parser {
   }
 
   const XmlDocument& doc_;
-  const std::filesystem::path& file_;
+  const SourceFile file_;
   const Config& config_;
   const LoadOptions& options_;
   ParsedFolder& out_;
@@ -1180,11 +1189,18 @@ class Parser {
 }  // namespace
 
 bool isValidEntryName(std::string_view name) {
-  if (name.empty() || (name[0] >= '0' && name[0] <= '9')) return false;
-  for (char c : name) {
-    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                    c == '_' || c == '.' || c == '-' || static_cast<unsigned char>(c) >= 0x80;
-    if (!ok) return false;
+  if (name.empty()) return false;
+  Utf8Reader reader(name);
+  for (bool first = true; reader.hasNext(); first = false) {
+    const uint32_t c = reader.next();
+    if (c < 0x80) {
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_') continue;
+      if (first || !((c >= '0' && c <= '9') || c == '.' || c == '-')) return false;
+    } else if (reader.invalid() || !(first ? isXidStart(c) : isXidContinue(c))) {
+      // No name has bytes that are not UTF-8, as expat gives only UTF-8, whatever the encoding of
+      // the file (#78). aapt2 reads them as some character or other, or as the end of the name.
+      return false;
+    }
   }
   return true;
 }

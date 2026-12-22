@@ -418,8 +418,8 @@ jobs:
     # SdkBaselineTest reads only the header of src/core/LocaleDataTables.inc, as making the tables
     # again downloads AOSP's LocaleDataLookup.cpp. This makes them from the commit the script pins
     # and fails when they are not the file in the repository: edited by hand, or a header moved to
-    # another commit without the tables (#228). Then the same for framework/, which no test
-    # compares with AOSP's either.
+    # another commit without the tables (#228). Then the same for src/core/XidTables.inc (#338) and
+    # for framework/, which no test compares with AOSP's either.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -427,6 +427,10 @@ jobs:
         run: python3 scripts/gen_locale_data.py
       - name: Check that they are the ones in the repository
         run: git diff --exit-code -- src/core/LocaleDataTables.inc
+      - name: Make the table of the characters of resource names again
+        run: python3 scripts/gen_xid_tables.py
+      - name: Check that it is the one in the repository
+        run: git diff --exit-code -- src/core/XidTables.inc
       - name: Download the framework's resources again
         run: python3 scripts/get_framework.py
       - name: Check that they are the ones in the repository
