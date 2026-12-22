@@ -549,6 +549,39 @@ TEST(ResourceTable, FailureLeavesTheTableAsItWas) {
   EXPECT_NE(table.revision(), revision);
 }
 
+// The folder above the framework's res/ has none of its resources, nor any (#311).
+TEST(ResourceTable, FrameworkWithNoResourcesFails) {
+  TempDir dir;
+  dir.write("framework/NOTICE", "x");
+  dir.write("framework/res/values/v.xml",
+            "<resources><color name='white'>#fff</color>"
+            "<public type='color' name='white'/></resources>");
+  dir.write("nothing/values/v.xml", "<resources/>");
+  std::filesystem::create_directories(dir.path() / "empty");
+  ResourceTable table;
+  const uint64_t revision = table.revision();
+  for (const char* name : {"framework", "nothing", "empty"}) {
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(table.addFramework(dir.path() / name, &errors)) << name;
+    ASSERT_EQ(errors.size(), 1u) << name << errorsOf(errors);
+    EXPECT_EQ(errors[0].file, dir.path() / name);
+    EXPECT_EQ(errors[0].message, "no resources; expected the framework's res/ folder");
+    EXPECT_FALSE(table.addFramework(dir.path() / name)) << name;
+  }
+  EXPECT_TRUE(table.packages().empty());
+  EXPECT_EQ(table.revision(), revision);
+
+  // Which leaves the name and the id to the folder meant.
+  std::vector<Diagnostic> errors;
+  EXPECT_TRUE(table.addFramework(dir.path() / "framework" / "res", &errors)) << errorsOf(errors);
+  EXPECT_EQ(table.find("@android:color/white"), makeResId(kFrameworkPackageId, 1, 0));
+
+  // addPackage takes one with nothing in it, as aapt2 does, by the name android too.
+  ResourceTable other;
+  EXPECT_TRUE(other.addPackage(dir.path() / "framework", "android", kFrameworkPackageId));
+  EXPECT_EQ(other.packages().size(), 1u);
+}
+
 // The revision of a table changes with what it holds, and never comes back to one it had (#205).
 TEST(ResourceTable, RevisionChangesWithWhatItHolds) {
   TempDir dir;

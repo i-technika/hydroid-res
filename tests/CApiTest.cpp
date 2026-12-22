@@ -455,6 +455,9 @@ TEST(CApi, GivesTheValueAReferenceLeadsTo) {
       "<style name='S'/><item type='string' name='bag'>@style/S</item></resources>");
   dir.write("app/values-hdpi/v.xml", "<resources><color name='a'>#123</color></resources>");
   CTable c;
+  // A folder with no resources is not the framework's.
+  EXPECT_EQ(hydroid_res_table_add_framework(c.table, dir.path().u8string().c_str()), 0);
+  EXPECT_NE(std::string(hydroid_res_table_error(c.table)).find("no resources"), std::string::npos);
   ASSERT_EQ(hydroid_res_table_add_framework(c.table, (dir.path() / "framework").u8string().c_str()),
             1)
       << hydroid_res_table_error(c.table);

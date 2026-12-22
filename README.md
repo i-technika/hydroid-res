@@ -216,7 +216,7 @@ python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table.txt, app_table
 ```
 
 The table files are what `aapt2 dump resources` prints of `golden/table/res`, of the golden app's
-`res/`, of some 500 small folders and of `framework/res`, linked with `--no-auto-version`, `--no-version-vectors`,
+`res/`, of some 600 small folders and of `framework/res`, linked with `--no-auto-version`, `--no-version-vectors`,
 `--no-version-transitions`, `--no-resource-removal` and `--no-resource-deduping`, which keep
 aapt2 from adding or dropping values the folder does not say. The dump of `framework/res` is
 20 MB, so `framework.tsv` has its packages, types and resources line by line, and of the values of
@@ -242,8 +242,9 @@ table.addFramework("framework/res");
 table.addPackage("app/src/main/res", "com.example", hydroid::res::kAppPackageId);
 ```
 
-The table gives them the ids they have in `android.jar`. An app that names nothing of `android`
-outside its XML files needs none of it. It is under the Apache License 2.0: an app that ships it,
+The table gives them the ids they have in `android.jar`; `framework/README.md` names the four
+private resources that only one of the two has. An app that names nothing of `android` outside its
+XML files needs none of it. It is under the Apache License 2.0: an app that ships it,
 or a part of it, ships `framework/NOTICE` too.
 
 ```sh
