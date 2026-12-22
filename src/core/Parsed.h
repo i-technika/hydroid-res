@@ -210,12 +210,15 @@ struct ParsedXmlAttribute {
 };
 
 // The attributes of an XML file, or of one that an <aapt:attr> in it holds, which aapt2 compile
-// makes a file of its own.
+// makes a file of its own, but for those of the elements a feature flag takes out of it.
 struct ParsedXmlFile {
   ResType type = ResType::Anim;
   Config config;
   std::string path;  // FileRef::path
   std::vector<ParsedXmlAttribute> attributes;
+  // The errors of the android:featureFlag="" of its elements, which aapt2 link gives in place of
+  // those of its attributes.
+  std::vector<Diagnostic> flagErrors;
 };
 
 // What a res/ folder holds, in the order read: the resources of a file together, which the table

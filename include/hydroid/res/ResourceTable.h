@@ -70,9 +70,11 @@
 //     and the attribute it stands for names that (FileRef::inlined).
 //   - android:featureFlag="" on a resource of a values file, or an item of a style or an array,
 //     keeps it only where the flag is on, or off for "!name" (LoadOptions::featureFlags). Of two
-//     values of one configuration, that of a flag comes before one with none. On an element of an
-//     XML file it is an attribute as any other: aapt2 takes such an element out, or leaves it to
-//     the app to do so, which is for the XML trees to do.
+//     values of one configuration, that of a flag comes before one with none. An element of an XML
+//     file, but for its root, is taken out with all in it where the flag is off, or on for
+//     "!name", so that nothing it names need be there; the ids its @+id/ make, and the files of
+//     the <aapt:attr>s in it, stay. It is an attribute as any other too. The file itself is kept
+//     as it is, so that taking the element out of its tree is for the XML trees to do.
 // It does not do what aapt2 link does by default beyond what the folder says, and what the golden
 // files are made without: add versions of styles and XML files for the attributes they use,
 // remove the values of a locale with no default, and remove values a more general configuration
@@ -272,8 +274,9 @@ HYDROID_RES_API std::ostream& operator<<(std::ostream& os, const Diagnostic& d);
 // How addPackage reads a folder, as options of aapt2 do.
 struct LoadOptions {
   // The feature flags the folder may name in android:featureFlag="", and whether each is on, as
-  // aapt2's --feature-flags name:ro=true. A flag that is not here is an error, as in aapt2. aapt2
-  // also has flags that are read when the app runs, name:rw, which hydroid does not have.
+  // aapt2's --feature-flags name:ro=true. A flag that is not here is an error, as in aapt2, but on
+  // the root of an XML file, and in an element another flag takes out of one. aapt2 also has flags
+  // that are read when the app runs, name:rw, which hydroid does not have.
   std::map<std::string, bool> featureFlags;
 };
 

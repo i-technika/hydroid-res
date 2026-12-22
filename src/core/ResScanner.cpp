@@ -168,7 +168,8 @@ void splitFileName(const std::string& file, std::string* name, std::string* exte
 // InlineXmlFormatParser makes a file of its own, named $l__0 for the first of the file l; and the
 // attributes of each of these files, for the table builder to link as aapt2 link's
 // XmlReferenceLinker does (#132), but those of tools:, which link leaves alone though their ids are
-// made. Text is not looked at.
+// made, and those of the elements a feature flag takes out before, whose ids and files are made too
+// (#298). Text is not looked at.
 class XmlFileCollector {
  public:
   // The file itself, or one an <aapt:attr> in it holds.
@@ -179,8 +180,14 @@ class XmlFileCollector {
   };
 
   XmlFileCollector(const XmlDocument& doc, const fs::path& file, const std::string& package,
-                   ResType type, ParsedFolder& out, Diagnostics& diag)
-      : doc_(doc), file_(file), package_(package), type_(type), out_(out), diag_(diag) {}
+                   ResType type, const LoadOptions& options, ParsedFolder& out, Diagnostics& diag)
+      : doc_(doc),
+        file_(file),
+        package_(package),
+        type_(type),
+        options_(options),
+        out_(out),
+        diag_(diag) {}
 
   // The documents of the file, named `name`: itself, then those in it. None on an error.
   std::vector<Document> collect(const std::string& name) {
@@ -193,11 +200,10 @@ class XmlFileCollector {
     return std::move(documents_);
   }
 
-  // The attributes of `document`, those that name the files taken out of it included.
-  std::vector<ParsedXmlAttribute> attributes(const Document& document) const {
-    std::vector<ParsedXmlAttribute> out;
-    addAttributes(document.root, document.inlined.empty() ? pugi::xml_node() : document.root, out);
-    return out;
+  // What link reads of `document` into `out`: its attributes, those that name the files taken out
+  // of it included, and the errors of the flags of its elements.
+  void collectLinked(const Document& document, ParsedXmlFile& out) const {
+    addLinked(document.root, document.inlined.empty() ? pugi::xml_node() : document.root, out);
   }
 
  private:
@@ -320,8 +326,31 @@ class XmlFileCollector {
     return true;
   }
 
-  void addAttributes(pugi::xml_node element, pugi::xml_node inlineRoot,
-                     std::vector<ParsedXmlAttribute>& out) const {
+  // aapt2's FeatureFlagsFilter: whether the android:featureFlag of `element`, "name" or "!name",
+  // takes it out of its file, with all in it, before link looks at any attribute of the file
+  // (#298). A flag the options do not have, "" too, is an error.
+  bool disabled(pugi::xml_node element, std::vector<Diagnostic>& errors) const {
+    for (pugi::xml_attribute a : element.attributes()) {
+      if (localName(a.name()) != "featureFlag" ||
+          attributeNamespace(element, a) != kAndroidNamespace) {
+        continue;
+      }
+      std::string flag(trim(a.value()));
+      const bool negated = !flag.empty() && flag[0] == '!';
+      if (negated) flag.erase(0, 1);
+      const auto value = options_.featureFlags.find(flag);
+      if (value != options_.featureFlags.end()) return value->second == negated;
+      errors.push_back({file_, doc_.line(element),
+                        "element '" + std::string(localName(element.name())) + "' has flag '" +
+                            flag + "' not found in flags from --feature_flags parameter"});
+      return false;
+    }
+    return false;
+  }
+
+  // `element`, whose own flag aapt2 has looked at, or not at all if it is the root of its file, and
+  // what is in it.
+  void addLinked(pugi::xml_node element, pugi::xml_node inlineRoot, ParsedXmlFile& out) const {
     for (pugi::xml_attribute a : element.attributes()) {
       if (isNamespaceDeclaration(a)) continue;
       const std::string ns = attributeNamespace(element, a);
@@ -347,22 +376,28 @@ class XmlFileCollector {
         value.kind = ParsedItem::Kind::Raw;
         value.text = a.value();
       }
-      out.push_back(std::move(attribute));
+      out.attributes.push_back(std::move(attribute));
     }
     for (const auto& [parent, attribute] : added_) {
-      if (parent == element) out.push_back(attribute);
+      if (parent == element) out.attributes.push_back(attribute);
     }
+    // aapt2 looks at the flags of all the children before it goes into any, so the errors of theirs
+    // come before those of what is in them.
+    std::vector<pugi::xml_node> kept;
     for (pugi::xml_node child : element.children()) {
-      if (child.type() == pugi::node_element && !isInline(child)) {
-        addAttributes(child, inlineRoot, out);
+      if (child.type() == pugi::node_element && !isInline(child) &&
+          !disabled(child, out.flagErrors)) {
+        kept.push_back(child);
       }
     }
+    for (pugi::xml_node child : kept) addLinked(child, inlineRoot, out);
   }
 
   const XmlDocument& doc_;
   const fs::path& file_;
   const std::string& package_;
   ResType type_;
+  const LoadOptions& options_;
   ParsedFolder& out_;
   Diagnostics& diag_;
   std::set<std::string> seen_;
@@ -488,12 +523,17 @@ void scanResFolder(const fs::path& res, const std::string& package, const LoadOp
         diag.error({file, line}, "xml parser error: " + why);
         continue;
       }
-      XmlFileCollector collector(doc, file, package, *type, out, diag);
+      XmlFileCollector collector(doc, file, package, *type, options, out, diag);
       for (const XmlFileCollector::Document& document : collector.collect(name)) {
         FileRef part = ref;
         part.path = folder + "/" + document.name + end;
         part.inlined = document.inlined;
-        out.xmlFiles.push_back({*type, resDir->config, part.path, collector.attributes(document)});
+        ParsedXmlFile linked;
+        linked.type = *type;
+        linked.config = resDir->config;
+        linked.path = part.path;
+        collector.collectLinked(document, linked);
+        out.xmlFiles.push_back(std::move(linked));
         add(document.name, std::move(part));
       }
       continue;

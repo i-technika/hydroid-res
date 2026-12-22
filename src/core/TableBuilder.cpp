@@ -205,6 +205,15 @@ class Linker {
     return std::visit(Visitor{*this, source}, value);
   }
 
+  // ResourceFileFlattener for one XML file: FeatureFlagsFilter, and XmlReferenceLinker only if that
+  // finds no error (#298).
+  void linkXmlFile(const ParsedXmlFile& file) {
+    for (const Diagnostic& d : file.flagErrors) diag_.error({d.file, d.line}, d.message);
+    if (!file.flagErrors.empty()) return;
+    for (const ParsedXmlAttribute& attribute : file.attributes) linkXmlAttribute(attribute);
+  }
+
+ private:
   // XmlReferenceLinker for one attribute of an XML file: the <attr> its namespace names must be
   // found, a reference in its value must resolve, and any other value must be one the <attr>
   // takes. An attribute of no package's namespace takes anything but an enum or flags name, and
@@ -243,7 +252,6 @@ class Linker {
     }
   }
 
- private:
   bool own(const std::string& package) const { return package.empty() || package == package_.name; }
 
   // Whether what an XML file names in `package` is linked. aapt2 links every app against
@@ -1087,9 +1095,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                      const int c = compareConfigs(a.config, b.config);
                      return c != 0 ? c < 0 : a.path < b.path;
                    });
-  for (const ParsedXmlFile& xml : folder.xmlFiles) {
-    for (const ParsedXmlAttribute& attribute : xml.attributes) linker.linkXmlAttribute(attribute);
-  }
+  for (const ParsedXmlFile& xml : folder.xmlFiles) linker.linkXmlFile(xml);
   if (!diag.empty()) return std::nullopt;
   return package;
 }

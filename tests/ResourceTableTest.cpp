@@ -2064,6 +2064,36 @@ TEST(ResourceTable, FeatureFlagsAreThoseGiven) {
   EXPECT_NE(errors[0].message.find("com.flag"), std::string::npos) << errors[0].message;
 }
 
+// Every error of the flags of the elements of an XML file is given, those of the children of an
+// element before those in them, each with its line, and none of its attributes, as aapt2 link
+// goes no further in that file (#298). It goes on with the next.
+TEST(ResourceTable, FeatureFlagsOfXmlFiles) {
+  TempDir dir;
+  const std::string head = "<a xmlns:android='http://schemas.android.com/apk/res/android'>\n";
+  dir.write("res/drawable/d.xml",
+            head +
+                "<b x='@string/m1'><c android:featureFlag='com.one'/></b>\n"
+                "<d android:featureFlag='!com.two'><e android:featureFlag='com.three'/></d>\n"
+                "<f android:featureFlag='com.flag'><g android:featureFlag='com.four'/></f></a>");
+  dir.write("res/drawable/e.xml", "<a x='@string/m2'/>");
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(table.addPackage(dir.path() / "res", "com.example", 0x7f,
+                                LoadOptions{{{"com.flag", false}}}, &errors));
+  const auto flag = [](const std::string& element, const std::string& name) {
+    return "element '" + element + "' has flag '" + name +
+           "' not found in flags from --feature_flags parameter";
+  };
+  ASSERT_EQ(errors.size(), 4u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message, flag("d", "com.two"));
+  EXPECT_EQ(errors[0].line, 3);
+  EXPECT_EQ(errors[1].message, flag("c", "com.one"));
+  EXPECT_EQ(errors[1].line, 2);
+  EXPECT_EQ(errors[2].message, flag("e", "com.three"));
+  EXPECT_EQ(errors[3].message, "resource string/m2 not found");
+  EXPECT_EQ(errors[3].file.filename(), "e.xml");
+}
+
 // The dump writes numbers as printf does in the C locale, whatever the host app set.
 TEST(TableDump, NumbersIgnoreTheLocale) {
   TempDir dir;
