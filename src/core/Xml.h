@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "core/Parsed.h"
 
@@ -55,6 +56,26 @@ std::string elementNamespace(pugi::xml_node element);
 // The namespace of the attribute `attr` of `element`, from the xmlns of its prefix: "" for one
 // with no prefix, which a default xmlns="" does not give a namespace.
 std::string attributeNamespace(pugi::xml_node element, pugi::xml_attribute attr);
+
+// What elementNamespace and attributeNamespace give, for going through elements of any depth in
+// order: those two look at every ancestor for each name, which takes time that grows with the
+// square of the depth (#334). The views it gives are valid as long as the tree is.
+class NamespaceScope {
+ public:
+  // In `element`, whose children come next.
+  explicit NamespaceScope(pugi::xml_node element);
+  // Into `child`, of the element it is in, and out of it again.
+  void enter(pugi::xml_node child);
+  void leave(pugi::xml_node child);
+  // Of the element entered last, and of an attribute of it.
+  std::string_view ofElement(pugi::xml_node element) const;
+  std::string_view ofAttribute(pugi::xml_attribute attr) const;
+
+ private:
+  std::string_view of(std::string_view prefix) const;
+  // The URIs the xmlns of each prefix give, the nearest last.
+  std::unordered_map<std::string_view, std::vector<std::string_view>> uris_;
+};
 
 // Whether `attr` declares a namespace (xmlns="", xmlns:p=""), which expat does not report as an
 // attribute.

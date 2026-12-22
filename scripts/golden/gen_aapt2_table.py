@@ -521,6 +521,15 @@ CASES = {
     "string-unbound-tag": values("<string name='q'>a<q:b>x</q:b></string>"),
     "string-nested-xliff": values("<string name='q'><xliff:g><xliff:g>x</xliff:g></xliff:g></string>"),
     "string-xliff-other": values("<string name='q'>a<xliff:x>b</xliff:x>c</string>"),
+    # Each xmlns is of the tag it is on and those in it, over that of the same prefix further out.
+    "string-tag-xmlns": values(
+        "<string name='q'>a<b xmlns='urn:u'>b<i>c</i><i xmlns=''>d<u>e</u></i><i>f</i></b><i>g</i></string>"
+        "<string name='r'><b xmlns:xliff='urn:u'><xliff:g>a<xliff:g>b</xliff:g></xliff:g></b><xliff:g>c</xliff:g></string>"
+        "<string name='s'><b xmlns:p='urn:z' xmlns:q='urn:y' p:k='1' q:k='2' xliff:k='3' k='4' xml:k='5'>"
+        "<b xmlns:p='urn:a' p:k='1' q:k='2' k='4'>a</b><b p:k='1' q:k='2'>b</b></b></string>"),
+    "string-tag-xmlns-nested-xliff": values(
+        "<string name='q'><xliff:g>a<b xmlns:xliff='urn:u'><xliff:g>b</xliff:g></b><i><xliff:g>c</xliff:g></i></xliff:g>"
+        "</string>"),
     "string-array-items": values("<string-array name='a'><item>%s %s</item><item>it\\'s</item>"
                                  "<item>@null</item></string-array>"),
     "string-array-apostrophe": values("<string-array name='a'><item>it's</item></string-array>"),
