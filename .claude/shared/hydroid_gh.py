@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""GitHub helpers that /fix-issue, /open-ms and /close-ms share.
+"""GitHub helpers that /fix-issue, /open-ms, /close-ms and /auto-ms share.
 
   kind <N>                       what issue N is: a milestone's main issue, a sub-issue of one, or other
   subs <N>                       the sub-issues of main issue N: state, type, labels, what blocks them
   copy-fields <from> <to> [--status S]
                                  put issue or PR <to> in the project with the single-select fields of
                                  <from> (단계, 영역, 플랫폼, res 릴리스), Status left alone unless --status
+  fields <N>                     the project fields of issue or PR <N>, Status too; null if it is not in it
   links <PR>                     the issues PR <PR> is linked to (its Development)
 
 Each prints JSON. The repository is the one gh sees from the working directory.
@@ -16,6 +17,10 @@ import re
 import subprocess
 import sys
 
+# The project belongs to a user and the repository to an organization, so an issue's own projectItems
+# leaves it out, and `gh ... --project` does not find it: go to the project, and look in its items.
+PROJECT_OWNER = "i-technika-com"
+PROJECT_NUMBER = 3
 PROJECT_TITLE = "Hydroid Project"
 MILESTONE_TITLE = re.compile(r"R(\d+):")
 
@@ -117,27 +122,57 @@ def subs(number):
     ])
 
 
-ITEMS = """projectItems(first:10){nodes{id project{id title}
-             fieldValues(first:30){nodes{... on ProjectV2ItemFieldSingleSelectValue{
-               optionId name field{... on ProjectV2SingleSelectField{id name}}}}}}}"""
+ITEMS = """query($u:String!,$p:Int!,$after:String){user(login:$u){projectV2(number:$p){id
+             items(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id
+               content{... on Issue{number repository{nameWithOwner}}
+                       ... on PullRequest{number repository{nameWithOwner}}}
+               fieldValues(first:30){nodes{... on ProjectV2ItemFieldSingleSelectValue{
+                 optionId name field{... on ProjectV2SingleSelectField{id name}}}}}}}}}}"""
 
 
-def content(owner, name, number):
+def content_id(owner, name, number):
     node = graphql(
         """query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issueOrPullRequest(number:$n){
-             __typename ... on Issue{id %s} ... on PullRequest{id %s}}}}""" % (ITEMS, ITEMS),
+             ... on Issue{id} ... on PullRequest{id}}}}""",
         o=owner, r=name, n=number,
     )["repository"]["issueOrPullRequest"]
     if node is None:
         sys.exit(f"#{number} is neither an issue nor a pull request")
-    return node
+    return node["id"]
 
 
-def project_item(node):
-    for item in node["projectItems"]["nodes"]:
-        if item["project"]["title"] == PROJECT_TITLE:
-            return item
-    return None
+def project_items(owner, name, *numbers):
+    """The project's id, and the item of each number that has one."""
+    found = {}
+    page = {}
+    while True:
+        user = graphql(ITEMS, u=PROJECT_OWNER, p=PROJECT_NUMBER, **page)["user"]
+        project = (user or {}).get("projectV2")
+        if project is None:
+            sys.exit(f"cannot see project {PROJECT_NUMBER} of {PROJECT_OWNER}")
+        for item in project["items"]["nodes"]:
+            of = item["content"] or {}
+            if of.get("number") in numbers and of["repository"]["nameWithOwner"] == f"{owner}/{name}":
+                found[of["number"]] = item
+        info = project["items"]["pageInfo"]
+        if len(found) == len(set(numbers)) or not info["hasNextPage"]:
+            return project["id"], found
+        page = {"after": info["endCursor"]}
+
+
+def select_values(item):
+    return [v for v in item["fieldValues"]["nodes"] if v.get("field")]
+
+
+def fields(number):
+    owner, name = repo()
+    _, items = project_items(owner, name, number)
+    item = items.get(number)
+    emit({
+        "number": number,
+        "project": PROJECT_TITLE if item else None,
+        "fields": {v["field"]["name"]: v["name"] for v in select_values(item)} if item else None,
+    })
 
 
 def set_option(project, item, field, option):
@@ -150,35 +185,34 @@ def set_option(project, item, field, option):
 
 def copy_fields(source, target, status=None):
     owner, name = repo()
-    src = project_item(content(owner, name, source))
+    project, items = project_items(owner, name, source, target)
+    src = items.get(source)
     if src is None:
         sys.exit(f"#{source} is not in {PROJECT_TITLE}")
-    project = src["project"]["id"]
-    dst_node = content(owner, name, target)
-    dst = project_item(dst_node)
+    dst = items.get(target)
     if dst is None:
         added = graphql(
             """mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}""",
-            p=project, c=dst_node["id"],
+            p=project, c=content_id(owner, name, target),
         )
-        dst = {"id": added["addProjectV2ItemById"]["item"]["id"]}
+        dst = added["addProjectV2ItemById"]["item"]
     copied = {}
-    for value in src["fieldValues"]["nodes"]:
-        field = value.get("field") or {}
-        if not field or field["name"] == "Status":
+    for value in select_values(src):
+        field = value["field"]
+        if field["name"] == "Status":
             continue
         set_option(project, dst["id"], field["id"], value["optionId"])
         copied[field["name"]] = value["name"]
     if status:
-        fields = graphql(
+        choices = graphql(
             """query($p:ID!){node(id:$p){... on ProjectV2{field(name:"Status"){
                  ... on ProjectV2SingleSelectField{id options{id name}}}}}}""",
             p=project,
         )["node"]["field"]
-        option = next((o["id"] for o in fields["options"] if o["name"] == status), None)
+        option = next((o["id"] for o in choices["options"] if o["name"] == status), None)
         if option is None:
             sys.exit(f"Status has no option {status!r}: {[o['name'] for o in fields['options']]}")
-        set_option(project, dst["id"], fields["id"], option)
+        set_option(project, dst["id"], choices["id"], option)
         copied["Status"] = status
     emit({"target": target, "project": PROJECT_TITLE, "fields": copied})
 
@@ -199,8 +233,8 @@ def links(number):
 
 
 def main(argv):
-    if len(argv) >= 2 and argv[0] in ("kind", "subs", "links"):
-        {"kind": kind, "subs": subs, "links": links}[argv[0]](int(argv[1].lstrip("#")))
+    if len(argv) >= 2 and argv[0] in ("kind", "subs", "fields", "links"):
+        {"kind": kind, "subs": subs, "fields": fields, "links": links}[argv[0]](int(argv[1].lstrip("#")))
     elif len(argv) >= 3 and argv[0] == "copy-fields":
         status = None
         if "--status" in argv:
