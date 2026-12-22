@@ -567,14 +567,14 @@ const Candidate* Resources::candidateForDensity(ResId id, uint16_t density,
   return impl_->pick(id, density);
 }
 
-std::optional<ResolvedValue> Resources::getValue(ResId id, bool resolveRefs, uint16_t density,
-                                                 uint32_t* generation) const {
+std::optional<ResolvedValue> Resources::getValue(ResId id, uint16_t density, uint32_t* generation,
+                                                 References references) const {
   const std::lock_guard<std::mutex> lock(impl_->mutex);
   impl_->syncWithTable();
   if (generation != nullptr) *generation = impl_->generation;
   std::optional<ResolvedValue> found = impl_->get(id, density);
   if (!found || isBag(found->candidate->value)) return std::nullopt;
-  if (!resolveRefs || !isReference(found->value)) return found;
+  if (references == References::Keep || !isReference(found->value)) return found;
   return impl_->follow(found->value);
 }
 
