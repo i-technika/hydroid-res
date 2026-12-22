@@ -1,7 +1,11 @@
 #include "core/ValuesParser.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -638,15 +642,24 @@ class Parser {
         auto inner = std::make_unique<FlatNode>();
         const bool xliffG = ns == kXliffNamespace && localName(child.name()) == "g";
         if (ns.empty()) {
-          // An HTML tag, which is a span named for it and its attributes.
+          // An HTML tag, which is a span named for it and its attributes, in the order
+          // XmlPullParser keeps them in: by namespace, then by name.
           inner->kind = FlatNode::Kind::Span;
           inner->data = child.name();
+          std::vector<std::tuple<std::string, std::string_view, const char*>> attributes;
           for (pugi::xml_attribute a : child.attributes()) {
             if (isNamespaceDeclaration(a)) continue;
+            attributes.emplace_back(attributeNamespace(child, a), localName(a.name()), a.value());
+          }
+          std::sort(attributes.begin(), attributes.end(), [](const auto& a, const auto& b) {
+            return std::tie(std::get<0>(a), std::get<1>(a)) <
+                   std::tie(std::get<0>(b), std::get<1>(b));
+          });
+          for (const auto& [uri, name, value] : attributes) {
             inner->data += ';';
-            inner->data += localName(a.name());
+            inner->data += name;
             inner->data += '=';
-            inner->data += a.value();
+            inner->data += value;
           }
           sawSpan = true;
         } else if (xliffG) {
