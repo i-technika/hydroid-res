@@ -159,9 +159,10 @@ class LocaleConfigDumpTest {
             }
             if (dumped != null) {
                 // Once more, after any update that was under way or waiting: a step read too early
-                // differs, and must not be written. Resources made anew for the same Configuration
-                // would not do to compare with: once they are made, the next update of the app's
-                // own chooses by the LocaleConfig.
+                // differs, and must not be written. Resources made anew would not do to compare
+                // with: making any Context from the app's, which has more than one language by now,
+                // gives the app's own Resources the LocaleConfig (ContextImpl's constructor calls
+                // setResources with them), and their next update then chooses by it.
                 val again = onMainThread { appStep(target) }
                 check(dumped.toString() == again.toString()) {
                     "the app's resources were read before they were updated: $dumped, then $again"
@@ -180,10 +181,10 @@ class LocaleConfigDumpTest {
 
     /** What `read` gives on the main thread, between its messages. */
     private fun <T> onMainThread(read: () -> T): T {
-        var result: Result<T>? = null
-        // A failure there would end the process, before the app's locales are set back.
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = runCatching(read) }
-        return result!!.getOrThrow()
+        var result: T? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = read() }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
     }
 
     /** Whether these are `first` and then others, as Android puts the device's after the app's. */
