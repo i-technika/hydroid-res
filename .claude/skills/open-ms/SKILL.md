@@ -12,7 +12,8 @@ disable-model-invocation: true
 먼저 `.claude/shared/workflow.md`를 읽는다. 저장소 구조, CI 범위, **서브이슈 등록**, **처리 순서**는 그
 문서의 절차를 따른다. 헬퍼 `python .claude/shared/hydroid_gh.py`를 아래에서 `hgh`라고 쓴다.
 
-개발자에게 묻는 곳은 **질문 지점**과 진행할 수 없는 상황뿐이다. 질문은 AskUserQuestion으로, 배경을 한두
+개발자에게 묻는 곳은 **질문 지점**과 진행할 수 없는 상황뿐이다. `/auto-ms`가 이 절차를 쓸 때는 그 스킬의
+"질문 지점을 바꾸는 표"를 먼저 따른다. 질문은 AskUserQuestion으로, 배경을 한두
 문장 넣고, 권하는 선택지를 첫 번째에 `(권장)`으로 둔다. 사용자에게 보이는 글은 한국어, 커밋 메시지만 영어다.
 
 ## 0. 준비
@@ -29,13 +30,13 @@ disable-model-invocation: true
   "#<N>은 #<P>의 서브이슈입니다. `/fix-issue <N>`을 쓰세요."라고 알린다.
 - 닫혀 있으면 멈추고 알린다.
 
-담당자를 연결한다: `gh issue edit <N> --add-assignee i-technika`. 단계 번호 `<k>`는 `kind`의 `step`이다.
+담당자를 연결한다: `gh issue edit <N> --add-assignee @me`. 단계 번호 `<k>`는 `kind`의 `step`이다.
 
 ## 2. 범위 파악
 
 다음을 읽고 이 단계에서 만들 것과 완료 기준을 정리한다.
 - 메인 이슈 본문과 코멘트(`gh issue view <N> --comments`). `## 내용`, `## 완료 기준`, `## 릴리스`.
-- 본문이 링크한 로드맵 아티팩트(`claude.ai/artifact/...`)를 **Artifact 도구의 `read`**로 읽고, 이 단계(R<k>)와
+- 로드맵 `docs/design-and-roadmap.md`(본문이 링크한 Claude 문서의 영어 번역)를 읽고, 이 단계(R<k>)와
   앞뒤 단계의 설계를 확인한다.
 - 이미 있는 서브이슈(`hgh subs <N>`). 미리 등록된 결정 사항(`question` label)이 있으면 3단계에서 묻는다.
 - 앞 단계의 단계 PR 본문(예: `gh pr view 77`)과 README, 기존 코드 구조, golden 스크립트.
@@ -69,14 +70,9 @@ disable-model-invocation: true
    규칙은 aapt2(android17-release 소스, build-tools 37.0.0의 실제 출력)를 따르고, 다르게 간 곳은 PR 본문의
    "설계 문서와 달라진 점"에 적는다.
 2. 의미 있는 단위로 나눠 커밋한다. 메시지는 영어, 기존 커밋 스타일, 제목 끝에 ` (#<N>)`, attribution 줄로 끝낸다.
-3. 로컬 확인(커밋 단위마다, 마지막에 한 번 더):
-   ```
-   cmake --preset debug -DHYDROID_RES_REQUIRE_LOCALE_TESTS=ON
-   cmake --build --preset debug --parallel
-   ctest --preset debug
-   ```
+3. 확인(커밋 단위마다): push하고 공용 절차 **빌드와 테스트**대로 GitHub Actions에서 `scope=quick`을 돌린다. 이
+   PC에서는 빌드하지 않는다. full은 5단계의 단계 PR에서 돈다.
    바꾼 `*.h`, `*.cpp`에 clang-format 23.1.5 `--dry-run --Werror`(없으면 CI의 `clang-format` job에 맡긴다).
-   로케일이 없어 로케일 테스트가 `ctest`에서 실패하면 `/fix-issue` 3단계 2번과 같이 다룬다(여기서는 Debug만).
 4. 같은 실패를 세 번 고쳐도 안 되면 **질문 지점**: 접근 바꾸기 / 중단 / 실패를 PR에 적고 계속.
 5. 구현하면서 이번 단계에 넣지 않기로 한 것, 발견한 다른 문제는 **추가 이슈 목록**에 적어 둔다(7단계에서 등록).
 
@@ -85,7 +81,7 @@ disable-model-invocation: true
 `git push -u origin step<k>/<slug>` 후 PR을 만든다:
 ```
 gh pr create --base main --head step<k>/<slug> --title "<k>단계: <내용>" --body-file <scratchpad의 파일> \
-  --assignee i-technika --label <메인 이슈의 label> --milestone "<마일스톤 제목>" --project "Hydroid Project"
+  --assignee @me --label <메인 이슈의 label> --milestone "<마일스톤 제목>"
 ```
 - 본문(#77과 같은 구성): `## 요약`(로드맵 링크, 단계 이름, 완료 기준, 부분별 표 `부분 / 하는 일 / aapt2에서
   해당하는 것`), `## 골든 데이터`(있으면), `## 설계 문서와 달라진 점`, `## 테스트`(실제로 돌린 것만 `- [x]`),
@@ -107,9 +103,10 @@ job 이름과 수가 목록과 맞는지 확인한다. 실패하면 원인을 �
 > 작업 트리는 이미 PR head에 있다. [맡은 경로: <경로들>]
 >
 > 1. `gh pr view <M>`, `gh pr diff <M>`, `gh issue view <N> --comments`, 메인 이슈가 링크한 로드맵의 R<k>
->    (claude.ai 아티팩트 링크는 Artifact 도구의 `read`로)를 읽는다.
-> 2. `cmake --preset debug`, `cmake --build --preset debug --parallel`, `ctest --preset debug`로 빌드·테스트한다.
-> 3. 다음을 찾는다. 가능하면 작은 입력이나 테스트를 직접 만들어 돌려서 확인하고, 임시로 바꾼 것은 되돌린다.
+>    (저장소의 `docs/design-and-roadmap.md`)를 읽는다.
+> 2. 이 PC에서는 빌드하지 않는다. `gh pr checks <M>`과 PR head의 CI 로그로 빌드·테스트 결과를 본다.
+> 3. 다음을 찾는다. 가능하면 작은 입력이나 테스트를 직접 만들어 `.claude/shared/workflow.md`의 **빌드와
+>    테스트**대로 `tmp/<N>-<slug>` 브랜치에서 CI로 돌려 확인하고, 다 보면 그 브랜치를 지운다.
 >    - aapt2와 다른 결과: android17-release 소스의 해당 부분과 비교한다. 비교한 함수 이름을 근거로 적는다.
 >    - 경계 입력: 빈 값, 최대·최소, 잘못된 UTF-8, 이상한 XML, 아주 큰 파일, 중복 정의, 파일·폴더 순서.
 >    - 플랫폼 차이: Windows 경로·UTF-16, 로케일(소수점 쉼표), unsigned char(Linux arm64), 엔디언, 32/64비트.

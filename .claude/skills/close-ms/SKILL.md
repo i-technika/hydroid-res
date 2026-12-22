@@ -14,7 +14,8 @@ disable-model-invocation: true
 사용자에게 보이는 글은 한국어다.
 
 개발자는 "이상이 없으면 main에 머지하고 이슈를 닫는다"를 이 스킬을 부르는 것으로 이미 정했다. 그래서 CI가
-모두 통과하고 아래 확인이 모두 맞으면 **묻지 않고 머지한다.** 하나라도 어긋나면 머지하지 않는다.
+모두 통과하고 아래 확인이 모두 맞으면 **묻지 않고 머지한다.** 하나라도 어긋나면 머지하지 않는다. 다만
+`/auto-ms`가 이 절차를 쓸 때는 개발자가 이 스킬을 직접 부른 것이 아니므로, 4단계 전에 main 머지를 묻는다.
 
 ## 0. 준비
 
@@ -34,9 +35,9 @@ disable-model-invocation: true
 | --- | --- | --- |
 | 서브이슈 | `hgh subs <N>`에 `OPEN` 없음 | **질문 지점** (아래) |
 | 미해결 리뷰 스레드 | `/fix-issue` 6~8단계의 GraphQL에서 `isResolved: false` 없음 | 목록을 보여 주고 멈춤 |
-| main과 충돌 없음, 뒤처지지 않음 | `gh pr view <M> --json mergeable,mergeStateStatus`: `MERGEABLE`, `DIRTY`/`BEHIND` 아님 | **질문 지점**: main을 `<branch>`에 merge해 올릴지(충돌은 해결하고 빌드·테스트), 멈출지 |
+| main과 충돌 없음, 뒤처지지 않음 | `gh pr view <M> --json mergeable,mergeStateStatus`: `MERGEABLE`, `DIRTY`/`BEHIND` 아님 | **질문 지점**: main을 `<branch>`에 merge해 올릴지(충돌은 해결하고 push. 3단계의 full CI가 확인한다), 멈출지 |
 | 서브이슈 PR이 남지 않음 | `gh pr list --state open --base <branch>` 비어 있음 | 목록을 보여 주고 멈춤 |
-| PR 메타데이터 | 담당자 `i-technika`, label, 마일스톤, `Hydroid Project`, `hgh links <M>`에 `<N>` | 빠진 것을 채운다(`gh pr edit`, `hgh copy-fields <N> <M>`). Development만 API로 못 채우므로 PR URL과 함께 연결을 부탁하고, PR 본문의 `Closes #<N>`이 있으면 진행 |
+| PR 메타데이터 | 담당자(로그인한 계정), label, 마일스톤, `hgh fields <M>`에 `Hydroid Project`, `hgh links <M>`에 `<N>` | 빠진 것을 채운다(`gh pr edit`, `hgh copy-fields <N> <M>`). Development만 API로 못 채우므로 PR URL과 함께 연결을 부탁하고, PR 본문의 `Closes #<N>`이 있으면 진행 |
 
 **질문 지점: 열린 서브이슈** — 열린 서브이슈 표(`# / Type / 제목`)를 보여 주고 묻는다:
 - `중단 (권장)` — `/fix-issue`로 먼저 처리한다.
