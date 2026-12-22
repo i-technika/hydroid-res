@@ -2046,6 +2046,7 @@ TEST(ResourceTable, GroupIdPastThePackage) {
     ASSERT_TRUE(load(table, dir, {{"values/v.xml", group(element)}}, "com.example", 0x7f, &errors))
         << element << errorsOf(errors);
     EXPECT_EQ(table.find("com.example:string/s"), 0x7f010000u) << element;
+    ASSERT_NE(table.entry(0x7f010000), nullptr) << element;
     EXPECT_TRUE(table.entry(0x7f010000)->isPublic) << element;
   }
   TempDir dir;
