@@ -1218,6 +1218,37 @@ CASES = {
                                            "<public-group type='string' first-id='0x7f01fffe'>"
                                            "<public name='a'/><public name='removed_b'/>"
                                            "<public name='b'/></public-group>"),
+    # The ids run on into the next package, where the first have the type id 0: aapt2 leaves such an
+    # id out, and gives one as if there were none (#294). It has no result for one of a
+    # <staging-public-group-final>, on which it stops on a check of its own.
+    "public-group-past-package": values("<string name='s'>s</string>"
+                                        "<public-group type='string' first-id='0x7effffff'>"
+                                        "<public name='removed_a'/><public name='removed_b'/><public name='s'/>"
+                                        "</public-group>"),
+    "public-group-past-package-among-others": values(
+        "<bool name='b'>true</bool><string name='a'>@string/s</string><string name='s'>s</string>"
+        "<string name='t'>t</string><public type='string' name='t' id='0x7f050000'/>"
+        "<public-group type='string' first-id='0x7effffff'><public name='removed_a'/><public name='s'/>"
+        "</public-group>"),
+    "public-group-past-package-id-before": values("<string name='s'>s</string>"
+                                                  "<public type='string' name='s' id='0x7f020005'/>"
+                                                  "<public-group type='string' first-id='0x7effffff'>"
+                                                  "<public name='removed_a'/><public name='s'/></public-group>"),
+    "public-group-past-package-id-after": values("<string name='s'>s</string>"
+                                                 "<public-group type='string' first-id='0x7effffff'>"
+                                                 "<public name='removed_a'/><public name='s'/></public-group>"
+                                                 "<public type='string' name='s' id='0x7f020005'/>"),
+    "public-group-past-last-package": values("<string name='s'>s</string>"
+                                             "<public-group type='string' first-id='0xffffffff'>"
+                                             "<public name='removed_a'/><public name='s'/></public-group>"),
+    "public-group-past-package-missing": values("<public-group type='string' first-id='0x7effffff'>"
+                                                "<public name='removed_a'/><public name='nope'/></public-group>"),
+    "staging-group-past-package": values("<string name='s'>s</string>"
+                                         "<staging-public-group type='string' first-id='0x7effffff'>"
+                                         "<public name='removed_a'/><public name='s'/></staging-public-group>"),
+    "staging-final-past-package": values("<string name='s'>s</string>"
+                                         "<staging-public-group-final type='string' first-id='0x7fffffff'>"
+                                         "<public name='removed_a'/><public name='s'/></staging-public-group-final>"),
     "public-group-in-config": values("<string name='a'>a</string>"
                                      "<public-group type='string' first-id='0x7f010004'>"
                                      "<public name='a'/></public-group>", "values-land"),

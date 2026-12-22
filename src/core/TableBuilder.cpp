@@ -731,6 +731,12 @@ class IdAssigner {
       diag_.error(source, cannot + "package already has ID " + hex("%x", packageId(id)));
       return false;
     }
+    // Only that of a <staging-public-group-final> that runs on past the package before (#294).
+    // aapt2 stops on a check of its own then, or writes an APK it cannot dump.
+    if (type == 0) {
+      diag_.error(source, cannot + "it has no type ID");
+      return false;
+    }
     constexpr const char* kOverlap =
         "Staged public resource type IDs have conflict with non staged public resources type IDs, "
         "please restart staged resource type ID assignment at 0xff in public-staging.xml and also "

@@ -1114,7 +1114,13 @@ class Parser {
       symbol.name = std::string(*name);
       symbol.visibility = group.visibility;
       symbol.staged = group.staged;
-      (group.alias ? symbol.stagedId : symbol.id) = id;
+      // AddResourcesToTable leaves out an id of the type 0, which 0x7f000000 after 0x7effffff is:
+      // the <public> is one with no id="" then (#294). It does not look at the one of an alias.
+      if (group.alias) {
+        symbol.stagedId = id;
+      } else if (typeId(id) != 0) {
+        symbol.id = id;
+      }
       symbol.source = at(child);
       symbols.push_back(std::move(symbol));
     }

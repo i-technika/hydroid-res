@@ -43,11 +43,12 @@
 //     <public id=""> can give it, and the 65536th entry of a type takes it. aapt2 gives it too,
 //     then stops on a check of its own as it writes the binary table, with no error (#190): it
 //     builds a folder that has one only with --proto-format, and with the same ids.
-//   - The <public>s of a <public-group> take the ids from its first-id="" on. So do those of a
+//   - The <public>s of a <public-group> take the ids from its first-id="" on. One that so comes to
+//     the type id 0, of the next package, is given an id as if it had none. So do those of a
 //     <staging-public-group>, which are staged: of an API that is not final, of other type ids than
 //     the rest of their type, so that a type can have more than one TypeTable. Those of a
 //     <staging-public-group-final> take the ids they had while staged, which stay theirs beside
-//     their own (Entry::stagedId).
+//     their own (Entry::stagedId), and which cannot be of the type id 0.
 //   - In the framework, the package with the id 0x01, the attrs that are not <public> are of a type
 //     of their own, ResType::AttrPrivate, if any is.
 //   - <attr> and <declare-styleable> always go in the default configuration, as do the ids that

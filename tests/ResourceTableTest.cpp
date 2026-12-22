@@ -2029,6 +2029,35 @@ TEST(ResourceTable, StagedResources) {
   EXPECT_EQ(table.entry(0x7ffe0003), nullptr);
 }
 
+// The ids of a group that runs on into the next package have the type id 0, which no resource is
+// given: aapt2 37.0.0 leaves one out of a <public-group>, as the golden cases "...-past-package"
+// have it, and has no result for one of a <staging-public-group-final> (#294).
+TEST(ResourceTable, GroupIdPastThePackage) {
+  const auto group = [](const std::string& element) {
+    return "<resources><string name='s'>s</string><" + element +
+           " type='string' first-id='0x7effffff'><public name='removed_a'/>"
+           "<public name='s'/></" +
+           element + "></resources>";
+  };
+  for (const char* element : {"public-group", "staging-public-group"}) {
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(load(table, dir, {{"values/v.xml", group(element)}}, "com.example", 0x7f, &errors))
+        << element << errorsOf(errors);
+    EXPECT_EQ(table.find("com.example:string/s"), 0x7f010000u) << element;
+    EXPECT_TRUE(table.entry(0x7f010000)->isPublic) << element;
+  }
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(load(table, dir, {{"values/v.xml", group("staging-public-group-final")}},
+                    "com.example", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message,
+            "can't assign ID 0x7f000000 to resource string/s because it has no type ID");
+}
+
 // The attrs of the framework that are not <public> are of a type of their own, which a name of an
 // attr finds too.
 TEST(ResourceTable, PrivateAttrsOfTheFramework) {
