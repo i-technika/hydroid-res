@@ -68,11 +68,23 @@
 //     android is loaded (ResourceTable::addFramework). The XML an <aapt:attr> holds is a file of
 //     its own, a resource named for the file and the place of the <aapt:attr> in it, "$icon__0",
 //     and the attribute it stands for names that (FileRef::inlined).
+//   - aapt2 link takes an XML file with a '$' in its name, past its start, for one of the package
+//     before that: what drawable/a$b.xml names with no package must be in a package named a, and
+//     what it names of its own by the package's name must be <public>, or a <declare-styleable>.
+//     What drawable/android$b.xml names with no package is left alone, as above, while no package
+//     android is loaded.
+//   - No XML file, less the XML its <aapt:attr>s hold, may have elements more than 50 deep, and
+//     one 50 deep may have no text, whitespace too, and no xmlns: aapt2 link cannot read what
+//     compile makes of it.
 //   - android:featureFlag="" on a resource of a values file, or an item of a style or an array,
 //     keeps it only where the flag is on, or off for "!name" (LoadOptions::featureFlags). Of two
-//     values of one configuration, that of a flag comes before one with none. On an element of an
-//     XML file it is an attribute as any other: aapt2 takes such an element out, or leaves it to
-//     the app to do so, which is for the XML trees to do.
+//     values of one configuration, that of a flag comes before one with none. An element of an XML
+//     file, but for its root, is taken out with all in it where the flag is off, or on for
+//     "!name", so that nothing it names need be there; the ids its @+id/ make, and the files of
+//     the <aapt:attr>s in it, stay. Only on the root is it an attribute as any other too: aapt2
+//     takes it off the elements it keeps, so that there it need not name an <attr>. The file
+//     itself is kept as it is, so that taking out the element, or the attribute, is for the XML
+//     trees to do.
 // It does not do what aapt2 link does by default beyond what the folder says, and what the golden
 // files are made without: add versions of styles and XML files for the attributes they use,
 // remove the values of a locale with no default, and remove values a more general configuration
@@ -200,7 +212,7 @@ struct Candidate {
 struct Entry {
   uint16_t id = 0;  // its entry id
   std::string name;
-  bool isPublic = false;  // <public>
+  bool isPublic = false;  // <public>, or a <declare-styleable>
   bool isStaged = false;  // in a <staging-public-group>
   // The id it had while staged, as a <staging-public-group-final> gives it, or 0. The table does
   // not find the entry by it.
@@ -283,8 +295,9 @@ HYDROID_RES_API std::ostream& operator<<(std::ostream& os, const Diagnostic& d);
 // How addPackage reads a folder, as options of aapt2 do.
 struct LoadOptions {
   // The feature flags the folder may name in android:featureFlag="", and whether each is on, as
-  // aapt2's --feature-flags name:ro=true. A flag that is not here is an error, as in aapt2. aapt2
-  // also has flags that are read when the app runs, name:rw, which hydroid does not have.
+  // aapt2's --feature-flags name:ro=true. A flag that is not here is an error, as in aapt2, but on
+  // the root of an XML file, and in an element another flag takes out of one. aapt2 also has flags
+  // that are read when the app runs, name:rw, which hydroid does not have.
   std::map<std::string, bool> featureFlags;
 };
 
