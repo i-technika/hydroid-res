@@ -376,14 +376,15 @@ class Parser {
     out_.resources.push_back(std::move(res));
   }
 
-  // An id that @+[package:]id/ makes, its name checked as any resource's. aapt2's ParseXml adds it
-  // to the table as soon as it reads it, before the resource it is in, and whether that one is
-  // read or not.
+  // An id that @+[package:]id/ makes, its name checked as any resource's, though a bad one fails
+  // nothing (ParsedResource::ofReference). aapt2's ParseXml adds it to the table as soon as it
+  // reads it, before the resource it is in, and whether that one is read or not.
   void addId(const std::string& name, const Source& source, const std::string& package = "",
              const std::string& otherType = "") {
     ParsedResource id = makeIdResource(name, source);
     id.package = package;
     id.otherType = otherType;
+    id.ofReference = true;
     add(std::move(id));
   }
 
@@ -471,7 +472,9 @@ class Parser {
       if (empty) {
         item.kind = ParsedItem::Kind::Id;
       } else if (item.kind != ParsedItem::Kind::Reference || item.ref.type != ResType::Id) {
-        error(el, "<" + std::string(element) +
+        // aapt2 names the element its parser is at once the value is read, which is none where the
+        // XML breaks off in it (#350).
+        error(el, "<" + (doc_.isUnclosed(el) ? "" : std::string(element)) +
                       "> inner element must either be a resource reference or empty");
         return false;
       }
@@ -611,15 +614,15 @@ class Parser {
       item.literal = t == "@null" ? Value::null() : Value::empty();
       return true;
     }
+    std::optional<ParsedReference> ref = parseReference(raw);
+    // The id is in the package as written, not resolved as the reference is, as
+    // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
+    // (#131).
+    if (ref && ref->create) {
+      addId(ref->name.entry, item.source, ref->name.package, ref->name.otherType);
+    }
     // @+id/ of a name no id can have is not a reference: <string>@+id/1x</string> is that text.
-    if (std::optional<ParsedReference> ref = parseReference(raw);
-        ref && (!ref->create || isValidEntryName(ref->name.entry))) {
-      // The id is in the package as written, not resolved as the reference is, as
-      // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
-      // (#131).
-      if (ref->create) {
-        addId(ref->name.entry, item.source, ref->name.package, ref->name.otherType);
-      }
+    if (ref && (!ref->create || isValidEntryName(ref->name.entry))) {
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
       item.ref = std::move(ref->name);
       resolvePackage(el, item.ref);
@@ -714,7 +717,9 @@ class Parser {
       open.push_back({node, span, xliffG});
       node = node.first_child();
     }
-    flush();
+    // Where the XML breaks off in `el`, FlattenXmlSubtree stops with the text since the last tag
+    // in `raw` alone: <string>it's</b> has no error of its own, and <dimen>x</b> has (#350).
+    if (!doc_.isUnclosed(el)) flush();
 
     // With no tags, the first piece of text loses its leading whitespace and the last its
     // trailing whitespace, as written: before \-escapes and "quotes" are read.
@@ -1225,16 +1230,18 @@ void parseValues(std::string_view xml, const std::filesystem::path& file, const 
   XmlDocument doc;
   std::string why;
   int line = 0;
-  if (!doc.load(xml, XmlExtent::RootElement, &why, &line)) {
-    diag.error({file, line}, "xml parser error: " + why);
-    return;
+  const bool wellFormed = doc.load(xml, XmlExtent::RootElement, &why, &line);
+  // aapt2 reads the elements as XmlPullParser gives them, and so gives the errors of those before
+  // the place where the XML breaks off, and of the ones it breaks off in as if they ended there,
+  // before the error of the XML itself. Of a wrong root, it reads no further (#350).
+  if (const pugi::xml_node root = doc.root()) {
+    if (!elementNamespace(root).empty() || std::string_view(root.name()) != "resources") {
+      diag.error({file, doc.line(root)}, "root element must be <resources>");
+      return;
+    }
+    Parser(doc, file, config, options, out, diag).parseResources(root);
   }
-  const pugi::xml_node root = doc.root();
-  if (!elementNamespace(root).empty() || std::string_view(root.name()) != "resources") {
-    diag.error({file, doc.line(root)}, "root element must be <resources>");
-    return;
-  }
-  Parser(doc, file, config, options, out, diag).parseResources(root);
+  if (!wellFormed) diag.error({file, line}, "xml parser error: " + why);
 }
 
 ResName parseAttributeName(std::string_view text) {

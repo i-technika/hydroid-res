@@ -5,7 +5,9 @@
                                 package com.itechnika.hydroid.table
   golden/aapt2/app_table.txt    the golden app's res/, as com.itechnika.hydroid.golden
   golden/aapt2/table_cases.json small res/ folders, each with what aapt2 dumps of it, or null
-                                where aapt2 rejects it, with the first error it gives
+                                where aapt2 rejects it, with the first error it gives,
+                                of compile or link, though it goes on from it, as from that of
+                                the name of @+id/-a in a values file (#339)
   golden/aapt2/framework.tsv    framework/res as the package android, the lines of the dump that
                                 name a package, a type or a resource, each resource with a hash
                                 of the lines of its values, as the dump is 20 MB
@@ -68,6 +70,12 @@ def values(body, folder="values"):
     # Only a case that has an android: attribute declares it, so that the others stay as they were.
     android = f" {ANDROID}" if " android:" in body else ""
     return {f"{folder}/v.xml": f"<resources {XLIFF}{android}>{body}</resources>\n"}
+
+
+def broken(body, end="</b>"):
+    """A case of one values file that `body` is in, whose XML breaks off at `end`."""
+    text = values(body)["values/v.xml"]
+    return {"values/v.xml": text[:text.rindex("</resources>")] + end}
 
 
 def inline(body):
@@ -422,6 +430,101 @@ CASES = {
     "values-lt-in-attribute": values("<string name='q' x='a<b'>x</string>"),
     "values-space-in-namespace": {"values/v.xml": "<resources xmlns:a='urn:a b'>"
                                                   "<string name='q' a:x='1'>x</string></resources>"},
+    # XML that breaks off: aapt2 has given the errors of what is before that by then, and of the
+    # elements it breaks off in as if they ended there, but for a wrong root (#350).
+    "values-broken-after-error": broken("<dimen name='d'>x</dimen>"),
+    "values-broken-after-none": broken("<string name='s'>s</string>"),
+    "values-broken-eof-after-error": broken("<dimen name='d'>x</dimen>", ""),
+    "values-broken-tag-after-error": broken("<dimen name='d'>x</dimen>", "<dimen name='-e'"),
+    "values-broken-root-end": broken("<dimen name='d'>x</dimen>", "</resources"),
+    "values-broken-after-root": {
+        "values/v.xml": "<resources><dimen name='d'>x</dimen></resources></b>"},
+    "values-broken-wrong-root": {"values/v.xml": "<foo><dimen name='d'>x</b>"},
+    "values-broken-namespaced-root": {"values/v.xml": "<a:resources xmlns:a='urn:a'></b>"},
+    "values-broken-in-root-tag": {"values/v.xml": "<resources x='1' x='2'>text"},
+    "values-broken-before-root": {"values/v.xml": "<!DOCTYPE resources [<!ENTITY a>]><resources>text"},
+    "values-broken-after-text": broken("text"),
+    "values-broken-entity-after-text": broken("text ", "&nope;</resources>"),
+    "values-broken-after-space": broken("  "),
+    "values-broken-entity-after-error": broken("<dimen name='d'>x</dimen>",
+                                               "<string name='s'>&nope;</string></resources>"),
+    "values-broken-entity-in-value": broken("<dimen name='d'>x", "&nope;</dimen></resources>"),
+    "values-broken-entity-elements": {
+        "values/v.xml": "<!DOCTYPE resources [<!ENTITY s \"<dimen name='d'>x</dimen></b>\">]>"
+                        "<resources>&s;</resources>"},
+    "values-broken-attribute-after-error": broken("<dimen name='d'>x</dimen>",
+                                                  "<string name='s' name='t'>s</string></resources>"),
+    "values-broken-prefix-after-error": broken("<dimen name='d'>x</dimen>",
+                                               "<t:string name='s'>s</t:string></resources>"),
+    "values-broken-after-name": broken("<string name='-a'>s</string>"),
+    "values-broken-in-name": broken("<string name='-a'>s"),
+    "values-broken-after-new-id": broken("<string name='s'>@+id/-a</string>"),
+    "values-broken-in-new-id": broken("<string name='s'>@+id/-a"),
+    "values-broken-after-duplicate": broken("<string name='s'>s</string><string name='s'>t</string>"),
+    "values-broken-in-duplicate": broken("<string name='s'>s</string><string name='s'>t"),
+    "values-broken-in-no-name": broken("<string>s"),
+    "values-broken-in-unknown-element": broken("<foo name='q'>x"),
+    "values-broken-in-skip": broken("<skip><dimen name='d'>x"),
+    "values-broken-in-other-namespace": broken("<xliff:g><dimen name='d'>x"),
+    # The text since the last tag is of no string then, though it is of any other value.
+    "values-broken-in-dimen": broken("<dimen name='d'>x"),
+    "values-broken-in-empty-dimen": broken("<dimen name='d'>"),
+    "values-broken-in-cdata-dimen": broken("<dimen name='d'>", "<![CDATA[x"),
+    "values-broken-in-id": broken("<id name='i'>foo"),
+    "values-broken-in-item-id": broken("<item type='id' name='i'>foo"),
+    # aapt2 names the element in this error, but none, as "<>", where the XML breaks off in it.
+    "values-broken-in-id-reference": broken("<id name='i'>@string/s"),
+    "values-broken-in-item-id-reference": broken("<item type='id' name='i'>@string/s"),
+    "values-broken-in-item-id-empty": broken("<item type='id' name='i'>@empty", "</resources>"),
+    "values-broken-in-bag-id-span": broken("<bag type='id' name='i'>s<i>i</i>"),
+    "values-broken-after-id-reference": broken("<id name='i'>@string/s</id>"),
+    "values-broken-after-item-id-reference": broken("<item type='id' name='i'>@string/s</item>"),
+    "values-broken-in-string-item-format": broken("<item type='string' name='s' format='integer'>x"),
+    "values-broken-after-apostrophe": broken("<string name='s'>it's</string>"),
+    "values-broken-in-apostrophe": broken("<string name='s'>it's"),
+    "values-broken-eof-in-apostrophe": broken("<string name='s'>it's", ""),
+    "values-broken-in-apostrophe-comment": broken("<string name='s'>it's<!-- c -->s"),
+    "values-broken-in-apostrophe-cdata": broken("<string name='s'>it's<![CDATA[s]]>"),
+    "values-broken-in-apostrophe-span": broken("<string name='s'>it's<i>i</i>s"),
+    "values-broken-in-span-apostrophe": broken("<string name='s'>s<i>i</i>it's"),
+    "values-broken-in-substitutions": broken("<string name='s'>%s %s"),
+    "values-broken-in-substitutions-xliff": broken("<string name='s'>%s %s<xliff:g>g</xliff:g>"),
+    "values-broken-in-nested-xliff": broken("<string name='s'>s<xliff:g>g<xliff:g>h"),
+    # In the items of a bag, and between them.
+    "values-broken-in-array-item": broken("<integer-array name='a'><item>1</item><item>x"),
+    "values-broken-after-array-item": broken("<integer-array name='a'><item>x</item>"),
+    "values-broken-in-array-apostrophe": broken("<string-array name='a'><item>it's"),
+    "values-broken-in-array-name": broken("<string-array name='-a'><item>s"),
+    "values-broken-in-plural-quantity": broken("<plurals name='p'><item quantity='some'>s"),
+    "values-broken-in-plural-twice": broken("<plurals name='p'><item quantity='one'>s</item>"
+                                            "<item quantity='one'>t"),
+    "values-broken-in-style-duplicate": broken("<style name='S'/><style name='S'><item name='a'>1"),
+    "values-broken-in-style-parent": broken("<style name='S' parent='@string/s'>"),
+    "values-broken-in-attr-format": broken("<attr name='a' format='foo'>"),
+    "values-broken-in-attr-enum": broken("<attr name='a'><enum name='e' value='x'>"),
+    "values-broken-in-attr-enum-name": broken("<attr name='a'><enum name='-e' value='1'>"),
+    "values-broken-in-styleable-attr-name": broken("<declare-styleable name='V'>"
+                                                   "<attr name='-a' format='string'>"),
+    "values-broken-in-styleable-unknown": broken("<declare-styleable name='V'><foo>"),
+    "values-broken-in-public-type": broken("<public type='foo' name='a'>"),
+    "values-broken-in-public-group": broken("<public-group type='string' first-id='0x7f010001'>"
+                                            "<public name='a'/><foo>"),
+    # An element of a flag that is off, of a flag with no value, and of another product.
+    "values-broken-in-flag-off": broken("<dimen name='d' android:featureFlag='com.probe.off'>x"),
+    "values-broken-in-flag-off-twice": broken(
+        "<string name='s' android:featureFlag='com.probe.off'>s</string>"
+        "<string name='s' android:featureFlag='com.probe.off'>s"),
+    "values-broken-in-flag-undefined": broken("<string name='s' android:featureFlag='com.probe.no'>s"),
+    "values-broken-in-product": broken("<dimen name='d' product='tablet'>x"),
+    "values-broken-in-product-twice": broken("<string name='s' product='tablet'>s</string>"
+                                             "<string name='s' product='tablet'>t"),
+    # What a broken file has is in no table of another file: compile fails, and link does not run.
+    "values-broken-other-file-value": {**values("<string name='s'>s</string>"),
+                                       "values/a.xml": "<resources><string name='s'>t</string></b>"},
+    "values-broken-other-file-error": {**values("<dimen name='d'>x</dimen>"),
+                                       "values/a.xml": "<resources><string name='s'>t</string></b>"},
+    "values-broken-other-file-reference": {**values("<string name='r'>@string/no</string>"),
+                                           "values/w.xml": "<resources><string name='s'>t</b>"},
     # A DTD, which expat reads as aapt2 gets it and pugixml would not (#104): its entities
     # expanded in text and attributes, one in another and one with elements, an entity no DTD
     # declares skipped past an external one, and the default attributes of an ATTLIST.
@@ -529,6 +632,56 @@ CASES = {
     "id-plus-in-values": values("<string name='s'>@+id/made</string>"
                                 "<string-array name='a'><item>@+id/in_array</item></string-array>"),
     "id-plus-invalid-name": values("<string name='s'>@+id/1bad</string>"),
+    # The name is an error all the same, which compile prints and does not fail on. It comes first
+    # where text cannot be, as each of these names it with the package and type it has (#339).
+    **{f"id-plus-invalid-name-{case}": values(f"<dimen name='d'>{ref}</dimen>") for case, ref in {
+        "dash": "@+id/-a", "dot": "@+id/.a", "after": "@+id/a\u20ac", "digit": "@+id/\u0663",
+        "space": "@+id/a b", "escape": "@+id/\\n", "own-package": "@+com.probe:id/-a",
+        "package": "@+foo:id/-a", "package-in-entry": "@+id/foo:-a", "two-colons": "@+id/foo:b:c",
+        "named-type": "@+id.x/-a", "named-type-package": "@+android:id.x/1a",
+        "type-in-entry": "@+id/string/com.probe:-a", "type-in-entry-after": "@+id/string/com.probe:a\u20ac",
+    }.items()},
+    "id-plus-invalid-name-id": values("<item type='id' name='i'>@+id/-a</item>"),
+    "id-plus-invalid-name-integer-array": values(
+        "<integer-array name='i'><item>1</item><item>@+id/-a</item></integer-array>"),
+    "id-plus-invalid-name-layout": values("<item type='layout' name='l'>@+id/-a</item>"),
+    # Nothing else is wrong: text, and no id.
+    "id-plus-invalid-name-text": values(
+        "<string name='s'>@+foo:id/-a</string><string name='t'>@+id/string/com.probe:-a</string>"
+        "<plurals name='p'><item quantity='one'>@+com.probe:id/-a</item></plurals>"
+        "<item type='integer' name='i' format='string'>@+android:id/1a</item>"),
+    "id-plus-invalid-name-flag-off": values(
+        "<string name='s' android:featureFlag='com.probe.off'>@+id/-a</string><string name='t'>t</string>"
+        "<array name='a'><item android:featureFlag='com.probe.off'>@+id/-a</item></array>"),
+    "id-plus-invalid-name-product": values(
+        "<string name='s' product='tablet'>@+id/-a</string><string name='s'>s</string>"),
+    # Another error, before it or after it, in the file or in another, of compile or of link.
+    "id-plus-invalid-name-then-error": values("<string name='s'>@+id/-a</string><dimen name='d'>x</dimen>"),
+    "id-plus-invalid-name-after-error": values("<dimen name='d'>x</dimen><string name='s'>@+id/-a</string>"),
+    "id-plus-invalid-name-then-file": {
+        **values("<string name='s'>@+id/-a</string>"),
+        "values/w.xml": "<resources><dimen name='d'>x</dimen></resources>"},
+    "id-plus-invalid-name-after-file": {
+        "values/a.xml": "<resources><dimen name='d'>x</dimen></resources>",
+        **values("<string name='s'>@+id/-a</string>")},
+    "id-plus-invalid-name-after-xml-file": {
+        "layout/l.xml": "<a x='@+id/-b'/>", **values("<string name='s'>@+id/-a</string>")},
+    "id-plus-invalid-name-then-link": values("<string name='s'>@+id/-a</string><string name='r'>@string/no</string>"),
+    "id-plus-invalid-name-after-link": {
+        "values/a.xml": "<resources><string name='r'>@string/no</string></resources>",
+        **values("<string name='s'>@+id/-a</string>")},
+    "id-plus-invalid-name-then-xml-link": {
+        "layout/l.xml": "<a x='@string/no'/>", **values("<string name='s'>@+id/-a</string>")},
+    "id-plus-invalid-name-in-style": values(
+        "<attr name='a' format='string'/><style name='S'><item name='a'>@+id/-a</item><item name='no'>1</item></style>"),
+    "id-plus-invalid-name-same-flat": {
+        "values-/a.xml": "<resources><string name='s'>@+id/-a</string></resources>",
+        "values/a.xml": "<resources><string name='t'>t</string></resources>"},
+    "id-plus-invalid-name-of-name": values("<string name='-s'>@+id/-a</string>"),
+    "id-plus-invalid-name-twice": values("<string name='s'>s</string><string name='s'>@+id/-a</string>"),
+    "id-plus-invalid-name-flag-off-error": values(
+        "<dimen name='d' android:featureFlag='com.probe.off'>@+id/-a</dimen>"),
+    "id-plus-invalid-name-product-only": values("<string name='s' product='tablet'>@+id/-a</string>"),
     # An id @+pkg:id/ makes in a values file: in the package itself, and in another, which link
     # leaves out, unlike one an XML file makes, so that the reference to it fails (#131). The
     # package is as written, so that x of xmlns:x for the package itself is another package.
@@ -2260,14 +2413,16 @@ def dump_of(aapt2: Path, apk: Path) -> str:
 
 def link_dump(aapt2: Path, jar, res: Path, package: str, work: Path, flags: dict = {}):
     """Compiles and links `res`, against `jar` unless None: (the dump, None), or (None, the first
-    error)."""
+    error), which can be one compile prints and does not fail on, where link fails."""
     work.mkdir(parents=True, exist_ok=True)
     # A zip, which fails on two files that compile to the same .flat name, as a folder would not.
     archive = work / "c.zip"
     result = subprocess.run([str(aapt2), "compile", *flags_option(flags), "--dir", str(res),
                              "-o", str(archive)],
                             capture_output=True, text=True, encoding="utf-8")
+    passed = []  # the errors of a compile that did not fail
     if result.returncode == 0:
+        passed = aapt2_errors(result.stderr)
         manifest = work / "AndroidManifest.xml"
         manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
                             f'package="{package}"/>\n')
@@ -2293,7 +2448,7 @@ def link_dump(aapt2: Path, jar, res: Path, package: str, work: Path, flags: dict
     errors = aapt2_errors(result.stderr)
     if not errors:
         sys.exit(f"aapt2 failed on {res} with no error:\n{result.stderr}")
-    return None, errors[0][1]
+    return None, (passed + errors)[0][1]
 
 
 def run_case(aapt2: Path, jar: Path, tmp: Path, name: str):
