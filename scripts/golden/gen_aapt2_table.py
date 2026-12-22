@@ -1534,6 +1534,12 @@ CASES = {
                                   "<style name='S'><item name='a'>foo</item></style>"),
     "style-formats-styled": values("<attr name='a' format='integer|color'/>"
                                    "<style name='S'><item name='a'>a<b>b</b></item></style>"),
+    # The enums of an attribute of another package are in the order of their ids, where copy, which
+    # is public, comes before alias; those of one of the package itself by name (#297).
+    "framework-attr-enum-order": layout("android:pointerIcon='foo'"),
+    "attr-enum-order-own": layout("app:a='foo'", "<attr name='a'><enum name='b' value='2'/>"
+                                                 "<enum name='z' value='1'/></attr>"
+                                                 "<public type='id' name='z' id='0x7f030000'/>"),
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
     # By an id it had while staged a resource is not named; by its name it has its own.

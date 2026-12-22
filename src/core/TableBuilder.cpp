@@ -427,7 +427,12 @@ class Linker {
       info.formats = attr.formats;
       info.min = attr.min;
       info.max = attr.max;
-      for (const AttrDecl::Symbol& s : attr.symbols) {
+      // aapt2 reads it from the bag of an APK, which has the symbols in the order of their ids, not
+      // of their names as one of this package has them (#297).
+      std::vector<AttrDecl::Symbol> symbols = attr.symbols;
+      std::sort(symbols.begin(), symbols.end(),
+                [](const AttrDecl::Symbol& a, const AttrDecl::Symbol& b) { return a.id < b.id; });
+      for (const AttrDecl::Symbol& s : symbols) {
         info.symbols.push_back({deps_.entry(s.id)->name, s.value, s.format});
       }
       return info;
