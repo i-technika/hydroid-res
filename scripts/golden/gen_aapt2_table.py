@@ -575,12 +575,281 @@ CASES = {
     "ref-macro-create": values("<string name='s'>@+macro/m</string>"),
     "ref-macro-attr": values("<string name='s'>?macro/m</string>"),
     "ref-overlayable": values("<string name='s'>@overlayable/o</string>"),
+    # What follows a type and a '.' names a type of its own (ParseResourceNamedType), of which there
+    # is no resource here; <item type='string.x'> and @+id.x/ in this package, which make one,
+    # hydroid does not read (#293).
+    "ref-named-type": values("<string name='s'>s</string><string name='r'>@string.x/s</string>"),
+    "ref-named-type-private": values("<string name='s'>s</string><string name='r'>@*string.x/s</string>"),
+    "ref-named-type-package": values("<string name='s'>s</string><string name='r'>@com.probe:string.x/s</string>"),
+    "ref-named-type-two-dots": values("<string name='s'>s</string><string name='r'>@string.x.y/s</string>"),
+    "ref-named-type-digit": values("<string name='r'>@layout.1/s</string>"),
+    "ref-named-type-in-style": values("<attr name='a' format='string'/><string name='s'>s</string>"
+                                      "<style name='S'><item name='a'>@string.x/s</item></style>"),
+    "ref-named-type-in-xml": layout("x='@string.x/s'", "<string name='s'>s</string>"),
+    "ref-named-type-id": values("<id name='r'>@id.x/s</id><id name='s'/>"),
+    "ref-named-type-id-other": values("<id name='r'>@string.x/s</id>"),
+    "ref-named-type-attr": values("<attr name='a'/><string name='r'>@attr.x/a</string>"),
+    "ref-named-type-attr-private": values("<string name='r'>@^attr-private.x/a</string>"),
+    "ref-named-type-config-varying": values("<string name='r'>@configVarying.x/c</string>"),
+    "ref-named-type-macro": values("<string name='r'>@macro.x/m</string>"),
+    "ref-named-type-star-alone": values("<string name='r'>@**:string.x/s</string>"),
+    "ref-named-type-style-parent": values("<style name='P'/><style name='S' parent='@style.x/P'/>"),
+    "ref-named-type-new-id-bad-name-xml": layout("x='@+id.x/1a'"),
+    # Text: no type before the '.', or nothing after it, or not one a reference names so.
+    "ref-named-type-text": values(
+        "<attr name='a' format='string'/><string name='r1'>@string./s</string><string name='r2'>@.x/s</string>"
+        "<string name='r3'>@.string/s</string><string name='r4'>@string.x/</string>"
+        "<string name='r5'>@overlayable.x/o</string><string name='r6'>@strings.x/s</string>"
+        "<string name='r7'>?attr.x/a</string><string name='r8'>@+string.x/s</string>"
+        "<string name='r9'>@+id.x/1a</string><style name='S'><item name='a'>@+id.x/1a</item></style>"),
     "attrref-forms": values("<attr name='a' format='color'/>"
                             "<color name='c1'>?attr/a</color><color name='c2'>?a</color>"
                             "<color name='c3'>?com.probe:a</color><color name='c4'>?com.probe:attr/a</color>"),
     "attrref-missing": values("<color name='c'>?attr/nope</color>"),
     "attrref-not-attr": values("<color name='c'>?color/x</color>"),
     "attrref-in-string": values("<string name='s'>?hello</string>"),
+    # Link reads the name of a reference of a values file again, and drops one * before its package
+    # then, after compile has resolved the xmlns prefixes, of which "*p" is none (#292).
+    "ref-star-package": values(
+        "<string name='s'>s</string><attr name='a' format='string'/><style name='P'/>"
+        "<string name='r1'>@**com.probe:string/s</string><string name='r2'>@string/*com.probe:s</string>"
+        "<string name='r3'>?attr/*com.probe:a</string><string name='r4'>?*com.probe:a</string>"
+        "<array name='x'><item>@**com.probe:string/s</item></array>"
+        "<plurals name='x'><item quantity='other'>@**com.probe:string/s</item></plurals>"
+        "<style name='T' parent='@**com.probe:style/P'><item name='**com.probe:a'>@**com.probe:string/s</item></style>"
+        "<style name='U' parent='**com.probe:P'/><style name='V' parent='@style/*com.probe:P'/>"
+        "<declare-styleable name='W'><attr name='**com.probe:a'/></declare-styleable>"),
+    "ref-star-attr-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><string name='r'>?*p:attr/a</string></resources>"},
+    "ref-star-attr-prefix-short": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><string name='r'>?*p:a</string></resources>"},
+    "ref-star-attr-prefix-after-type": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><string name='r'>?attr/*p:a</string></resources>"},
+    "ref-star-attr-prefix-res-auto": {
+        "values/v.xml": "<resources xmlns:app='http://schemas.android.com/apk/res-auto'>"
+                        "<attr name='a' format='string'/><string name='r'>?*app:attr/a</string></resources>"},
+    "ref-star-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<string name='s'>s</string><string name='r'>@**p:string/s</string></resources>"},
+    "ref-star-style-key-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><style name='S'><item name='**p:a'>x</item></style>"
+                        "</resources>"},
+    "ref-star-style-parent-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<style name='P'/><style name='S' parent='**p:P'/></resources>"},
+    "ref-star-styleable-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<attr name='a' format='string'/><declare-styleable name='S'><attr name='**p:a'/>"
+                        "</declare-styleable></resources>"},
+    # Only one: any other is the package's.
+    "ref-star-twice": values("<string name='s'>s</string><string name='r'>@***com.probe:string/s</string>"),
+    "ref-star-twice-attr": values("<attr name='a' format='string'/><string name='r'>?**com.probe:attr/a</string>"),
+    "ref-star-twice-alone": values("<string name='s'>s</string><string name='r'>@***:string/s</string>"),
+    # Of a package that is only the *, no name is left, which link says as it reads the file: before
+    # it merges it, but after compile, and after it has merged the files before.
+    "ref-star-alone": values("<string name='s'>s</string><string name='r'>@**:string/s</string>"),
+    "ref-star-alone-attr": values("<attr name='a' format='string'/><string name='r'>?*:attr/a</string>"),
+    "ref-star-alone-macro": values("<string name='r'>@**:macro/m</string>"),
+    "ref-star-alone-in-array": values("<array name='r'><item android:featureFlag='com.probe.off'>@**:string/s</item></array>"),
+    "ref-star-alone-in-plurals": values("<plurals name='r'><item quantity='other'>@**:string/s</item></plurals>"),
+    "ref-star-alone-style-key": values("<style name='S'><item name='**:a'>@**:string/s</item></style>"),
+    "ref-star-alone-style-key-disabled": values("<style name='S'><item name='**:a' "
+                                                "android:featureFlag='com.probe.off'>x</item></style>"),
+    "ref-star-alone-style-parent": values("<style name='S' parent='**:P'><item name='**:a'>x</item></style>"),
+    # Of an attribute of a <declare-styleable> it does not ask.
+    "ref-star-alone-styleable": values("<attr name='a' format='string'/><declare-styleable name='S'>"
+                                       "<attr name='**:a'/><attr name='a'/></declare-styleable>"),
+    "ref-star-alone-order": values("<string name='z'>?*:attr/z</string><string name='b'>?*:attr/b</string>"
+                                   "<style name='Q' parent='**:P'/><color name='c'>?*:attr/c</color>"),
+    "ref-star-alone-order-products": values("<string name='b' product='z'>?*:attr/bz</string>"
+                                            "<string name='b' product='a'>?*:attr/ba</string>"),
+    "ref-star-alone-then-bad-file": {**values("<string name='z'>?*:attr/z</string>"),
+                                     "values/w.xml": "<resources><string name='y'>it's</string></resources>"},
+    "ref-star-alone-before-conflict": {**values("<string name='s'>a</string>"),
+                                       "values/w.xml": "<resources><string name='s'>b</string>"
+                                                       "<string name='z'>?*:attr/z</string></resources>"},
+    "ref-star-alone-after-conflict": {**values("<string name='s'>a</string>"),
+                                      "values/w.xml": "<resources><string name='s'>b</string></resources>",
+                                      "values/x.xml": "<resources><string name='z'>?*:attr/z</string></resources>"},
+    # An id that is made stays in the package as written, and a new <attr> of a styleable too.
+    "ref-star-new-id": values("<string name='r'>@+id/*com.probe:x</string>"),
+    "ref-star-new-id-defined": values("<string name='r'>@+id/*com.probe:x</string><id name='x'/>"),
+    "ref-star-styleable-new-attr": values("<declare-styleable name='S'><attr name='**com.probe:a' format='string'/>"
+                                          "</declare-styleable>"),
+    # An XML file keeps its text, * and all.
+    "ref-star-xml": layout("x='@**com.probe:string/s'", "<string name='s'>s</string>"),
+    "ref-star-alone-xml": layout("x='?*:attr/a'", "<attr name='a' format='string'/>"),
+    # After the *, if any, it drops an @ as well.
+    "ref-at-package": values(
+        "<string name='s'>s</string><attr name='a' format='string'/><style name='P'/>"
+        "<string name='r1'>@string/@com.probe:s</string><string name='r2'>@@@com.probe:string/s</string>"
+        "<string name='r3'>@**@com.probe:string/s</string><string name='r4'>?attr/@com.probe:a</string>"
+        "<string name='r5'>?*@com.probe:a</string><array name='x'><item>@string/@com.probe:s</item></array>"
+        "<plurals name='x'><item quantity='other'>@string/@com.probe:s</item></plurals>"
+        "<style name='T' parent='@style/@com.probe:P'><item name='@com.probe:a'>@string/@com.probe:s</item></style>"
+        "<style name='U' parent='*@com.probe:P'><item name='**@com.probe:a'>x</item></style>"
+        "<declare-styleable name='W'><attr name='@com.probe:a'/></declare-styleable>"),
+    "ref-at-twice": values("<string name='s'>s</string><string name='r'>@string/@@com.probe:s</string>"),
+    "ref-at-star": values("<string name='s'>s</string><string name='r'>@string/@*com.probe:s</string>"),
+    "ref-at-alone": values("<string name='s'>s</string><string name='r'>@string/@:s</string>"),
+    "ref-at-alone-after-star": values("<string name='s'>s</string><string name='r'>@string/*@:s</string>"),
+    "ref-at-alone-attr": values("<attr name='a' format='string'/><string name='r'>?attr/@:a</string>"),
+    "ref-at-alone-style-key": values("<attr name='a' format='string'/><style name='S'><item name='@:a'>x</item></style>"),
+    "ref-at-alone-style-parent": values("<style name='P'/><style name='S' parent='@style/@:P'/>"),
+    "ref-at-alone-styleable": values("<attr name='a' format='string'/><declare-styleable name='S'>"
+                                     "<attr name='@:a'/><attr name='a'/></declare-styleable>"),
+    "ref-at-xml": layout("x='@string/@com.probe:s'", "<string name='s'>s</string>"),
+    # It reads the ids an XML file makes again too, but not what refers to them in it. Its error of
+    # one with no name is of the file, whatever file of an <aapt:attr> the id is in.
+    "xml-id-star-package": layout("tools:x='@+id/*com.probe:x' tools:y='@+id/x' tools:z='@+id/*com.probe:z'",
+                                  "<id name='y'>@id/x</id>"),
+    "xml-id-at-package": layout("tools:x='@+id/@com.probe:x' tools:y='@+id/*@com.probe:y'", "<id name='z'>@id/x</id>"),
+    "xml-id-star-package-android": layout("tools:x='@+id/*android:x' tools:y='@+id/@android:y'"),
+    "xml-id-star-package-other": layout("tools:x='@+id/*foo:x' tools:y='@+id/foo:x'"),
+    "xml-id-star-package-twice": layout("tools:x='@+id/**com.probe:x'"),
+    "xml-id-at-star-package": layout("tools:x='@+id/@*com.probe:x'"),
+    "xml-id-star-package-linked": layout("x='@+id/*com.probe:x'"),
+    "xml-id-star-alone": layout("tools:x='@+id/*:x'"),
+    "xml-id-at-alone": layout("tools:x='@+id/@:x'", "<string name='z'>?*:attr/z</string>"),
+    "xml-id-star-alone-then-bad-file": layout("tools:x='@+id/*:x'", "<string name='z'>it's</string>"),
+    "xml-id-star-alone-inline": {
+        "layout/l.xml": f"<a {TOOLS} xmlns:aapt='http://schemas.android.com/aapt'>"
+                        "<aapt:attr name='x'><b tools:y='@+id/*:y'/></aapt:attr></a>"},
+    # Link reads the whole name again, not only the package, so that a ':' or '/' in a part may end
+    # another than it did at first (#292).
+    "ref-read-again": values(
+        "<string name='s'>s</string><attr name='a' format='string'/><style name='P'/>"
+        "<string name='r1'>?*:com.probe:a</string><string name='r2'>?*:attr/com.probe:a</string>"
+        "<string name='r3'>?attr/*:com.probe:a</string><string name='r4'>?*@:com.probe:a</string>"
+        "<string name='r5'>?attr/*/com.probe:a</string><string name='r6'>@**:string/com.probe:s</string>"
+        "<string name='r7'>@string/*:com.probe:s</string><string name='r8'>@*@:com.probe:string/s</string>"
+        "<array name='x'><item>@string/*:com.probe:s</item></array>"
+        "<plurals name='x'><item quantity='other'>?*:com.probe:a</item></plurals>"
+        "<style name='T1' parent='*:com.probe:P'><item name='@/com.probe:a'>x</item></style>"
+        "<style name='T2' parent='@**:com.probe:P'><item name='/com.probe:a'>x</item></style>"
+        "<style name='T3' parent='*/P'><item name='@:com.probe:a'>@**:string/com.probe:s</item></style>"
+        "<style name='T4'><item name='*:com.probe:a'>x</item></style><style name='T5'><item name='*@:com.probe:a'>x</item>"
+        "</style>"),
+    # Of a <declare-styleable> aapt2 takes one that is no name then, but not one of another package.
+    "ref-read-again-styleable": values(
+        "<attr name='a'/><declare-styleable name='W'><attr name='@/com.probe:a'/><attr name='/com.probe:a'/>"
+        "<attr name='@:com.probe:a'/><attr name='*:com.probe:a'/><attr name='*@:com.probe:a'/><attr name=':'/>"
+        "<attr name='*:'/><attr name='string/:a'/><attr name='a/b:c'/></declare-styleable>"),
+    "ref-read-again-styleable-package": values("<declare-styleable name='W'><attr name='@:a:b'/></declare-styleable>"),
+    "ref-read-again-styleable-type": values(
+        "<attr name='a'/><declare-styleable name='W'><attr name='string/com.probe:a'/></declare-styleable>"),
+    "ref-read-again-styleable-slash": values(
+        "<attr name='a'/><declare-styleable name='W'><attr name='attr/com.probe:a'/></declare-styleable>"),
+    "ref-read-again-item-package": values("<style name='S'><item name='@:a:b'>x</item></style>"),
+    "ref-read-again-item-type": values("<attr name='a'/><style name='S'><item name='string/com.probe:a'>x</item></style>"),
+    "ref-read-again-item-colon": values("<style name='S'><item name=':'>x</item></style>"),
+    "ref-read-again-item-star-colon": values("<style name='S'><item name='*:'>x</item></style>"),
+    "ref-read-again-item-no-type": values("<style name='S'><item name='a/b:c'>x</item></style>"),
+    "ref-read-again-item-empty": values("<attr name='a'/><style name='S'><item name='string/:a'>x</item></style>"),
+    "ref-read-again-parent-at": values("<style name='S' parent='@'/>"),
+    "ref-read-again-parent-package": values("<style name='S' parent='com.probe:'/>"),
+    "ref-read-again-parent-other-package": values("<style name='S' parent='foo:'/>"),
+    "ref-read-again-named-type": values("<string name='s'>s</string><string name='r'>@string.x/*:com.probe:s</string>"),
+    "ref-read-again-new-id": values("<string name='r'>@+id/string/com.probe:n</string>"),
+    "ref-read-again-new-id-no-type": values("<string name='r'>@+id/a/b:n</string>"),
+    "ref-read-again-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/:com.probe' "
+                        "xmlns:q='http://schemas.android.com/apk/res//com.probe'><string name='s'>s</string>"
+                        "<attr name='a' format='string'/><string name='r1'>@p:string/s</string>"
+                        "<string name='r2'>?q:a</string></resources>"},
+    "ref-read-again-prefix-type": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/string/com.probe'>"
+                        "<string name='s'>s</string><string name='r'>@p:string/s</string></resources>"},
+    "ref-read-again-prefix-colon": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/a:b'>"
+                        "<string name='r'>@p:string/s</string></resources>"},
+    # So it does the name of an id an XML file makes, which may then be a resource of another type:
+    # what is an id elsewhere is a false there.
+    "xml-id-read-again": {
+        **layout("tools:a='@+id/string/com.probe:n' tools:b='@+id/id/com.probe:n' tools:c='@+id/*style/com.probe:n' "
+                 "tools:d='@+id/layout/com.probe:n' tools:e='@+id/attr/com.probe:n' tools:f='@+id/string/android:n' "
+                 "tools:g='@+id/styleable/com.probe:n'",
+                 "<string name='s'>s</string><string name='r1'>@id/string/com.probe:n</string>"
+                 "<string name='r2'>@id/id/com.probe:n</string>"),
+        "layout-land/l.xml": f"<a {TOOLS} tools:x='@+id/string/com.probe:n'/>"},
+    "xml-id-read-again-attr": layout("tools:x='@+id/attr/com.probe:n'", "<string name='r'>@id/attr/com.probe:n</string>"),
+    "xml-id-read-again-package": layout("tools:x='@+id/string/foo:n'"),
+    "xml-id-read-again-star-left": layout("tools:x='@+id/string/*com.probe:n'"),
+    "xml-id-read-again-no-type": layout("tools:x='@+id/a/b:n'"),
+    # An id of a type of its own in another package is in no table (#293).
+    "new-id-named-type-package": values("<string name='r'>@+foo:id.x/n</string>"),
+    "new-id-named-type-package-after-type": values("<string name='r'>@+id.x/foo:n</string>"),
+    "new-id-named-type-android": values("<string name='r'>@+android:id.x/n</string>"),
+    # Not in this package, as it is not written so where compile makes it.
+    "new-id-named-type-star": values("<string name='r'>@+id.x/*com.probe:n</string>"),
+    "new-id-named-type-prefix": {
+        "values/v.xml": "<resources xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+                        "<string name='r'>@+p:id.x/n</string></resources>"},
+    "new-id-named-type-disabled": values(
+        "<attr name='a' format='reference'/><style name='S'><item name='a' android:featureFlag='com.probe.off'>@+foo:id.x/n</item>"
+        "<item name='a' android:featureFlag='com.probe.off'>@+android:id.x/n</item>"
+        "<item name='a' android:featureFlag='com.probe.off'>@+id.x/foo:n</item></style><string name='s'>s</string>"
+        "<string name='r' android:featureFlag='com.probe.off'>@+foo:id.x/n</string><string name='r'>r</string>"),
+    "new-id-named-type-array-disabled": values(
+        "<array name='x'><item android:featureFlag='com.probe.off'>@+foo:id.x/n</item></array>"),
+    "xml-id-named-type-android": {
+        "layout/l.xml": f"<a {TOOLS} xmlns:aapt='http://schemas.android.com/aapt' tools:x='@+android:id.x/n'>"
+                        "<b tools:x='@+id.x/*android:n' tools:y='@+id/id.x/android:n'/>"
+                        "<aapt:attr name='x'><b tools:y='@+android:id.x/y'/></aapt:attr></a>",
+        "values/v.xml": "<resources><string name='s'>s</string></resources>"},
+    "xml-id-named-type-package": layout("tools:x='@+foo:id.x/n'"),
+    "xml-id-named-type-package-star": layout("x='@+id.x/*foo:n'"),
+    "xml-id-named-type-package-inline": {
+        "layout/l.xml": f"<a {TOOLS} xmlns:aapt='http://schemas.android.com/aapt'>"
+                        "<aapt:attr name='x'><b tools:y='@+foo:id.x/y'/></aapt:attr></a>"},
+    "xml-id-named-type-star-alone": layout("tools:x='@+id.x/*:n'"),
+    # The errors of ids in other packages are in the order of package, type and name.
+    "xml-id-named-type-order": layout("tools:x='@+foo:id.x/a' tools:y='@+foo:id/z'"),
+    "xml-id-named-type-order-names": layout("tools:x='@+foo:id.b/a' tools:y='@+foo:id.a/z'"),
+    "xml-id-named-type-order-types": layout("tools:x='@+id/string/foo:a' tools:y='@+foo:id.x/a'"),
+    "xml-id-named-type-order-packages": layout("tools:x='@+foo:id/a' tools:y='@+a:id.x/q'"),
+    # configVarying comes between color and dimen, and macro between layout and menu.
+    "xml-id-config-varying-order-after": layout("tools:x='@+id/configVarying/foo:a' tools:y='@+id/color/foo:b'"),
+    "xml-id-config-varying-order-before": layout("tools:x='@+id/dimen/foo:a' tools:y='@+id/configVarying/foo:b'"),
+    "xml-id-macro-order-after": layout("tools:x='@+id/macro/foo:a' tools:y='@+id/layout/foo:b'"),
+    "xml-id-macro-order-before": layout("tools:x='@+id/menu/foo:a' tools:y='@+id/macro/foo:b'"),
+    # A ':' with no package before it, or a '/' with no type, makes it text, but for the parent of a
+    # style, where it is as if there were none (#324).
+    "ref-empty-text": values(
+        "<string name='s'>s</string><attr name='a' format='string'/>"
+        "<string name='r1'>@:string/s</string><string name='r2'>@*:string/s</string>"
+        "<string name='r3'>?:attr/a</string><string name='r4'>?:a</string><string name='r5'>?/a</string>"
+        "<string name='r6'>@/s</string><string name='r7'>@:/s</string><string name='r8'>?attr/</string>"
+        "<string name='r9'>@string/</string><string name='r10'>@+:id/x</string><string name='r11'>@string/:s</string>"
+        "<string name='r12'>?attr/:a</string><string name='r13'>@@:string/s</string><string name='r14'>?com.probe:/a</string>"
+        "<string name='r15'>?::a</string><string name='r16'>?//a</string><string name='r17'>@+id/:x</string>"
+        "<array name='x'><item>@:string/s</item><item>?/a</item></array>"
+        "<plurals name='x'><item quantity='other'>?:attr/a</item></plurals>"
+        "<style name='S'><item name='a'>@*:string/s</item></style>"),
+    # The next ':' or '/' may end one.
+    "ref-empty-then-named": values(
+        "<string name='s'>s</string><attr name='a' format='string'/>"
+        "<string name='r1'>@:com.probe:string/s</string><string name='r2'>@string/:com.probe:s</string>"
+        "<string name='r3'>@/string/s</string><string name='r4'>?/attr/a</string>"),
+    "ref-empty-color": values("<attr name='a' format='color'/><color name='r'>?/a</color>"),
+    "ref-empty-item": values("<item type='layout' name='r'>@*:string/s</item>"),
+    "ref-empty-id": values("<id name='s'/><id name='r'>@:id/s</id>"),
+    "ref-empty-in-integer-array": values("<integer name='i'>1</integer><integer-array name='r'><item>@:integer/i</item>"
+                                         "</integer-array>"),
+    "ref-empty-style-item": values("<integer name='i'>1</integer><attr name='n' format='integer'/>"
+                                   "<style name='S'><item name='n'>@:integer/i</item></style>"),
+    "ref-empty-style-parent": values(
+        "<style name='P'/><style name='S1' parent='@:style/P'/><style name='S2' parent=':P'/>"
+        "<style name='S3' parent='@*:style/P'/><style name='S4' parent='@/P'/><style name='S5' parent='/P'/>"
+        "<style name='S6' parent='?:P'/><style name='S7' parent='@:/P'/>"),
+    "ref-empty-style-parent-no-at": values("<style name='P'/><style name='S' parent=':style/P'/>"),
+    "ref-empty-xml": layout("x='@:string/no' y='?/no' z='@*:string/no' tools:x='@+:id/x' app:a='?:no'",
+                            "<attr name='a' format='string'/>"),
+    "ref-empty-xml-attr": layout("app:n='@:integer/i'", "<integer name='i'>1</integer><attr name='n' format='integer'/>"),
     # A resource of type attr that is not an <attr> no reference finds, but one with no value of
     # the default configuration (#175).
     "attrref-attr-item-not-an-attr": values("<string name='s'>x</string><item type='attr' name='r'>@string/s</item>"
@@ -1290,6 +1559,43 @@ CASES = {
                                            "<public-group type='string' first-id='0x7f01fffe'>"
                                            "<public name='a'/><public name='removed_b'/>"
                                            "<public name='b'/></public-group>"),
+    # The ids run on into the next package, where the first have the type id 0: aapt2 leaves such an
+    # id out, and gives one as if there were none (#294). It has no result for one of a
+    # <staging-public-group-final>, on which it stops on a check of its own.
+    "public-group-past-package": values("<string name='s'>s</string>"
+                                        "<public-group type='string' first-id='0x7effffff'>"
+                                        "<public name='removed_a'/><public name='removed_b'/><public name='s'/>"
+                                        "</public-group>"),
+    "public-group-past-package-among-others": values(
+        "<bool name='b'>true</bool><string name='a'>@string/s</string><string name='s'>s</string>"
+        "<string name='t'>t</string><public type='string' name='t' id='0x7f050000'/>"
+        "<public-group type='string' first-id='0x7effffff'><public name='removed_a'/><public name='s'/>"
+        "</public-group>"),
+    "public-group-past-package-id-before": values("<string name='s'>s</string>"
+                                                  "<public type='string' name='s' id='0x7f020005'/>"
+                                                  "<public-group type='string' first-id='0x7effffff'>"
+                                                  "<public name='removed_a'/><public name='s'/></public-group>"),
+    "public-group-past-package-id-after": values("<string name='s'>s</string>"
+                                                 "<public-group type='string' first-id='0x7effffff'>"
+                                                 "<public name='removed_a'/><public name='s'/></public-group>"
+                                                 "<public type='string' name='s' id='0x7f020005'/>"),
+    "public-group-past-last-package": values("<string name='s'>s</string>"
+                                             "<public-group type='string' first-id='0xffffffff'>"
+                                             "<public name='removed_a'/><public name='s'/></public-group>"),
+    "public-group-past-package-missing": values("<public-group type='string' first-id='0x7effffff'>"
+                                                "<public name='removed_a'/><public name='nope'/></public-group>"),
+    "staging-group-past-package": values("<string name='s'>s</string>"
+                                         "<staging-public-group type='string' first-id='0x7effffff'>"
+                                         "<public name='removed_a'/><public name='s'/></staging-public-group>"),
+    "staging-final-past-package": values("<string name='s'>s</string>"
+                                         "<staging-public-group-final type='string' first-id='0x7fffffff'>"
+                                         "<public name='removed_a'/><public name='s'/></staging-public-group-final>"),
+    # It gives the error of a type id that two types have before it stops.
+    "staging-final-past-package-two-types": values(
+        "<string name='s'>s</string><bool name='b'>true</bool>"
+        "<staging-public-group-final type='string' first-id='0x7effffff'><public name='removed_a'/><public name='s'/>"
+        "</staging-public-group-final><staging-public-group-final type='bool' first-id='0x7effffff'>"
+        "<public name='removed_a'/><public name='b'/></staging-public-group-final>"),
     "public-group-in-config": values("<string name='a'>a</string>"
                                      "<public-group type='string' first-id='0x7f010004'>"
                                      "<public name='a'/></public-group>", "values-land"),
@@ -1726,6 +2032,7 @@ CASES = {
                               "android:text='@android:string/ok' android:textColor='?android:attr/textColorPrimary' "
                               "android:background='?android:selectableItemBackground' "
                               "android:gravity='center_vertical|start' android:inputType='text'"),
+    "framework-named-type-missing": values("<string name='s'>@android:string.x/ok</string>"),
     "framework-missing": layout("x='@android:string/nosuch'"),
     "framework-attr-ref-missing": layout("x='?android:attr/nosuch'"),
     # A file taken for one of android (#301).
@@ -1754,6 +2061,24 @@ CASES = {
     "framework-star-attr-ref": values("<item type='string' name='s'>?*android:attr/colorAccent</item>"
                                       "<item type='string' name='t'>?*android:colorAccent</item>"),
     "framework-star-attr-ref-xml": layout("x='?*android:attr/colorAccent'"),
+    # As ref-star-package, which leaves a reference as private or not as it was (#292).
+    "framework-star-package": values(
+        "<string name='r'>@**android:string/ok</string><string name='p'>@**android:string/whichApplication</string>"
+        "<style name='S' parent='@**android:style/Theme'><item name='**android:textColor'>#fff</item></style>"
+        "<declare-styleable name='V'><attr name='**android:text'/></declare-styleable>"),
+    "framework-at-package": values(
+        "<string name='r1'>@string/@android:ok</string><string name='r2'>?attr/@android:textColor</string>"
+        "<style name='S' parent='@style/@android:Theme'><item name='@android:textColor'>#fff</item></style>"
+        "<declare-styleable name='W'><attr name='@android:text'/></declare-styleable>"),
+    "framework-at-package-private": values("<string name='r'>@string/@android:whichApplication</string>"),
+    "framework-read-again": values(
+        "<string name='r'>@string/*:android:ok</string><style name='S'><item name='@:android:textColor'>#fff</item></style>"
+        "<declare-styleable name='W'><attr name='@/android:text'/></declare-styleable>"),
+    "framework-new-id-named-type": layout("x='@+android:id.x/n'"),
+    "framework-star-package-not-private": values("<string name='r'>@string/*android:whichApplication</string>"),
+    "framework-star-attr-ref-prefix": {
+        "values/v.xml": "<resources xmlns:a='http://schemas.android.com/apk/res/android'>"
+                        "<string name='r'>?*a:attr/textColor</string></resources>"},
     "framework-private-attr-as-public": values("<item type='string' name='s'>"
                                                "?android:attr/textEditSuggestionContainerLayout</item>"),
     "framework-values-missing": values("<string name='s'>@android:string/nosuch</string>"),

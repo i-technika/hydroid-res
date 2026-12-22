@@ -82,28 +82,26 @@ class Diagnostics {
 // A resource by name, @[package:]type/entry. An empty package is the one being loaded.
 struct ResName {
   ResName() = default;
-  ResName(std::string inPackage, ResType inType, std::string inEntry,
-          std::string_view inOtherType = {})
+  ResName(std::string inPackage, ResType inType, std::string inEntry, std::string inOtherType = {})
       : package(std::move(inPackage)),
         type(inType),
         entry(std::move(inEntry)),
-        otherType(inOtherType) {}
+        otherType(std::move(inOtherType)) {}
 
   std::string package;
   ResType type = ResType::Anim;
   std::string entry;
-  // In a reference, a type aapt2 reads that no ResType stands for, configVarying or macro, in place
-  // of `type`: no package hydroid loads has a resource of it, so that the reference is not found
-  // (#142).
-  std::string_view otherType;
+  // In a reference, a type aapt2 reads that no ResType stands for, in place of `type`: no package
+  // hydroid loads has a resource of it, so that the reference is not found. That is configVarying
+  // or macro (#142), or the name of a type of its own that has more after a '.', as string.x, of
+  // which `type` is then what comes before it (#293).
+  std::string otherType;
   // In a reference, aapt2's private_reference: @* or * before the name, or a package of an
   // http://schemas.android.com/apk/prv/res/ namespace. Such a reference may name a resource
   // another package does not make <public>, which any other fails to (#141).
   bool privateReference = false;
 
-  std::string typeName() const {
-    return otherType.empty() ? toString(type) : std::string(otherType);
-  }
+  std::string typeName() const { return otherType.empty() ? toString(type) : otherType; }
 };
 
 // android:featureFlag="name" or "!name" of a resource or an item in a values file, and what it
@@ -200,6 +198,8 @@ struct ParsedResource {
   // package of an id @+pkg:id/ makes, as written: one a values file makes is left out in another
   // package as well (#131), and one an XML file makes fails there, but in android (#83).
   std::string package;
+  // Of an id @+id.x/ makes, "id.x" (ResName::otherType), which the table builder has no type for.
+  std::string otherType;
   bool inXmlFile = false;  // an id an XML file makes, for the check of its package
   // A resource of a values file, whose name the table builder checks as AddResourcesToTable does,
   // when it adds it: the scanner checks those of the ids it makes, with words of its own, and the
