@@ -1152,6 +1152,41 @@ TEST(ResourceTable, NamesHaveTheCharactersOfTheTable) {
   EXPECT_TRUE(refusedAfter("a", codePoints) == notAfter);
 }
 
+// The elements that ResourceTable.h says are not read yet fail the load, each where it starts, in a
+// folder with qualifiers too, and what is around them does not. aapt2 37.0.0 takes them all, but
+// for a macro in a folder with qualifiers, and so the golden cases cannot have them.
+TEST(ResourceTable, ElementsNotReadYetAreErrors) {
+  const std::string body =
+      "<resources><string name='s'>x</string>\n"
+      "<overlayable name='O'>\n<policy type='public'>\n"
+      "<item type='string' name='s'/></policy></overlayable>\n"
+      "<macro name='m'>@string/s</macro>\n"
+      "<add-resource type='string' name='s'/>\n"
+      "<configVarying name='c'>1</configVarying>\n"
+      "<item type='macro' name='n'>@string/s</item>\n"
+      "<item type='configVarying' name='d'>1</item>\n"
+      "<string name='t'>x</string></resources>";
+  const std::vector<std::pair<int, std::string>> expected = {
+      {2, "<overlayable> is not supported yet"},  {5, "<macro> is not supported yet"},
+      {6, "<add-resource> is not supported yet"}, {7, "<configVarying> is not supported yet"},
+      {8, "<macro> is not supported yet"},        {9, "<configVarying> is not supported yet"},
+  };
+  for (const char* folder : {"values", "values-land"}) {
+    SCOPED_TRACE(folder);
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(
+        load(table, dir, {{std::string(folder) + "/v.xml", body}}, "com.example", 0x7f, &errors));
+    std::vector<std::pair<int, std::string>> got;
+    for (const Diagnostic& d : errors) {
+      got.emplace_back(d.line, d.message);
+      EXPECT_EQ(d.file, dir.path() / "com.example" / folder / "v.xml") << d;
+    }
+    EXPECT_EQ(got, expected) << errorsOf(errors);
+  }
+}
+
 // A file aapt2 fails with "invalid file path 'res/...'" fails with what is wrong with its path,
 // on the file. Aapt2Table.CasesLikeAapt2 compares only aapt2's words, "invalid file path".
 TEST(ResourceTable, InvalidFilePathSaysWhy) {

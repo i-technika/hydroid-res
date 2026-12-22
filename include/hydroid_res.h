@@ -51,9 +51,10 @@ HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, cons
 HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, const char* res);
 
 /* Why the last hydroid_res_table_add_package or hydroid_res_table_add_framework failed: one problem
- * a line, each ended with '\n', as "file:line: message", or "file: message" or "message" where it
- * has no line or no file. "" if it loaded, or none was called. The string is the table's, and stays
- * until the next of these calls. */
+ * after another, each ended with '\n', as "file:line: message", or "file: message" or "message"
+ * where it has no line or no file. A message may run on to more lines, as that of an unescaped
+ * apostrophe, which has the string on the next. "" if it loaded, or none was called. The string is
+ * the table's, and stays until the next of these calls. */
 HYDROID_RES_API const char* hydroid_res_table_error(const hydroid_res_table* table);
 
 /* The id of the resource `name`, "com.example:string/app_name", "@com.example:string/app_name",
@@ -206,8 +207,10 @@ HYDROID_RES_API int hydroid_res_resources_value_for_density(const hydroid_res_re
 
 /* The value of the resource `id` for the configuration, with every reference followed, into `out`,
  * as Resources::getValue: a string that is @string/b that is "text" is "text"; a reference to a
- * style, array or plurals stays one, to the last of them; and ?attr/x is left as it is. `density`
- * is as hydroid_res_resources_value_for_density has it, for the values of `id` alone.
+ * style, array or plurals stays one, to the last of them; and ?attr/x is left as it is. References
+ * that lead back to one before them, or go on after the first and twenty more, give the reference
+ * Android stops at, so that one is not always to a style, array or plurals. `density` is as
+ * hydroid_res_resources_value_for_density has it, for the values of `id` alone.
  * `resolved_id`, if not NULL, is set to the resource the value is of, the last that a reference led
  * to. 1 if it has one; 0 if the table has no such resource, or one a reference leads to, none of
  * its values matches, or `id` or what it leads to is a styleable, which an APK has none of, or `id`
