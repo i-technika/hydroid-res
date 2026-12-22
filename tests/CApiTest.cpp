@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TempDir.h"
@@ -148,6 +149,11 @@ std::string source(const hydroid_res_value& v) {
   return v.source ? std::string(v.source, v.source_length) : std::string("(none)");
 }
 
+// Which part of that file it says it is.
+std::vector<uint32_t> inlined(const hydroid_res_value& v) {
+  return std::vector<uint32_t>(v.inlined, v.inlined + v.inlined_count);
+}
+
 // `got`, the C value of `want` of `package`, holds what `want` does.
 void expectSameValue(const Package& package, const Value& want, const hydroid_res_value& got,
                      const std::string& what) {
@@ -157,6 +163,7 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
   uint8_t format = 0;
   const std::string* string = nullptr;
   const std::string* source = nullptr;
+  std::vector<uint32_t> part;
   switch (want.kind()) {
     case ValueKind::Reference:
     case ValueKind::AttrRef: data = want.ref(); break;
@@ -182,6 +189,7 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
       string = &package.files[want.index()].path;
       format = static_cast<uint8_t>(package.files[want.index()].type);
       source = &package.files[want.index()].source;
+      part = package.files[want.index()].inlined;
       break;
     default: break;
   }
@@ -199,6 +207,8 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
   };
   expectText(got.string, got.string_length, string);
   expectText(got.source, got.source_length, source);
+  EXPECT_EQ(inlined(got), part);
+  EXPECT_EQ(got.inlined == nullptr, part.empty());
 }
 
 // The C table of the golden table/res, which must load.
@@ -427,6 +437,52 @@ TEST(CApi, GivesValuesAsTheHeaderSays) {
   EXPECT_EQ(v.string, nullptr);
   EXPECT_EQ(v.source, nullptr);
   EXPECT_EQ(v.source_length, 0u);
+  EXPECT_EQ(v.inlined, nullptr);
+  EXPECT_EQ(v.inlined_count, 0u);
+}
+
+// The XML an <aapt:attr> holds has the source of the file it is in, and says which part of it it
+// is (#307), so that it is not taken for the drawable that names it. What it points to is the
+// table's: it stays while the configuration changes, and after the resources go.
+TEST(CApi, SaysWhichPartOfItsFileAnAaptAttrIs) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><drawable name='alias'>@drawable/$icon__1</drawable>"
+            "<attr name='x'/></resources>");
+  dir.write("drawable/icon.xml",
+            "<v xmlns:aapt='http://schemas.android.com/aapt'><aapt:attr name='x'><a/></aapt:attr>"
+            "<b><aapt:attr name='x'><c><aapt:attr name='x'><d/></aapt:attr></c></aapt:attr></b>"
+            "</v>");
+  CTable c;
+  ASSERT_EQ(
+      hydroid_res_table_add_package(c.table, dir.path().u8string().c_str(), "com.example", 0x7f), 1)
+      << hydroid_res_table_error(c.table);
+  std::vector<std::pair<hydroid_res_value, std::vector<uint32_t>>> values;
+  {
+    CResources r(c.table);
+    const std::pair<const char*, std::vector<uint32_t>> expected[] = {
+        {"@drawable/icon", {}},      {"@drawable/$icon__0", {0}},
+        {"@drawable/$icon__1", {1}}, {"@drawable/$$icon__1__0", {1, 0}},
+        {"@drawable/alias", {1}},
+    };
+    for (const auto& [name, part] : expected) {
+      SCOPED_TRACE(name);
+      hydroid_res_value v{};
+      const uint32_t id = hydroid_res_table_find(c.table, name, "com.example");
+      ASSERT_EQ(hydroid_res_resources_resolved_value(r.resources, id, 0, &v, nullptr, nullptr), 1);
+      ASSERT_EQ(v.kind, HYDROID_RES_VALUE_FILE);
+      EXPECT_EQ(inlined(v), part);
+      EXPECT_EQ(v.inlined == nullptr, part.empty());
+      values.emplace_back(v, part);
+    }
+    hydroid_res_config device{};
+    device.orientation = 2;
+    ASSERT_EQ(hydroid_res_resources_set_configuration(r.resources, &device, nullptr, 0), 1);
+  }
+  for (const auto& [v, part] : values) {
+    EXPECT_EQ(source(v), "drawable/icon.xml");
+    EXPECT_EQ(inlined(v), part);
+  }
 }
 
 TEST(CApi, GivesTheValueForAnotherDensity) {
@@ -519,6 +575,9 @@ TEST(CApi, SaysWhenThereIsNoValue) {
   v.format = 1;
   v.string = "stale";
   v.string_length = 5;
+  const uint32_t part = 0;
+  v.inlined = &part;
+  v.inlined_count = 1;
   uint32_t generation = 0xdead;
   EXPECT_EQ(hydroid_res_resources_value(r.resources, 0x7f7f0000, &v, &generation), 0);
   EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
@@ -526,6 +585,8 @@ TEST(CApi, SaysWhenThereIsNoValue) {
   EXPECT_EQ(v.format, 0);
   EXPECT_EQ(v.string, nullptr);
   EXPECT_EQ(v.string_length, 0u);
+  EXPECT_EQ(v.inlined, nullptr);
+  EXPECT_EQ(v.inlined_count, 0u);
   EXPECT_EQ(generation, generationOf(r.resources));
   EXPECT_EQ(hydroid_res_resources_value(r.resources, 0, &v, nullptr), 0);
 }

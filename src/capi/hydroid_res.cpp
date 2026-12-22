@@ -191,6 +191,10 @@ hydroid_res_value toC(const res::ResourceTable& table, res::ResId id, const res:
         out.format = static_cast<uint8_t>(file.type);
         out.source = file.source.c_str();
         out.source_length = file.source.size();
+        if (!file.inlined.empty()) {
+          out.inlined = file.inlined.data();
+          out.inlined_count = file.inlined.size();
+        }
       }
       break;
     case ValueKind::Null:

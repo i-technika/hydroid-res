@@ -58,6 +58,7 @@ int main(int argc, char** argv) {
   check(value.kind == HYDROID_RES_VALUE_FILE, "kind of a file");
   check(value.source != NULL && strcmp(value.source, "raw/data.bin") == 0, "source");
   check(value.source_length == 12, "source_length");
+  check(value.inlined == NULL && value.inlined_count == 0, "a whole file");
 
   /* A reference, as it is and followed. */
   id = hydroid_res_table_find(table, "@color/alias", package);

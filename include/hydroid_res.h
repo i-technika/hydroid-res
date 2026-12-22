@@ -139,14 +139,20 @@ typedef enum hydroid_res_value_kind {
  *     NUL before the one that ends it. A styled string's spans are not given.
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
  *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
- *     XML, 2 a PNG. `source` is where it is in the res/ folder that hydroid_res_table_add_package
- *     or hydroid_res_table_add_framework read for the package of `id` (its high byte), or from
- *     hydroid_res_resources_resolved_value for that of `resolved_id`, its folder and name in UTF-8
+ *     XML, 2 a PNG. `source` is its file in the res/ folder that hydroid_res_table_add_package or
+ *     hydroid_res_table_add_framework read for the package of `id` (its high byte), or from
+ *     hydroid_res_resources_resolved_value for that of `resolved_id`: the folder and name in UTF-8
  *     with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined
- *     to that folder.
- * `data` and `format` are 0 for the other kinds, and `string` NULL. `source` is NULL but for FILE.
- * A string is the table's, and stays until the table changes (hydroid_res_table_add_package,
- * hydroid_res_table_add_framework) or goes. */
+ *     to that folder. `inlined`, `inlined_count` numbers, says which part of that file the value
+ *     is: NULL and 0 for all of it. Otherwise it is only the XML that an <aapt:attr> of the file
+ *     holds, the one element in it: drawable/$icon__0 has the `source` drawable/icon.xml, and to
+ *     open all of that for it gives drawable/icon, which names drawable/$icon__0 again. {1} is the
+ *     second <aapt:attr> of the file in document order, and {1, 0} the first in that one: those in
+ *     another are counted in that one, not in the file. FileRef::inlined
+ *     (hydroid/res/ResourceTable.h) says which xmlns such XML sees.
+ * `data` and `format` are 0 for the other kinds, and `string` NULL. `source` and `inlined` are NULL
+ * but for FILE. What `string`, `source` and `inlined` point to is the table's, and stays until the
+ * table changes (hydroid_res_table_add_package, hydroid_res_table_add_framework) or goes. */
 typedef struct hydroid_res_value {
   hydroid_res_value_kind kind;
   uint32_t data;
@@ -155,6 +161,8 @@ typedef struct hydroid_res_value {
   size_t string_length;
   const char* source;
   size_t source_length;
+  const uint32_t* inlined;
+  size_t inlined_count;
 } hydroid_res_value;
 
 /* ---- A table for one device ----
