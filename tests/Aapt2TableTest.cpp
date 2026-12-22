@@ -243,6 +243,9 @@ const std::map<std::string, OtherWords, std::less<>> kOtherWords = {
     {"array-xliff-child",
      {"unknown tag <urn:oasis:names:tc:xliff:document:1.2:g>", "unknown tag <xliff:g> in <array>"}},
     {"public-group-child-unknown", {":foo>", "unknown tag <foo> in <public-group>"}},
+    {"values-broken-in-styleable-unknown",
+     {"unknown tag <:foo>", "unknown tag <foo> in <declare-styleable>"}},
+    {"values-broken-in-public-group", {":foo>", "unknown tag <foo> in <public-group>"}},
     // aapt2 prints a styled string with its spans; hydroid says what the attribute expects.
     {"style-styled-to-integer",
      {"expected integer but got (styled string) \"1\" b:0,0",
