@@ -547,7 +547,7 @@ void addReferences(ResourceTable& table, const TempDir& dir) {
   dir.write("android/values/v.xml",
             "<resources><color name='white'>#ffffffff</color><public type='color' name='white'/>"
             "<color name='alias'>@color/white</color><public type='color' name='alias'/>"
-            "</resources>");
+            "<declare-styleable name='View'/></resources>");
   dir.write("app/values/v.xml",
             "<resources><attr name='attr' format='color'/>"
             "<string name='text'>text</string><string name='a'>@string/b</string>"
@@ -560,10 +560,26 @@ void addReferences(ResourceTable& table, const TempDir& dir) {
             "<string name='self'>@string/self</string>"
             "<string name='ping'>@string/pong</string><string name='pong'>@string/ping</string>"
             "<string name='to_land'>@string/land</string>"
+            "<declare-styleable name='View'><attr name='attr'/></declare-styleable>"
+            "<item type='styleable' name='Alias'>@string/text</item>"
+            "<styleable name='Element'>@string/text</styleable>"
+            "<string name='to_View'>@styleable/View</string>"
+            "<string name='to_Alias'>@styleable/Alias</string>"
+            "<string name='to_Element'>@styleable/Element</string>"
+            "<string name='to_to_View'>@string/to_View</string>"
+            "<string name='to_to_Alias'>@string/to_Alias</string>"
+            "<string name='to_to_Element'>@string/to_Element</string>"
             "<style name='S'><item name='attr'>@color/white</item></style>"
             "<item type='style' name='T'>@style/S</item>"
             "<item type='string' name='to_style'>@style/S</item>"
             "<item type='string' name='to_to_style'>@string/to_style</item></resources>");
+  // s100, which is s101, and so on to s130, which is "end".
+  std::string chain = "<resources>";
+  for (int i = 100; i < 130; i++) {
+    chain +=
+        "<string name='s" + std::to_string(i) + "'>@string/s" + std::to_string(i + 1) + "</string>";
+  }
+  dir.write("app/values/chain.xml", chain + "<string name='s130'>end</string></resources>");
   dir.write("app/values-land/v.xml",
             "<resources><string name='text'>wide</string>"
             "<string name='land'>land</string></resources>");
@@ -651,6 +667,32 @@ TEST_F(ResourcesReferences, InACircleEndAtOne) {
   const std::optional<ResolvedValue> ping = resources.getValue(id("string/ping"));
   ASSERT_TRUE(ping);
   EXPECT_EQ(ping->value.kind(), ValueKind::Reference);
+  // The first step is to pong, and so is the last, twenty after it.
+  EXPECT_EQ(ping->value.ref(), id("string/ping"));
+  EXPECT_EQ(ping->id, id("string/pong"));
+}
+
+// AssetManager2::ResolveReference reads what a reference names and follows up to twenty more
+// (kMaxIterations): a chain that ends by then gives its end, and a longer one the reference it
+// stops at, of the resource that holds it (#305).
+TEST_F(ResourcesReferences, AreFollowedTwentyTimesPastTheFirst) {
+  const Package& app = *table.package("com.example");
+  EXPECT_EQ(value("string/s109"), "\"end\" of com.example:string/s130");
+  EXPECT_EQ(said(resources.resolve(app, Value::reference(id("string/s110")))),
+            "\"end\" of com.example:string/s130");
+
+  const auto expectStopped = [&](const std::optional<ResolvedValue>& v, const char* at,
+                                 const char* next) {
+    ASSERT_TRUE(v);
+    EXPECT_EQ(v->id, id(at));
+    EXPECT_EQ(v->candidate, resources.candidate(id(at)));
+    ASSERT_EQ(v->value.kind(), ValueKind::Reference);
+    EXPECT_EQ(v->value.ref(), id(next));
+  };
+  expectStopped(resources.getValue(id("string/s108")), "string/s129", "string/s130");
+  expectStopped(resources.getValue(id("string/s100")), "string/s121", "string/s122");
+  expectStopped(resources.resolve(app, Value::reference(id("string/s109"))), "string/s129",
+                "string/s130");
 }
 
 // A bag has no value of its own, but a reference to one is a value: the reference.
@@ -676,6 +718,39 @@ TEST_F(ResourcesReferences, ToNothingAreNoValue) {
   EXPECT_TRUE(resources.getValue(id("string/to_land"), false));
   resources.setConfiguration(dev("land"));
   EXPECT_EQ(value("string/to_land"), "\"land\" of com.example:string/land");
+}
+
+// aapt2 links a reference to a styleable, but writes no styleable to the APK (#304): neither a
+// <declare-styleable> nor one that is itself a reference, which would lead on to a value.
+TEST_F(ResourcesReferences, ToAStyleableAreNoValue) {
+  const Package& app = *table.package("com.example");
+  for (const char* name : {"View", "Alias", "Element"}) {
+    SCOPED_TRACE(name);
+    const ResId styleable = id(std::string("styleable/") + name);
+    // The table has it, for what reads its attributes, though no APK does.
+    ASSERT_NE(resources.candidate(styleable), nullptr);
+    EXPECT_FALSE(resources.getValue(styleable));
+    EXPECT_FALSE(resources.getValue(styleable, false));
+    EXPECT_FALSE(resources.getValue(id(std::string("string/to_") + name)));
+    EXPECT_FALSE(resources.getValue(id(std::string("string/to_to_") + name)));
+    EXPECT_FALSE(resources.resolve(app, Value::reference(styleable)));
+    // The reference itself is there, as in the APK.
+    const std::optional<ResolvedValue> v =
+        resources.getValue(id(std::string("string/to_") + name), false);
+    ASSERT_TRUE(v);
+    EXPECT_EQ(v->value.kind(), ValueKind::Reference);
+    EXPECT_EQ(v->value.ref(), styleable);
+  }
+  // One of the framework, and ids there is nothing by: of its type, and of no type or package.
+  const std::optional<ResId> android = table.find("android:styleable/View");
+  ASSERT_TRUE(android);
+  for (const ResId none : {*android, *android + 1, id("styleable/View") | 0xffff, ResId{0x7f7f0000},
+                           ResId{0x02010000}}) {
+    SCOPED_TRACE(none);
+    EXPECT_FALSE(resources.getValue(none));
+    EXPECT_FALSE(resources.getValue(none, false));
+    EXPECT_FALSE(resources.resolve(app, Value::reference(none)));
+  }
 }
 
 // The density is of the resource asked for, and not of those it leads to.
