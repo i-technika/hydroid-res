@@ -218,7 +218,8 @@ python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table.txt, app_table
 ```
 
 The table files are what `aapt2 dump resources` prints of `golden/table/res`, of the golden app's
-`res/`, of some 600 small folders and of `framework/res`, linked with `--no-auto-version`, `--no-version-vectors`,
+`res/`, of the small folders of `table_cases.json` and of `framework/res`, linked with
+`--no-auto-version`, `--no-version-vectors`,
 `--no-version-transitions`, `--no-resource-removal` and `--no-resource-deduping`, which keep
 aapt2 from adding or dropping values the folder does not say. The dump of `framework/res` is
 20 MB, so `framework.tsv` has its packages, types and resources line by line, and of the values of
