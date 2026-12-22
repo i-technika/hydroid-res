@@ -1,4 +1,4 @@
-# /fix-issue, /open-ms, /close-ms가 같이 쓰는 절차
+# /fix-issue, /open-ms, /close-ms, /auto-ms가 같이 쓰는 절차
 
 스킬 본문이 "공용 절차 X"라고 하면 여기의 그 절을 따른다. 헬퍼는 `python .claude/shared/hydroid_gh.py`
 (아래에서 `hgh`)이고 결과는 JSON이다.
@@ -11,9 +11,14 @@
 - 마일스톤의 코드는 `main`에서 만든 `step<k>/<영문-slug>` 브랜치에 쌓이고(예: `step4/resource-table`),
   그 브랜치 → `main` PR(예: #77, 제목 `<k>단계: ...`)이 메인 이슈를 닫는다.
 - 나머지 이슈는 메인 이슈의 **서브이슈**다. 서브이슈 PR은 `fix/<N>-<slug>` → `step<k>/...`이다.
-- 프로젝트는 `Hydroid Project`(사용자 프로젝트 3번). 필드: `Status`(Todo / In Progress / Done), `단계`(R1~),
+- 프로젝트는 `Hydroid Project`(`i-technika-com`의 사용자 프로젝트 3번). 필드: `Status`(Todo / In Progress / Done), `단계`(R1~),
   `영역`, `플랫폼`, `res 릴리스`. Status는 프로젝트 자동화가 대부분 바꾼다.
-- 담당자는 항상 `i-technika`.
+  저장소는 조직(`i-technika`)의 것이고 프로젝트는 사용자의 것이라, `gh ... --project`와 `--json projectItems`로는
+  이 프로젝트가 보이지 않는다. 넣는 것은 `hgh copy-fields`, 보는 것은 `hgh fields <N>`으로 한다.
+- 담당자는 항상 지금 `gh`에 로그인한 계정이다(`@me`. 이름은 `gh api user --jq .login`). `i-technika`는
+  조직이라 담당자가 될 수 없다.
+- 이슈를 하나씩 시작시키지 않고 마일스톤 하나를 끝까지 이어서 하는 것은 `/auto-ms`다. 그때는 그 스킬의
+  "질문 지점을 바꾸는 표"가 다른 스킬의 **질문 지점**보다 앞선다.
 - `hgh kind <N>`의 `kind`가 `main` / `sub` / `other`를 알려 준다.
 
 ## CI 범위
@@ -100,12 +105,12 @@ Bash 도구는 Git Bash(MSYS)라서, 네이티브 프로그램(`gh`, `git`, `pyt
 5. **만들기**: 마일스톤은 메인 이슈의 것, parent는 메인 이슈다.
    ```
    gh issue create --title "<제목>" --body-file <파일> --type <Type> --label <label> \
-     --milestone "<메인 이슈의 마일스톤 제목>" --parent <P> --project "Hydroid Project" \
+     --milestone "<메인 이슈의 마일스톤 제목>" --parent <P> --assignee @me \
      [--blocked-by <먼저 끝나야 하는 열린 이슈 번호들>]
    ```
    다른 열린 이슈가 먼저 끝나야 고칠 수 있으면 `--blocked-by`를 붙인다(처리 순서에 쓰인다).
    제목이 `/`로 시작할 수 있으면 공용 절차 **Git Bash에서 `gh`에 넘기는 인자**를 따른다.
-6. **프로젝트 필드**: `hgh copy-fields <P> <새 번호> --status Todo` (단계·영역·플랫폼·res 릴리스를 메인 이슈와 같게).
+6. **프로젝트에 넣기**: `hgh copy-fields <P> <새 번호> --status Todo` (단계·영역·플랫폼·res 릴리스를 메인 이슈와 같게).
 7. **확인**: `hgh kind <새 번호>`가 `kind: "sub"`, parent `<P>`, 마일스톤이 맞고, `title`에 `C:/`가 없는지 본다.
 
 등록한 것은 `# / Type / label / 제목 / 출처` 표로 보고한다.
