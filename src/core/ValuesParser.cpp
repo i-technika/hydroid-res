@@ -555,7 +555,8 @@ class Parser {
     item.source = at(el);
     if (!flat->styled.spans.empty()) {
       item.kind = ParsedItem::Kind::StyledString;
-      item.styled = std::move(flat->styled);
+      item.text = std::move(flat->styled.text);
+      item.spans = std::move(flat->styled.spans);
       return item;
     }
     if (tryParseItem(el, flat->raw, formats, item)) return item;
@@ -1142,7 +1143,7 @@ class Parser {
   }
 
   const XmlDocument& doc_;
-  const std::filesystem::path& file_;
+  const SourceFile file_;
   const Config& config_;
   const LoadOptions& options_;
   ParsedFolder& out_;
