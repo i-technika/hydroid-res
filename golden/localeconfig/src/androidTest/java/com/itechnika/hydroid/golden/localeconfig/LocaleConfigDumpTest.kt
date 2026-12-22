@@ -153,35 +153,37 @@ class LocaleConfigDumpTest {
     private fun appStep(target: Context, locales: LocaleList): JSONObject {
         val deadline = SystemClock.uptimeMillis() + 10_000
         while (true) {
-            var given = LocaleList.getEmptyLocaleList()
-            var step: JSONObject? = null
-            var fresh: JSONObject? = null
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                val config = Configuration(target.resources.configuration)
-                given = config.locales
-                if (given.startsWith(locales)) {
-                    val tags = given.toLanguageTags()
-                    step = step("app locales", tags, target.resources)
-                    fresh = step("made anew", tags, target.createConfigurationContext(config).resources)
-                }
+            val (given, dumped) = onMainThread {
+                val now = target.resources.configuration.locales
+                now to if (now.startsWith(locales)) appStep(target) else null
             }
-            // Outside runOnMainSync, where a failure would end the process with the locales still set.
-            step?.let {
-                // Resources made anew for the same Configuration choose their language as these do,
-                // without the LocaleConfig, but hold nothing of the locales before: a difference
-                // is a stale read, which must not be written.
-                val values = it.getJSONObject("values").toString()
-                val anew = fresh!!.getJSONObject("values").toString()
-                check(values == anew) {
-                    "the app has ${given.toLanguageTags()} but not its strings: $values, made anew $anew"
+            if (dumped != null) {
+                // Once more, after any update that was under way or waiting: a step read too early
+                // differs, and must not be written. Resources made anew for the same Configuration
+                // would not do to compare with: once they are made, the next update of the app's
+                // own chooses by the LocaleConfig.
+                val again = onMainThread { appStep(target) }
+                check(dumped.toString() == again.toString()) {
+                    "the app's resources were read before they were updated: $dumped, then $again"
                 }
-                return it
+                return dumped
             }
             check(SystemClock.uptimeMillis() < deadline) {
                 "the app was not given ${locales.toLanguageTags()}: it has ${given.toLanguageTags()}"
             }
             Thread.sleep(50)
         }
+    }
+
+    private fun appStep(target: Context) =
+        step("app locales", target.resources.configuration.locales.toLanguageTags(), target.resources)
+
+    /** What `read` gives on the main thread, between its messages. */
+    private fun <T> onMainThread(read: () -> T): T {
+        var result: Result<T>? = null
+        // A failure there would end the process, before the app's locales are set back.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = runCatching(read) }
+        return result!!.getOrThrow()
     }
 
     /** Whether these are `first` and then others, as Android puts the device's after the app's. */
