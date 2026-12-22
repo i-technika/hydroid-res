@@ -1546,6 +1546,12 @@ CASES = {
                                 "xml/a.xml": inline("<aapt:attr name='x'><b/></aapt:attr>")},
     "merge-inline-attr-order": {"xml/$a__10.xml": "<a/>", "xml/$a__2.xml": "<a/>",
                                 "xml/a.xml": inline("<b><aapt:attr name='x'><c/></aapt:attr></b>" * 11)},
+    # XML files are linked in the order of the names of their resources, not of their paths, where
+    # the '-' of a-b.xml comes before the '.' of a.xml (#303).
+    "xml-link-order-by-name": {"drawable/a-b.xml": "<a x='@string/second'/>",
+                               "drawable/a.xml": "<a x='@string/first'/>"},
+    "xml-link-order-by-name-no-extension": {"xml/a-b": "<a x='@string/second'/>",
+                                            "xml/a.xml": "<a x='@string/first'/>"},
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
     # By an id it had while staged a resource is not named; by its name it has its own.

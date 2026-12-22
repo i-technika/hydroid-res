@@ -1113,12 +1113,13 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   for (auto it = ids.begin(); it != ids.end();) {
     it = std::as_const(package).entry(it->second) ? std::next(it) : ids.erase(it);
   }
-  // In the order aapt2 link writes them in: by type, configuration and path.
+  // In the order aapt2 link writes them in: by type, configuration and name, not path, in which
+  // the '-' of a-b.xml comes before the '.' of a.xml (#303).
   std::stable_sort(folder.xmlFiles.begin(), folder.xmlFiles.end(),
                    [](const ParsedXmlFile& a, const ParsedXmlFile& b) {
                      if (a.type != b.type) return a.type < b.type;
                      const int c = compareConfigs(a.config, b.config);
-                     return c != 0 ? c < 0 : a.path < b.path;
+                     return c != 0 ? c < 0 : a.name < b.name;
                    });
   for (const ParsedXmlFile& xml : folder.xmlFiles) {
     for (const ParsedXmlAttribute& attribute : xml.attributes) linker.linkXmlAttribute(attribute);
