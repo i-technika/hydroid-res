@@ -1169,8 +1169,8 @@ bool isValidEntryName(std::string_view name) {
       if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_') continue;
       if (first || !((c >= '0' && c <= '9') || c == '.' || c == '-')) return false;
     } else if (reader.invalid() || !(first ? isXidStart(c) : isXidContinue(c))) {
-      // No name has bytes that are not UTF-8, as expat takes no file that has them (#78). aapt2
-      // reads them as some character or other, or as the end of the name.
+      // No name has bytes that are not UTF-8, as expat gives only UTF-8, whatever the encoding of
+      // the file (#78). aapt2 reads them as some character or other, or as the end of the name.
       return false;
     }
   }

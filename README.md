@@ -91,9 +91,10 @@ All of it comes from one API level, `kEmulatedSdkVersion` in `include/hydroid/re
 (37): the emulator, the golden app's `compileSdk` and `targetSdk`, the build-tools and platform
 the aapt2 scripts pin, the AOSP release and commit `golden/aosp` lists the framework folders of,
 and the same release and commit `scripts/gen_locale_data.py` pins for the matching code, the
-locale tables and `framework/`. `SdkBaseline` tests fail when one of them moves without the rest,
-or when the aapt2 files were not made with the build-tools, platform and OS (`GOLDEN_HOST`,
-Windows) that `scripts/golden/gen_aapt2_values.py` pins, or when this README names others.
+locale tables, the table of the characters of resource names (`scripts/gen_xid_tables.py`) and
+`framework/`. `SdkBaseline` tests fail when one of them moves without the rest, or when the aapt2
+files were not made with the build-tools, platform and OS (`GOLDEN_HOST`, Windows) that
+`scripts/golden/gen_aapt2_values.py` pins, or when this README names others.
 
 The dump needs an API 37.0 emulator or device, the Android SDK and JDK 17+ (Android Studio's
 bundled JDK works).
