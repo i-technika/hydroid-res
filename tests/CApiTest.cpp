@@ -443,6 +443,69 @@ TEST(CApi, GivesTheValueForAnotherDensity) {
   EXPECT_EQ(source(v), "drawable/icon.png");
 }
 
+// What the C++ getValue gives, with a framework of the test's own for a name in android.
+TEST(CApi, GivesTheValueAReferenceLeadsTo) {
+  TempDir dir;
+  dir.write("framework/values/v.xml",
+            "<resources><color name='white'>#ffffffff</color>"
+            "<public type='color' name='white'/></resources>");
+  dir.write(
+      "app/values/v.xml",
+      "<resources><color name='a'>@color/b</color><color name='b'>@android:color/white</color>"
+      "<style name='S'/><item type='string' name='bag'>@style/S</item></resources>");
+  dir.write("app/values-hdpi/v.xml", "<resources><color name='a'>#123</color></resources>");
+  CTable c;
+  ASSERT_EQ(hydroid_res_table_add_framework(c.table, (dir.path() / "framework").u8string().c_str()),
+            1)
+      << hydroid_res_table_error(c.table);
+  ASSERT_EQ(hydroid_res_table_add_package(c.table, (dir.path() / "app").u8string().c_str(),
+                                          "com.example", 0x7f),
+            1)
+      << hydroid_res_table_error(c.table);
+  const auto idOf = [&](const char* name) {
+    return hydroid_res_table_find(c.table, name, "com.example");
+  };
+  const uint32_t white = idOf("@android:color/white");
+  EXPECT_EQ(white, 0x01010000u);
+  CResources r(c.table);
+
+  hydroid_res_value v{};
+  uint32_t id = 0;
+  uint32_t generation = 0xdead;
+  EXPECT_EQ(
+      hydroid_res_resources_resolved_value(r.resources, idOf("@color/a"), 0, &v, &id, &generation),
+      1);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_COLOR);
+  EXPECT_EQ(v.data, 0xffffffffu);
+  EXPECT_EQ(id, white);
+  EXPECT_EQ(generation, generationOf(r.resources));
+  EXPECT_EQ(
+      hydroid_res_resources_resolved_value(r.resources, idOf("@color/a"), 240, &v, &id, nullptr),
+      1);
+  EXPECT_EQ(v.data, 0xff112233u);
+  EXPECT_EQ(id, idOf("@color/a"));
+  EXPECT_EQ(hydroid_res_resources_resolved_value(r.resources, idOf("@string/bag"), 0, &v, nullptr,
+                                                 nullptr),
+            1);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_REFERENCE);
+  EXPECT_EQ(v.data, idOf("@style/S"));
+
+  // A bag is none of its own, and neither is what is not there.
+  for (const uint32_t none : {idOf("@style/S"), 0x7f7f0000u}) {
+    v.kind = HYDROID_RES_VALUE_STRING;
+    id = 1;
+    EXPECT_EQ(hydroid_res_resources_resolved_value(r.resources, none, 0, &v, &id, nullptr), 0);
+    EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
+    EXPECT_EQ(id, 0u);
+  }
+
+  // The framework is loaded once, and says why where it is not.
+  EXPECT_EQ(hydroid_res_table_add_framework(c.table, (dir.path() / "framework").u8string().c_str()),
+            0);
+  EXPECT_NE(std::string(hydroid_res_table_error(c.table)).find("already loaded"),
+            std::string::npos);
+}
+
 TEST(CApi, SaysWhenThereIsNoValue) {
   CTable c;
   addTable(c.table);

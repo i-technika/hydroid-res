@@ -31,12 +31,14 @@ set(public_include_dirs "$<JOIN:$<TARGET_PROPERTY:hydroid-res,INTERFACE_INCLUDE_
 target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_AAPT2_APP_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/app_table.txt"
   HYDROID_AAPT2_CONFIGS="${PROJECT_SOURCE_DIR}/golden/aapt2/configs.tsv"
+  HYDROID_AAPT2_FRAMEWORK="${PROJECT_SOURCE_DIR}/golden/aapt2/framework.tsv"
   HYDROID_AAPT2_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/golden/gen_aapt2_values.py"
   HYDROID_AAPT2_STRINGS="${PROJECT_SOURCE_DIR}/golden/aapt2/strings.json"
   HYDROID_AAPT2_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/table.txt"
   HYDROID_AAPT2_TABLE_CASES="${PROJECT_SOURCE_DIR}/golden/aapt2/table_cases.json"
   HYDROID_AAPT2_VALUES="${PROJECT_SOURCE_DIR}/golden/aapt2/values.tsv"
   HYDROID_AOSP_RES_DIRS="${PROJECT_SOURCE_DIR}/golden/aosp/framework_res_dirs.txt"
+  HYDROID_FRAMEWORK_RES_DIR="${PROJECT_SOURCE_DIR}/framework/res"
   HYDROID_GOLDEN_APP_GRADLE="${PROJECT_SOURCE_DIR}/golden/app/build.gradle.kts"
   HYDROID_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/golden/data"
   HYDROID_GOLDEN_LOCALECONFIG_DIR="${PROJECT_SOURCE_DIR}/golden/localeconfig/data"
@@ -160,6 +162,12 @@ if(TARGET hydroid-rc)
       "-DRES=${PROJECT_SOURCE_DIR}/golden/localeconfig/src/main/res"
       "-DGOLDEN=${PROJECT_SOURCE_DIR}/golden/localeconfig/data"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcLocaleConfig.cmake)
+  # It names what is in a framework, and follows references.
+  add_test(NAME HydroidRc.FollowsReferences
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-references"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcReferences.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
   if(WIN32)
     add_test(NAME HydroidRc.FailsOnNonUnicodeArgument

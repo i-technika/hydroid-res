@@ -1316,7 +1316,8 @@ TEST(ResourceTable, IdOfAPackageInAValuesFile) {
   EXPECT_EQ(errors[0].message, "resource id/v not found");
 }
 
-// A reference of a type aapt2 has and no ResType stands for, as macro, names nothing, though an
+// A reference of a type aapt2 has and no ResType stands for, as macro, or of ^attr-private, which
+// only the framework has, names nothing, though an
 // anim, the ResType a ResName holds by default, has the name, in the package itself or in another
 // (#142), in a value, a style item and an attribute of an XML file. aapt2 says so of a macro in
 // its own words, also in a package not loaded. The golden cases load no other package, have no
@@ -1729,8 +1730,9 @@ TEST(ResourceTable, NoDefinitionComesAtLink) {
 }
 
 // What an XML file names in android is linked once a package android is loaded, as aapt2 links
-// it against android.jar, and left alone while none is, as hydroid cannot read android.jar yet
-// (#132). The golden cases load no android, so the cases that need one are here.
+// it against android.jar, and left alone while none is, for an app that names nothing else of the
+// framework to need none of it (#132). The golden cases of the framework itself, "framework-...",
+// have more of what is linked.
 TEST(ResourceTable, XmlFileLinksIntoAndroidOnceLoaded) {
   const std::string head =
       "<?xml version='1.0'?>\n<a xmlns:android='http://schemas.android.com/apk/res/android' "
@@ -1913,6 +1915,155 @@ TEST(ResourceTable, EachItemReadsTheAttrItNames) {
       << errorsOf(errors);
 }
 
+// The table gives a staged resource by its id, says which id one had while staged, and has each
+// type id of a type by itself; the golden cases "staging-..." see what the dump shows of these.
+TEST(ResourceTable, StagedResources) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(load(table, dir,
+                   {{"values/v.xml",
+                     "<resources><string name='a'>a</string><string name='s'>s</string>"
+                     "<string name='f'>f</string>"
+                     "<public-group type='string' first-id='0x7f010004'>"
+                     "<public name='a'/></public-group>"
+                     "<staging-public-group type='string' first-id='0x7fff0000'>"
+                     "<public name='s'/></staging-public-group>"
+                     "<staging-public-group-final type='string' first-id='0x7ffe0003'>"
+                     "<public name='f'/></staging-public-group-final></resources>"}},
+                   "com.example", 0x7f, &errors))
+      << errorsOf(errors);
+  const Package& p = *table.package("com.example");
+  ASSERT_EQ(p.types.size(), 2u);
+  EXPECT_EQ(p.type(ResType::String), &p.types[0]);
+  EXPECT_EQ(p.types[0].id, 1);
+  EXPECT_EQ(p.types[1].type, ResType::String);
+  EXPECT_EQ(p.typeWithId(0xff), &p.types[1]);
+
+  EXPECT_EQ(table.find("com.example:string/a"), 0x7f010004u);
+  EXPECT_FALSE(table.entry(0x7f010004)->isStaged);
+  EXPECT_EQ(table.entry(0x7f010004)->stagedId, 0u);
+  EXPECT_EQ(table.find("com.example:string/s"), 0x7fff0000u);
+  EXPECT_TRUE(table.entry(0x7fff0000)->isStaged);
+  EXPECT_TRUE(table.entry(0x7fff0000)->isPublic);
+  const std::optional<ResId> final = table.find("com.example:string/f");
+  ASSERT_TRUE(final);
+  EXPECT_EQ(typeId(*final), 1);
+  EXPECT_FALSE(table.entry(*final)->isStaged);
+  EXPECT_EQ(table.entry(*final)->stagedId, 0x7ffe0003u);
+  EXPECT_EQ(table.entry(0x7ffe0003), nullptr);
+}
+
+// The attrs of the framework that are not <public> are of a type of their own, which a name of an
+// attr finds too.
+TEST(ResourceTable, PrivateAttrsOfTheFramework) {
+  const std::string values =
+      "<resources><attr name='a'/><attr name='b'/><public type='attr' name='b'/>";
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(load(table, dir, {{"values/v.xml", values + "</resources>"}}, "android",
+                   kFrameworkPackageId, &errors))
+      << errorsOf(errors);
+  EXPECT_EQ(table.find("android", ResType::Attr, "b"), 0x01010000u);
+  EXPECT_EQ(table.find("android", ResType::Attr, "a"), 0x01020000u);
+  EXPECT_EQ(table.find("android", ResType::AttrPrivate, "a"), 0x01020000u);
+  EXPECT_EQ(table.find("android", ResType::AttrPrivate, "b"), std::nullopt);
+  EXPECT_EQ(table.find("@android:attr/a"), 0x01020000u);
+  EXPECT_EQ(table.nameOf(0x01020000), "android:^attr-private/a");
+
+  // Where the folder has that type itself, aapt2 stops on a check of its own, which no golden case
+  // can hold.
+  ResourceTable taken;
+  EXPECT_FALSE(
+      load(taken, dir,
+           {{"values/v.xml", values + "\n<item type='^attr-private' name='c'>@attr/b</item>"
+                                      "</resources>"}},
+           "android", kFrameworkPackageId, &errors));
+  ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message,
+            "resource ^attr-private/c is of the type that the attrs that are not public take");
+  EXPECT_EQ(errors[0].line, 2);
+}
+
+// Where the XML of a file that an <aapt:attr> holds is in its file, and what aapt2 takes or stops
+// on and hydroid does not.
+TEST(ResourceTable, XmlInAnAaptAttr) {
+  const std::string head = "<v xmlns:aapt='http://schemas.android.com/aapt'>\n";
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(load(table, dir,
+                   {{"drawable-land/d.xml",
+                     head + "<aapt:attr name='x'><a/></aapt:attr>"
+                            "<b><aapt:attr name='y'><c><aapt:attr name='z'><d/></aapt:attr></c>"
+                            "</aapt:attr></b></v>"}},
+                   "com.example", 0x7f, &errors))
+      << errorsOf(errors);
+  const Package& p = *table.package("com.example");
+  const std::vector<std::pair<std::string, std::vector<uint32_t>>> expected = {
+      {"$$d__1__0", {1, 0}}, {"$d__0", {0}}, {"$d__1", {1}}, {"d", {}}};
+  const TypeTable& drawable = *p.type(ResType::Drawable);
+  ASSERT_EQ(drawable.entries.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); i++) {
+    const auto& [name, inlined] = expected[i];
+    SCOPED_TRACE(name);
+    EXPECT_EQ(drawable.entries[i].name, name);
+    ASSERT_EQ(drawable.entries[i].candidates.size(), 1u);
+    const FileRef& file = p.files.at(drawable.entries[i].candidates[0].value.index());
+    EXPECT_EQ(file.path, "res/drawable-land/" + name + ".xml");
+    EXPECT_EQ(file.type, FileType::Xml);
+    EXPECT_EQ(file.source, "drawable-land/d.xml");
+    EXPECT_EQ(file.inlined, inlined);
+  }
+
+  const std::pair<const char*, const char*> rejected[] = {
+      // aapt2 crashes on it.
+      {"<aapt:attr name='x'> </aapt:attr></v>", "inline XML resource has no root"},
+      // aapt2 goes on, and leaves the inner one in the file it makes of the outer.
+      {"<aapt:attr name='x'><a><aapt:attr name='y'>text</aapt:attr></a></aapt:attr></v>",
+       "can't extract text into its own resource"},
+  };
+  for (const auto& [content, message] : rejected) {
+    SCOPED_TRACE(content);
+    TempDir bad;
+    ResourceTable none;
+    errors.clear();
+    EXPECT_FALSE(
+        load(none, bad, {{"drawable/d.xml", head + content}}, "com.example", 0x7f, &errors));
+    ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
+    EXPECT_EQ(errors[0].message, message);
+    EXPECT_EQ(errors[0].line, 2);
+  }
+}
+
+// Without LoadOptions a folder has no flags to name, and with them it has those alone.
+TEST(ResourceTable, FeatureFlagsAreThoseGiven) {
+  TempDir dir;
+  dir.write("res/values/v.xml",
+            "<resources xmlns:android='http://schemas.android.com/apk/res/android'>\n"
+            "<string name='s'>no</string>"
+            "<string name='s' android:featureFlag='com.flag'>yes</string></resources>");
+  const auto res = dir.path() / "res";
+  for (const bool on : {true, false}) {
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(
+        table.addPackage(res, "com.example", 0x7f, LoadOptions{{{"com.flag", on}}}, &errors))
+        << errorsOf(errors);
+    const Entry& s = *table.entry(table.find("com.example:string/s").value());
+    ASSERT_EQ(s.candidates.size(), 1u);
+    EXPECT_EQ(table.package("com.example")->strings.at(s.candidates[0].value.index()),
+              on ? "yes" : "no");
+  }
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(table.addPackage(res, "com.example", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].line, 2);
+  EXPECT_NE(errors[0].message.find("com.flag"), std::string::npos) << errors[0].message;
+}
+
 // The dump writes numbers as printf does in the C locale, whatever the host app set.
 TEST(TableDump, NumbersIgnoreTheLocale) {
   TempDir dir;
@@ -1929,6 +2080,30 @@ TEST(TableDump, NumbersIgnoreTheLocale) {
   for (const char* number : {"16.500000dp", "() 1.5\n", "0.000000e+00", "0.500000%"}) {
     EXPECT_NE(out.str().find(number), std::string::npos) << number << " in\n" << out.str();
   }
+}
+
+// One package is dumped as it is in the dump of its table.
+TEST(TableDump, OfOnePackage) {
+  TempDir dir;
+  ResourceTable table;
+  ASSERT_TRUE(
+      load(table, dir,
+           {{"values/v.xml",
+             "<resources><bool name='b'>true</bool><public type='bool' name='b'/></resources>"}},
+           "com.lib", 0x7e));
+  ASSERT_TRUE(
+      load(table, dir,
+           {{"values/v.xml", "<resources><bool name='c'>@com.lib:bool/b</bool></resources>"}}));
+  std::string each;
+  for (const Package& p : table.packages()) {
+    std::ostringstream one;
+    dump(one, p);
+    EXPECT_EQ(one.str().find("Package name=" + p.name + " "), 0u) << one.str();
+    each += one.str();
+  }
+  std::ostringstream all;
+  dump(all, table);
+  EXPECT_EQ(all.str(), each);
 }
 
 TEST(TableDump, EmptyTableDumpsNothing) {

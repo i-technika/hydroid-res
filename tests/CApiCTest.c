@@ -59,6 +59,15 @@ int main(int argc, char** argv) {
   check(value.source != NULL && strcmp(value.source, "raw/data.bin") == 0, "source");
   check(value.source_length == 12, "source_length");
 
+  /* A reference, as it is and followed. */
+  id = hydroid_res_table_find(table, "@color/alias", package);
+  check(hydroid_res_resources_value(resources, id, &value, NULL) == 1, "value of a reference");
+  check(value.kind == HYDROID_RES_VALUE_REFERENCE, "kind of a reference");
+  check(hydroid_res_resources_resolved_value(resources, id, 0, &value, &id, NULL) == 1,
+        "resolved_value");
+  check(value.kind == HYDROID_RES_VALUE_COLOR, "kind of what a reference leads to");
+  check(id == hydroid_res_table_find(table, "@color/rgb8", package), "resolved_id");
+
   hydroid_res_resources_destroy(resources);
   hydroid_res_table_destroy(table);
   return failures == 0 ? 0 : 1;

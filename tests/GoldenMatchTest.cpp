@@ -51,28 +51,22 @@ struct Resolved {
   std::string text;
 };
 
-// The value `resources` picks of `id`, through the references to other resources of the app,
-// each picked for the same configuration, as Resources.getValue(id, value, true) follows them.
-// Following references is hydroid's own in step 6 (#26).
+// The value `resources` picks of `id`, with its references followed, as the golden app has it of
+// Resources.getValue(id, value, true).
 std::optional<Resolved> resolve(const Resources& resources, ResId id) {
-  for (int depth = 0; depth < 20; depth++) {
-    const Candidate* candidate = resources.candidate(id);
-    if (candidate == nullptr) return std::nullopt;
-    const Value& v = candidate->value;
-    switch (v.kind()) {
-      case ValueKind::Reference: id = v.ref(); continue;
-      case ValueKind::String:
-        return Resolved{kTypeString, 0, table().package(kPackage)->strings.at(v.index())};
-      case ValueKind::Color: return Resolved{static_cast<int>(v.colorFormat()), v.argb(), {}};
-      case ValueKind::Dimension: return Resolved{kTypeDimension, v.complexData(), {}};
-      case ValueKind::Fraction: return Resolved{kTypeFraction, v.complexData(), {}};
-      case ValueKind::Int:
-        return Resolved{static_cast<int>(v.intFormat()), static_cast<uint32_t>(v.intValue()), {}};
-      case ValueKind::Bool: return Resolved{kTypeIntBoolean, v.boolValue() ? 0xffffffffu : 0u, {}};
-      default: return std::nullopt;
-    }
+  const std::optional<ResolvedValue> found = resources.getValue(id);
+  if (!found) return std::nullopt;
+  const Value& v = found->value;
+  switch (v.kind()) {
+    case ValueKind::String: return Resolved{kTypeString, 0, found->package->strings.at(v.index())};
+    case ValueKind::Color: return Resolved{static_cast<int>(v.colorFormat()), v.argb(), {}};
+    case ValueKind::Dimension: return Resolved{kTypeDimension, v.complexData(), {}};
+    case ValueKind::Fraction: return Resolved{kTypeFraction, v.complexData(), {}};
+    case ValueKind::Int:
+      return Resolved{static_cast<int>(v.intFormat()), static_cast<uint32_t>(v.intValue()), {}};
+    case ValueKind::Bool: return Resolved{kTypeIntBoolean, v.boolValue() ? 0xffffffffu : 0u, {}};
+    default: return std::nullopt;
   }
-  return std::nullopt;
 }
 
 // A locale without telling a language's old code from its new one: Android's Configuration

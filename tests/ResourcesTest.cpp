@@ -540,6 +540,170 @@ TEST(ResourcesDensity, KeepsTheAnswersOfEachDensityUntilTheConfigurationChanges)
   EXPECT_EQ(whereFor(resources, table, kDensityXxhdpi), "xhdpi");
 }
 
+// ---- what references lead to -----------------------------------------------------------------
+
+// A table of a small framework and an app that names what is in it.
+void addReferences(ResourceTable& table, const TempDir& dir) {
+  dir.write("android/values/v.xml",
+            "<resources><color name='white'>#ffffffff</color><public type='color' name='white'/>"
+            "<color name='alias'>@color/white</color><public type='color' name='alias'/>"
+            "</resources>");
+  dir.write("app/values/v.xml",
+            "<resources><attr name='attr' format='color'/>"
+            "<string name='text'>text</string><string name='a'>@string/b</string>"
+            "<string name='b'>@string/text</string>"
+            "<color name='white'>@android:color/alias</color>"
+            "<color name='theme'>?attr/attr</color><color name='to_theme'>@color/theme</color>"
+            "<item type='string' name='null'>@null</item>"
+            "<item type='string' name='empty'>@empty</item>"
+            "<item type='string' name='to_null'>@string/null</item>"
+            "<string name='self'>@string/self</string>"
+            "<string name='ping'>@string/pong</string><string name='pong'>@string/ping</string>"
+            "<string name='to_land'>@string/land</string>"
+            "<style name='S'><item name='attr'>@color/white</item></style>"
+            "<item type='style' name='T'>@style/S</item>"
+            "<item type='string' name='to_style'>@style/S</item>"
+            "<item type='string' name='to_to_style'>@string/to_style</item></resources>");
+  dir.write("app/values-land/v.xml",
+            "<resources><string name='text'>wide</string>"
+            "<string name='land'>land</string></resources>");
+  dir.write("app/values-hdpi/v.xml",
+            "<resources><string name='text'>hdpi</string>"
+            "<string name='b'>b of hdpi</string></resources>");
+  std::vector<Diagnostic> errors;
+  EXPECT_TRUE(table.addFramework(dir.path() / "android", &errors));
+  EXPECT_TRUE(table.addPackage(dir.path() / "app", "com.example", kAppPackageId, &errors));
+  for (const Diagnostic& d : errors) ADD_FAILURE() << d;
+}
+
+class ResourcesReferences : public testing::Test {
+ protected:
+  void SetUp() override { ASSERT_NO_FATAL_FAILURE(addReferences(table, dir)); }
+
+  ResId id(const std::string& name) const {
+    const std::optional<ResId> found = table.find(name, "com.example");
+    EXPECT_TRUE(found) << name;
+    return found.value_or(0);
+  }
+  // What the resource `name` leads to, as describe has it, and the name of what it is of.
+  std::string value(const std::string& name, uint16_t density = 0) const {
+    return said(resources.getValue(id(name), true, density));
+  }
+  std::string said(const std::optional<ResolvedValue>& v) const {
+    if (!v) return "none";
+    const std::string text = describe(*v->package, ResType::String, v->value);
+    if (v->id == 0) return text;
+    EXPECT_NE(v->candidate, nullptr);
+    EXPECT_EQ(v->package, table.package(packageId(v->id)));
+    return text + " of " + table.nameOf(v->id).value_or("nothing");
+  }
+
+  TempDir dir;
+  ResourceTable table;
+  Resources resources{table};
+};
+
+TEST_F(ResourcesReferences, AreFollowedToTheirEnd) {
+  EXPECT_EQ(value("string/text"), "\"text\" of com.example:string/text");
+  EXPECT_EQ(value("string/b"), "\"text\" of com.example:string/text");
+  EXPECT_EQ(value("string/a"), "\"text\" of com.example:string/text");
+  // Into another package, whose pools and ids are its own.
+  EXPECT_EQ(value("color/white"), "#ffffffff of android:color/white");
+  // Each is picked for the device.
+  resources.setConfiguration(dev("land"));
+  EXPECT_EQ(value("string/a"), "\"wide\" of com.example:string/text");
+  EXPECT_EQ(toString(resources.getValue(id("string/a"))->candidate->config), "land");
+}
+
+TEST_F(ResourcesReferences, AreLeftAloneIfAskedTo) {
+  const std::optional<ResolvedValue> a = resources.getValue(id("string/a"), false);
+  ASSERT_TRUE(a);
+  EXPECT_EQ(a->value.kind(), ValueKind::Reference);
+  EXPECT_EQ(a->value.ref(), id("string/b"));
+  EXPECT_EQ(a->id, id("string/a"));
+  EXPECT_EQ(a->candidate, resources.candidate(id("string/a")));
+}
+
+// A theme attribute takes a theme, and @null and @empty are values.
+TEST_F(ResourcesReferences, EndAtWhatIsNoReference) {
+  for (const char* name : {"color/theme", "color/to_theme"}) {
+    const std::optional<ResolvedValue> v = resources.getValue(id(name));
+    ASSERT_TRUE(v) << name;
+    EXPECT_EQ(v->value.kind(), ValueKind::AttrRef) << name;
+    EXPECT_EQ(v->value.ref(), id("attr/attr")) << name;
+    EXPECT_EQ(v->id, id("color/theme")) << name;
+  }
+  for (const char* name : {"string/null", "string/to_null"}) {
+    const std::optional<ResolvedValue> v = resources.getValue(id(name));
+    ASSERT_TRUE(v) << name;
+    EXPECT_EQ(v->value.kind(), ValueKind::Null) << name;
+    EXPECT_EQ(v->id, id("string/null")) << name;
+  }
+  EXPECT_EQ(resources.getValue(id("string/empty"))->value.kind(), ValueKind::Empty);
+}
+
+// Android ends at a resource that names itself, and after twenty steps in a longer circle.
+TEST_F(ResourcesReferences, InACircleEndAtOne) {
+  const std::optional<ResolvedValue> self = resources.getValue(id("string/self"));
+  ASSERT_TRUE(self);
+  EXPECT_EQ(self->value.ref(), id("string/self"));
+  EXPECT_EQ(self->id, id("string/self"));
+  const std::optional<ResolvedValue> ping = resources.getValue(id("string/ping"));
+  ASSERT_TRUE(ping);
+  EXPECT_EQ(ping->value.kind(), ValueKind::Reference);
+}
+
+// A bag has no value of its own, but a reference to one is a value: the reference.
+TEST_F(ResourcesReferences, ToABagStayReferences) {
+  EXPECT_FALSE(resources.getValue(id("style/S")));
+  EXPECT_FALSE(resources.getValue(id("style/S"), false));
+  EXPECT_FALSE(resources.getValue(id("attr/attr")));
+  for (const char* name : {"style/T", "string/to_style", "string/to_to_style"}) {
+    const std::optional<ResolvedValue> v = resources.getValue(id(name));
+    ASSERT_TRUE(v) << name;
+    EXPECT_EQ(v->value.kind(), ValueKind::Reference) << name;
+    EXPECT_EQ(v->value.ref(), id("style/S")) << name;
+    EXPECT_EQ(v->id, id("style/S")) << name;
+    EXPECT_EQ(v->candidate, resources.candidate(id("style/S"))) << name;
+  }
+}
+
+TEST_F(ResourcesReferences, ToNothingAreNoValue) {
+  EXPECT_FALSE(resources.getValue(0));
+  EXPECT_FALSE(resources.getValue(0x7f7f0000));
+  // What it names has a value in values-land/ alone.
+  EXPECT_FALSE(resources.getValue(id("string/to_land")));
+  EXPECT_TRUE(resources.getValue(id("string/to_land"), false));
+  resources.setConfiguration(dev("land"));
+  EXPECT_EQ(value("string/to_land"), "\"land\" of com.example:string/land");
+}
+
+// The density is of the resource asked for, and not of those it leads to.
+TEST_F(ResourcesReferences, ArePickedForAnotherDensityAtTheFirstAlone) {
+  EXPECT_EQ(value("string/b", kDensityHdpi), "\"b of hdpi\" of com.example:string/b");
+  EXPECT_EQ(value("string/a", kDensityHdpi), "\"text\" of com.example:string/text");
+  EXPECT_EQ(value("string/text", kDensityHdpi), "\"hdpi\" of com.example:string/text");
+}
+
+// The items of a bag, which are of no resource of their own.
+TEST_F(ResourcesReferences, OfAnItemAreFollowed) {
+  const Package& app = *table.package("com.example");
+  const Style& style = app.styles.at(resources.candidate(id("style/S"))->value.index());
+  ASSERT_EQ(style.items.size(), 1u);
+  uint32_t generation = resources.generation() + 1;
+  EXPECT_EQ(said(resources.resolve(app, style.items[0].value, &generation)),
+            "#ffffffff of android:color/white");
+  EXPECT_EQ(generation, resources.generation());
+
+  const std::optional<ResolvedValue> plain = resources.resolve(app, Value::boolean(true));
+  ASSERT_TRUE(plain);
+  EXPECT_EQ(plain->value, Value::boolean(true));
+  EXPECT_EQ(plain->package, &app);
+  EXPECT_EQ(plain->id, 0u);
+  EXPECT_EQ(plain->candidate, nullptr);
+  EXPECT_FALSE(resources.resolve(app, Value::reference(0x7f7f0000)));
+}
+
 // ---- the locale of the device ----------------------------------------------------------------
 
 TEST(ResourcesLocale, TheDevicesOwnWithoutAList) {

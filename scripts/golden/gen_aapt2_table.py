@@ -6,14 +6,18 @@
   golden/aapt2/app_table.txt    the golden app's res/, as com.itechnika.hydroid.golden
   golden/aapt2/table_cases.json small res/ folders, each with what aapt2 dumps of it, or null
                                 where aapt2 rejects it, with the first error it gives
+  golden/aapt2/framework.tsv    framework/res as the package android, the lines of the dump that
+                                name a package, a type or a resource, each resource with a hash
+                                of the lines of its values, as the dump is 20 MB
 
 Each folder is compiled with `aapt2 compile --dir`, which decides what compiles and what fails,
 then each of its files again on its own into a .flat file; these are linked against PLATFORM with
 LINK_FLAGS and dumped with `aapt2 dump resources`. Link takes the .flat files in the order of the
 folder/name each came from and merges them in that order, the order hydroid reads them in too
-(#80). Linked as the one zip compile --dir writes instead, they merge in an order that changes
-with the names in it, so that the first of two values that agree is not the one of the first
-path. Where the zip holds one name twice, as of values-/a.xml and values/a.xml, link takes the
+(#80). Of framework/res, whose 11,199 files would take minutes one by one, they are the ones
+in the zip compile --dir writes, in that order. Linked as that zip itself, they merge in an order
+that changes with the names in it, so that the first of two values that agree is not the one of
+the first path. Where the zip holds one name twice, as of values-/a.xml and values/a.xml, link takes the
 zip as it is and fails on it (#122). The flags turn off what aapt2 link does beyond what the
 folder says, which hydroid's ResourceTable does not do either: versioning styles and XML files,
 removing values of a locale with no default, and removing values another configuration repeats.
@@ -40,6 +44,7 @@ from gen_aapt2_values import BUILD_TOOLS, EXE, HOST, MACHINE, PLATFORM, out_path
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "golden" / "aapt2"
 TABLE_RES = ROOT / "golden" / "table" / "res"
+FRAMEWORK_RES = ROOT / "framework" / "res"
 APP_RES = ROOT / "golden" / "app" / "src" / "main" / "res"
 TABLE_PACKAGE = "com.itechnika.hydroid.table"
 APP_PACKAGE = "com.itechnika.hydroid.golden"
@@ -56,7 +61,14 @@ ANDROID = 'xmlns:android="http://schemas.android.com/apk/res/android"'
 
 def values(body, folder="values"):
     """A case of one values file."""
-    return {f"{folder}/v.xml": f"<resources {XLIFF}>{body}</resources>\n"}
+    # Only a case that has an android: attribute declares it, so that the others stay as they were.
+    android = f" {ANDROID}" if " android:" in body else ""
+    return {f"{folder}/v.xml": f"<resources {XLIFF}{android}>{body}</resources>\n"}
+
+
+def inline(body):
+    """The XML of a file whose root holds `body`, which may have an <aapt:attr>."""
+    return f"<a {ANDROID} {AUTO} xmlns:aapt='http://schemas.android.com/aapt'>{body}</a>"
 
 
 AUTO = 'xmlns:app="http://schemas.android.com/apk/res-auto"'
@@ -474,6 +486,15 @@ CASES = {
     "string-bad-unicode": values("<string name='q'>\\uZZZZ</string>"),
     "string-format": values("<string name='q'>%s %s</string>"),
     "string-format-positional": values("<string name='q'>%1$s %2$s %%</string>"),
+    # A file so named has strings that are not translated, whose format is not looked at.
+    "string-format-donottranslate": {
+        "values/donottranslate.xml": "<resources><string name='q'>%s %s</string></resources>",
+        "values/donottranslate-b.xml": "<resources><string name='b'>%s %s</string></resources>",
+        "values/donottranslateit.xml": "<resources><string name='c'>%s %s</string></resources>"},
+    "string-format-donottranslate-translatable": {
+        "values/donottranslate.xml": "<resources><string name='q' translatable='true'>%s %s</string></resources>"},
+    "string-format-not-donottranslate": {
+        "values/a_donottranslate.xml": "<resources><string name='q'>%s %s</string></resources>"},
     "string-formatted-bad": values("<string name='q' formatted='maybe'>x</string>"),
     "string-translatable-bad": values("<string name='q' translatable='maybe'>x</string>"),
     "string-unbound-tag": values("<string name='q'>a<q:b>x</q:b></string>"),
@@ -1024,10 +1045,484 @@ CASES = {
                           "<symbol type='string' name='s'/>"),
     "java-symbol-missing": values("<java-symbol type='string' name='nope'/>"),
     "java-symbol-bad-type": values("<java-symbol type='strings' name='s'/>"),
+
+    # Groups of <public>s, which take ids one after another from first-id on.
+    "public-group": values("<string name='a'>a</string><string name='b'>b</string>"
+                           "<string name='c'>c</string><string name='d'>d</string>"
+                           "<public-group type='string' first-id='0x7f020003'><public name='c'/>"
+                           "<public name='a'/></public-group>"),
+    # A name of removed_ is left out, and takes an id all the same.
+    "public-group-removed": values("<string name='a'>a</string><string name='b'>b</string>"
+                                   "<string name='c'>c</string>"
+                                   "<public-group type='string' first-id='0x7f010000'><public name='c'/>"
+                                   "<public name='removed_x'/><public name='a'/></public-group>"),
+    "public-group-skipped-children": values("<string name='a'>a</string>"
+                                            "<public-group type='string' first-id='0x7f010002'>text"
+                                            "<skip/><eat-comment/><!-- c --><public name='a'/>"
+                                            "</public-group>"),
+    "public-group-empty": values("<string name='a'>a</string>"
+                                 "<public-group type='string' first-id='0x7f010002'/>"),
+    "public-group-no-type": values("<public-group first-id='0x7f010002'/>"),
+    "public-group-empty-type": values("<public-group type='' first-id='0x7f010002'/>"),
+    "public-group-bad-type": values("<public-group type='strings' first-id='0x7f010002'/>"),
+    "public-group-no-first-id": values("<public-group type='string'/>"),
+    "public-group-bad-first-id": values("<public-group type='string' first-id='12'/>"),
+    "public-group-first-id-type-zero": values("<public-group type='string' first-id='0x7f000000'/>"),
+    "public-group-other-package": values("<string name='a'>a</string>"
+                                         "<public-group type='string' first-id='0x7e010000'>"
+                                         "<public name='a'/></public-group>"),
+    "public-group-child-no-name": values("<public-group type='string' first-id='0x7f010000'>"
+                                         "<public/></public-group>"),
+    "public-group-child-id": values("<string name='a'>a</string>"
+                                    "<public-group type='string' first-id='0x7f010000'>"
+                                    "<public name='a' id='0x7f010000'/></public-group>"),
+    "public-group-child-type": values("<string name='a'>a</string>"
+                                      "<public-group type='string' first-id='0x7f010000'>"
+                                      "<public name='a' type='string'/></public-group>"),
+    "public-group-child-unknown": values("<public-group type='string' first-id='0x7f010000'>"
+                                         "<foo/></public-group>"),
+    "public-group-child-other-namespace": {
+        "values/v.xml": "<resources xmlns:t='urn:t'><string name='a'>a</string>"
+                        "<public-group type='string' first-id='0x7f010000'><t:public name='a'/>"
+                        "</public-group></resources>"},
+    "public-group-child-bad-name": values("<public-group type='string' first-id='0x7f010000'>"
+                                          "<public name='1a'/></public-group>"),
+    "public-group-missing": values("<public-group type='string' first-id='0x7f010000'>"
+                                   "<public name='nope'/></public-group>"),
+    # Unlike a <public type="id">, one in a group defines no id.
+    "public-group-of-ids": values("<public-group type='id' first-id='0x7f010000'>"
+                                  "<public name='i'/></public-group>"),
+    "public-group-of-ids-defined": values("<id name='i'/><id name='h'/>"
+                                          "<public-group type='id' first-id='0x7f010005'>"
+                                          "<public name='i'/></public-group>"),
+    "public-group-id-taken": values("<string name='a'>a</string><string name='b'>b</string>"
+                                    "<public type='string' name='b' id='0x7f010000'/>"
+                                    "<public-group type='string' first-id='0x7f010000'>"
+                                    "<public name='a'/></public-group>"),
+    "public-group-twice-same-name": values("<string name='a'>a</string>"
+                                           "<public-group type='string' first-id='0x7f010000'>"
+                                           "<public name='a'/><public name='a'/></public-group>"),
+    "public-group-past-last-entry": values("<string name='a'>a</string><string name='b'>b</string>"
+                                           "<public-group type='string' first-id='0x7f01fffe'>"
+                                           "<public name='a'/><public name='removed_b'/>"
+                                           "<public name='b'/></public-group>"),
+    "public-group-in-config": values("<string name='a'>a</string>"
+                                     "<public-group type='string' first-id='0x7f010004'>"
+                                     "<public name='a'/></public-group>", "values-land"),
+
+    # Those of a <staging-public-group> are of type ids of their own.
+    "staging-group": values("<string name='a'>a</string><string name='b'>b</string>"
+                            "<string name='s'>s</string><string name='t'>t</string>"
+                            "<staging-public-group type='string' first-id='0x7fff0000'>"
+                            "<public name='t'/><public name='s'/></staging-public-group>"),
+    "staging-group-lower-type-id": values("<string name='a'>a</string><string name='s'>s</string>"
+                                          "<bool name='b'>true</bool>"
+                                          "<staging-public-group type='string' first-id='0x7f010003'>"
+                                          "<public name='s'/></staging-public-group>"),
+    "staging-group-only": values("<string name='s'>s</string>"
+                                 "<staging-public-group type='string' first-id='0x7ff00000'>"
+                                 "<public name='s'/></staging-public-group>"),
+    "staging-group-removed": values("<string name='s'>s</string>"
+                                    "<staging-public-group type='string' first-id='0x7ff00000'>"
+                                    "<public name='removed_s'/><public name='s'/>"
+                                    "</staging-public-group>"),
+    # Each group of a type id of its own: one "Package name=" for each type id of a type.
+    "staging-groups-of-one-type": values("<string name='a'>a</string><string name='s'>s</string>"
+                                         "<string name='t'>t</string><string name='u'>u</string>"
+                                         "<bool name='b'>true</bool><bool name='c'>true</bool>"
+                                         "<staging-public-group type='string' first-id='0x7fff0000'>"
+                                         "<public name='s'/></staging-public-group>"
+                                         "<staging-public-group type='string' first-id='0x7ffe0000'>"
+                                         "<public name='t'/></staging-public-group>"
+                                         "<staging-public-group type='string' first-id='0x7ffd0000'>"
+                                         "<public name='u'/></staging-public-group>"
+                                         "<staging-public-group type='bool' first-id='0x7ffc0000'>"
+                                         "<public name='c'/></staging-public-group>"),
+    "staging-group-referred": values("<attr name='a' format='string'/><attr name='z' format='string'/>"
+                                     "<style name='S'><item name='a'>1</item><item name='z'>2</item></style>"
+                                     "<staging-public-group type='attr' first-id='0x7fff0000'>"
+                                     "<public name='a'/></staging-public-group>"),
+    "staging-group-bad-first-id": values("<staging-public-group type='string' first-id='x'/>"),
+    "staging-group-no-type": values("<staging-public-group first-id='0x7fff0000'/>"),
+    "staging-group-child-id": values("<staging-public-group type='string' first-id='0x7fff0000'>"
+                                     "<public name='a' id='0x7fff0000'/></staging-public-group>"),
+    "staging-group-type-of-other": values("<string name='a'>a</string><bool name='b'>true</bool>"
+                                          "<public type='string' name='a' id='0x7f010000'/>"
+                                          "<staging-public-group type='bool' first-id='0x7f010000'>"
+                                          "<public name='b'/></staging-public-group>"),
+    "staging-group-type-of-other-staged": values("<string name='a'>a</string><bool name='b'>true</bool>"
+                                                 "<staging-public-group type='string' first-id='0x7f010000'>"
+                                                 "<public name='a'/></staging-public-group>"
+                                                 "<staging-public-group type='bool' first-id='0x7f010004'>"
+                                                 "<public name='b'/></staging-public-group>"),
+    "staging-group-type-before-other": values("<string name='a'>a</string><bool name='b'>true</bool>"
+                                              "<staging-public-group type='bool' first-id='0x7f010000'>"
+                                              "<public name='b'/></staging-public-group>"
+                                              "<public type='string' name='a' id='0x7f010000'/>"),
+    "staging-group-type-of-own": values("<string name='a'>a</string><string name='s'>s</string>"
+                                        "<public type='string' name='a' id='0x7f010000'/>"
+                                        "<staging-public-group type='string' first-id='0x7f010004'>"
+                                        "<public name='s'/></staging-public-group>"),
+    "staging-group-type-of-own-before": values("<string name='s'>a</string><string name='a'>s</string>"
+                                               "<public type='string' name='s' id='0x7f010000'/>"
+                                               "<staging-public-group type='string' first-id='0x7f010004'>"
+                                               "<public name='a'/></staging-public-group>"),
+    "staging-group-id-taken": values("<string name='a'>a</string><string name='s'>s</string>"
+                                     "<staging-public-group type='string' first-id='0x7fff0000'>"
+                                     "<public name='a'/></staging-public-group>"
+                                     "<staging-public-group type='string' first-id='0x7fff0000'>"
+                                     "<public name='s'/></staging-public-group>"),
+    "staging-group-then-public": values("<string name='s'>s</string>"
+                                        "<staging-public-group type='string' first-id='0x7fff0000'>"
+                                        "<public name='s'/></staging-public-group>"
+                                        "<public type='string' name='s'/>"),
+    "public-then-staging-group": values("<string name='s'>s</string><public type='string' name='s'/>"
+                                        "<staging-public-group type='string' first-id='0x7fff0000'>"
+                                        "<public name='s'/></staging-public-group>"),
+
+    # Those of a <staging-public-group-final> have the id they had while staged beside their own.
+    # aapt2 writes such an entry by both and, as it reads the APK, takes the one by the staged id
+    # out again, all of it only if it has read it before the alias.
+    "staging-final": values("<string name='a'>a</string><string name='b'>b</string>"
+                            "<public type='string' name='b' id='0x7f010003'/>"
+                            "<staging-public-group-final type='string' first-id='0x7fff0000'>"
+                            "<public name='b'/></staging-public-group-final>"),
+    "staging-final-not-public": values("<string name='a'>a</string><string name='b'>b</string>"
+                                       "<staging-public-group-final type='string' first-id='0x7fff0000'>"
+                                       "<public name='b'/></staging-public-group-final>"),
+    # Not one that nothing defines: aapt2 links it with no error, into an APK it cannot dump.
+    "staging-final-removed": values("<string name='b'>b</string><string name='c'>c</string>"
+                                    "<staging-public-group-final type='string' first-id='0x7fff0000'>"
+                                    "<public name='removed_a'/><public name='b'/>"
+                                    "</staging-public-group-final>"),
+    "staging-final-in-configs": {
+        "values/v.xml": "<resources><string name='a'>a</string><string name='b'>b</string>"
+                        "<string name='c'>c</string><staging-public-group-final type='string'"
+                        " first-id='0x7fff0000'><public name='b'/><public name='c'/>"
+                        "</staging-public-group-final></resources>",
+        "values-land/v.xml": "<resources><string name='b'>b-land</string></resources>",
+        "values-ko/v.xml": "<resources><string name='b'>b-ko</string></resources>"},
+    "staging-final-lower-type-id-in-configs": {
+        "values/v.xml": "<resources><string name='a'>a</string><string name='b'>b</string>"
+                        "<public type='string' name='b' id='0x7f050000'/>"
+                        "<staging-public-group-final type='string' first-id='0x7f010000'>"
+                        "<public name='b'/></staging-public-group-final></resources>",
+        "values-land/v.xml": "<resources><string name='b'>b-land</string></resources>"},
+    # The staged ids of three groups, two of them of one entry in two configurations each.
+    "staging-final-groups-in-configs": {
+        "values/v.xml": "<resources><string name='a'>a</string><string name='b'>b</string>"
+                        "<string name='c'>c</string><string name='d'>d</string>"
+                        "<staging-public-group-final type='string' first-id='0x7fff0000'>"
+                        "<public name='b'/></staging-public-group-final>"
+                        "<staging-public-group-final type='string' first-id='0x7ffe0000'>"
+                        "<public name='c'/></staging-public-group-final>"
+                        "<staging-public-group type='string' first-id='0x7ffd0000'>"
+                        "<public name='d'/></staging-public-group></resources>",
+        "values-land/v.xml": "<resources><string name='b'>b-land</string><string name='c'>c-land"
+                             "</string><string name='d'>d-land</string></resources>"},
+    # An entry staged again, under another id than it had before.
+    "staging-final-and-staged": values("<string name='a'>a</string><string name='b'>b</string>"
+                                       "<staging-public-group-final type='string' first-id='0x7fff0000'>"
+                                       "<public name='b'/></staging-public-group-final>"
+                                       "<staging-public-group type='string' first-id='0x7ffe0000'>"
+                                       "<public name='b'/></staging-public-group>"),
+    "staging-final-and-staged-in-configs": {
+        "values/v.xml": "<resources><string name='a'>a</string><string name='b'>b</string>"
+                        "<staging-public-group-final type='string' first-id='0x7ffe0000'>"
+                        "<public name='b'/></staging-public-group-final>"
+                        "<staging-public-group type='string' first-id='0x7fff0000'>"
+                        "<public name='b'/></staging-public-group></resources>",
+        "values-land/v.xml": "<resources><string name='b'>b-land</string></resources>"},
+    "staging-final-id-taken": values("<string name='a'>a</string><string name='b'>b</string>"
+                                     "<staging-public-group type='string' first-id='0x7fff0000'>"
+                                     "<public name='a'/></staging-public-group>"
+                                     "<staging-public-group-final type='string' first-id='0x7fff0000'>"
+                                     "<public name='b'/></staging-public-group-final>"),
+    "staging-final-own-type-id": values("<string name='b'>b</string>"
+                                        "<public type='string' name='b' id='0x7f010000'/>"
+                                        "<staging-public-group-final type='string' first-id='0x7f010000'>"
+                                        "<public name='b'/></staging-public-group-final>"),
+    # The last one stays: aapt2 prints an error for two that differ in two files, and links on.
+    "staging-final-twice": values("<string name='b'>b</string>"
+                                  "<staging-public-group-final type='string' first-id='0x7fff0000'>"
+                                  "<public name='b'/></staging-public-group-final>"
+                                  "<staging-public-group-final type='string' first-id='0x7ffe0000'>"
+                                  "<public name='b'/></staging-public-group-final>"),
+    "staging-final-twice-in-files": {
+        "values/a.xml": "<resources><string name='b'>b</string>"
+                        "<staging-public-group-final type='string' first-id='0x7fff0000'>"
+                        "<public name='b'/></staging-public-group-final></resources>",
+        "values/b.xml": "<resources>"
+                        "<staging-public-group-final type='string' first-id='0x7ffe0000'>"
+                        "<public name='b'/></staging-public-group-final></resources>"},
+
+    # XML in an <aapt:attr>, which compile makes a file of its own.
+    "inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
+    "inline-attrs": {"drawable-land/d.xml": inline("<b><aapt:attr name='android:drawable'><shape/>"
+                                                   "</aapt:attr></b><c><aapt:attr name='x'><shape/>"
+                                                   "</aapt:attr><aapt:attr name='app:y'><shape/>"
+                                                   "</aapt:attr></c>"),
+                     **values("<attr name='y' format='reference'/>")},
+    "inline-attr-nested": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><b><aapt:attr name='x'><c/></aapt:attr><aapt:attr name='y'>"
+        "<d><aapt:attr name='z'><e/></aapt:attr></d></aapt:attr></b></aapt:attr>"
+        "<aapt:attr name='y'><f/></aapt:attr>")},
+    "inline-attr-in-layout": {"layout/l.xml": inline("<aapt:attr name='x'><b/></aapt:attr>")},
+    "inline-attr-in-xml-folder": {"xml/x.txt": inline("<aapt:attr name='x'><b/></aapt:attr>")},
+    "inline-attr-in-raw": {"raw/r.xml": inline("<aapt:attr name='x'><b/></aapt:attr>")},
+    "inline-attr-in-color": {"color/c.xml": inline("<aapt:attr name='x'><b/></aapt:attr>")},
+    "inline-attr-comments": {"drawable/d.xml": inline("<aapt:attr name='x'> <!-- c -->\n<b/> <!-- d -->"
+                                                      "</aapt:attr>")},
+    "inline-attr-text": {"drawable/d.xml": inline("<aapt:attr name='x'>text<b/></aapt:attr>")},
+    "inline-attr-two-roots": {"drawable/d.xml": inline("<aapt:attr name='x'><b/><c/></aapt:attr>")},
+    "inline-attr-no-name": {"drawable/d.xml": inline("<aapt:attr><b/></aapt:attr>")},
+    "inline-attr-namespaced-name": {"drawable/d.xml": inline("<aapt:attr android:name='x'><b/></aapt:attr>")},
+    "inline-attr-unknown-prefix": {"drawable/d.xml": inline("<aapt:attr name='foo:x'><b/></aapt:attr>")},
+    "inline-attr-own-prefix": {"drawable/d.xml": inline(
+        "<aapt:attr xmlns:p='http://schemas.android.com/apk/res/android' name='p:drawable'><b/></aapt:attr>")},
+    "inline-attr-parent-prefix": {"drawable/d.xml": inline(
+        "<b xmlns:p='http://schemas.android.com/apk/res/android'>"
+        "<aapt:attr name='p:drawable'><b/></aapt:attr></b>")},
+    "inline-attr-is-root": {"drawable/d.xml": "<aapt:attr xmlns:aapt='http://schemas.android.com/aapt' name='x'>"
+                                              "<b/></aapt:attr>"},
+    "inline-attr-already-there": {"drawable/d.xml": inline("<b x='1'><aapt:attr name='x'><b/></aapt:attr></b>")},
+    "inline-attr-attribute-missing": {"drawable/d.xml": inline("<aapt:attr name='app:nope'><b/></aapt:attr>")},
+    "inline-attr-attribute-not-reference": {
+        "drawable/d.xml": inline("<aapt:attr name='app:n'><b/></aapt:attr>"),
+        **values("<attr name='n' format='integer'/>")},
+    "inline-attr-name-exists": {"drawable/d.xml": inline("<aapt:attr name='x'><b/></aapt:attr>"),
+                                **values("<item type='drawable' name='$d__0'>@null</item>")},
+    "inline-attr-referred": {"drawable/d.xml": inline("<aapt:attr name='x'><b/></aapt:attr>"),
+                             **values("<item type='drawable' name='r'>@drawable/$d__0</item>")},
+    # The ids of the whole file come first, and so do the errors of theirs.
+    "inline-attr-ids": {"drawable/d.xml": inline("<aapt:attr name='x'><b y='@+id/inner'/></aapt:attr>"
+                                                 "<c y='@+id/after'/>")},
+    "inline-attr-bad-id-after-text": {"drawable/d.xml": inline("<aapt:attr name='x'>text</aapt:attr>"
+                                                               "<c y='@+id/1bad'/>")},
+    "inline-attr-missing-reference": {"drawable/d.xml": inline("<aapt:attr name='x'>"
+                                                               "<b y='@string/missing'/></aapt:attr>")},
+    # The file it becomes keeps of the xmlns outside it those of the root alone.
+    "inline-attr-root-prefix": {"drawable/d.xml": inline("<aapt:attr name='x'><b y='@app:string/s'/></aapt:attr>"),
+                                **values("<string name='s'>s</string>")},
+    "inline-attr-prefix-on-its-root": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><b xmlns:p='http://schemas.android.com/apk/res/com.probe' y='@p:string/s'/></aapt:attr>"),
+        **values("<string name='s'>s</string>")},
+    "inline-attr-prefix-in-it": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><b><c xmlns:p='http://schemas.android.com/apk/res/com.probe' y='@p:string/s'/></b>"
+        "</aapt:attr>"),
+        **values("<string name='s'>s</string>")},
+    "inline-attr-prefix-between": {"drawable/d.xml": inline(
+        "<e xmlns:p='http://schemas.android.com/apk/res/com.probe'>"
+        "<aapt:attr name='x'><b y='@p:string/s'/></aapt:attr></e>"),
+        **values("<string name='s'>s</string>")},
+
+    # android:featureFlag, of the flags com.probe.on, which is on, and com.probe.off.
+    "flag": values("<string name='a' android:featureFlag='com.probe.on'>on</string>"
+                   "<string name='b' android:featureFlag='!com.probe.off'>not off</string>"
+                   "<string name='c' android:featureFlag=''>none</string>"),
+    "flag-unknown": values("<string name='a' android:featureFlag='com.probe.what'>a</string>"),
+    "flag-unknown-negated": values("<string name='a' android:featureFlag='!com.probe.what'>a</string>"),
+    "flag-spaces": values("<string name='a' android:featureFlag=' com.probe.on&#10;'>a</string>"
+                          "<string name='b' android:featureFlag=' !com.probe.off '>b</string>"
+                          "<string name='c' android:featureFlag=' '>c</string>"),
+    "flag-space-in": values("<string name='a' android:featureFlag='! com.probe.off'>a</string>"),
+    "flag-negated-nothing": values("<string name='a' android:featureFlag='!'>a</string>"),
+    "flag-off-twice-with-spaces": values("<string name='a' android:featureFlag=' com.probe.off'>1</string>"
+                                         "<string name='a' android:featureFlag='com.probe.off '>2</string>"),
+    "flag-off-twice-negated": values("<string name='a' android:featureFlag='!com.probe.on'>1</string>"
+                                     "<string name='a' android:featureFlag='!com.probe.on'>2</string>"),
+    "flag-no-namespace": values("<string name='a' featureFlag='com.probe.what'>a</string>"),
+    "flag-off-alone": values("<string name='a' android:featureFlag='com.probe.off'>a</string>"
+                             "<string name='b'>b</string>"),
+    "flag-off-alone-of-its-type": values("<bool name='a' android:featureFlag='com.probe.off'>true</bool>"
+                                         "<string name='b'>b</string>"),
+    "flag-off-everything": values("<string name='a' android:featureFlag='com.probe.off'>a</string>"),
+    "flag-and-default": values("<string name='a'>default</string>"
+                               "<string name='a' android:featureFlag='com.probe.on'>on</string>"
+                               "<string name='b' android:featureFlag='com.probe.on'>on</string>"
+                               "<string name='b'>default</string>"
+                               "<string name='c' android:featureFlag='com.probe.off'>off</string>"
+                               "<string name='c'>default</string><string name='d'>default</string>"
+                               "<string name='d' android:featureFlag='com.probe.off'>off</string>"),
+    "flag-on-twice": values("<string name='a' android:featureFlag='com.probe.on'>1</string>"
+                            "<string name='a' android:featureFlag='!com.probe.off'>2</string>"),
+    "flag-off-twice": values("<string name='a' android:featureFlag='com.probe.off'>1</string>"
+                             "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
+    "flag-off-twice-other-flags": values("<string name='a' android:featureFlag='com.probe.off'>1</string>"
+                                         "<string name='a' android:featureFlag='!com.probe.on'>2</string>"),
+    "flag-off-twice-with-default": values("<string name='a'>default</string>"
+                                          "<string name='a' android:featureFlag='com.probe.off'>1</string>"
+                                          "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
+    "flag-off-twice-in-files": {
+        "values/a.xml": f"<resources {ANDROID}><string name='b'>b</string>"
+                        "<string name='a' android:featureFlag='com.probe.off'>1</string></resources>",
+        "values/b.xml": f"<resources {ANDROID}>"
+                        "<string name='a' android:featureFlag='com.probe.off'>2</string></resources>"},
+    "flag-in-files": {
+        "values/a.xml": f"<resources {ANDROID}><string name='a'>1</string><string name='b'"
+                        " android:featureFlag='com.probe.on'>1</string></resources>",
+        "values/b.xml": f"<resources {ANDROID}><string name='b'>2</string><string name='a'"
+                        " android:featureFlag='com.probe.on'>2</string></resources>"},
+    "flag-in-config": {
+        "values/a.xml": "<resources><string name='a'>1</string></resources>",
+        "values-land/a.xml": f"<resources {ANDROID}><string name='a' android:featureFlag='com.probe.off'>"
+                             "2</string></resources>"},
+    # A value of a flag that is off is linked with the others.
+    "flag-off-ref-missing": values("<string name='b'>b</string>"
+                                   "<string name='a' android:featureFlag='com.probe.off'>@string/nope</string>"),
+    "flag-off-beside-default-ref-missing": values(
+        "<string name='a'>a</string>"
+        "<string name='a' android:featureFlag='com.probe.off'>@string/nope</string>"),
+    "flag-off-referred": values("<string name='a' android:featureFlag='com.probe.off'>a</string>"
+                                "<string name='b'>@string/a</string>"),
+    # Not so by an XML file, which is linked once it is gone.
+    "flag-off-referred-in-xml": layout("x='@string/a'",
+                                       "<string name='a' android:featureFlag='com.probe.off'>a</string>"),
+    "flag-off-declared-public": values("<string name='a' android:featureFlag='com.probe.off'>a</string>"
+                                       "<string name='b'>b</string><public type='string' name='a'/>"),
+    "flag-off-product": values("<string name='a' product='tablet' android:featureFlag='com.probe.off'>t</string>"
+                               "<string name='b'>b</string>"),
+    "flag-off-default-product": values("<string name='a' android:featureFlag='com.probe.off'>t</string>"
+                                       "<string name='a' product='default'>b</string>"),
+    "flag-style-items": values("<attr name='x' format='string'/><attr name='y' format='string'/>"
+                               "<style name='S'><item name='x' android:featureFlag='com.probe.off'>off</item>"
+                               "<item name='y' android:featureFlag='com.probe.on'>on</item></style>"
+                               "<style name='T'><item name='x'>none</item>"
+                               "<item name='x' android:featureFlag='com.probe.on'>on</item></style>"),
+    "flag-style-item-unknown": values("<attr name='x' format='string'/><style name='S'>"
+                                      "<item name='x' android:featureFlag='com.probe.what'>x</item></style>"),
+    "flag-off-style-item-missing": values("<style name='S'><item name='nope' android:featureFlag='com.probe.off'>"
+                                          "@string/nope</item></style>"),
+    "flag-array-items": values("<string-array name='a'><item>1</item>"
+                               "<item android:featureFlag='com.probe.off'>off</item>"
+                               "<item android:featureFlag='com.probe.on'>on</item></string-array>"
+                               "<integer-array name='b'><item android:featureFlag='com.probe.off'>1</item>"
+                               "</integer-array>"),
+    "flag-array-item-unknown": values("<string-array name='a'><item android:featureFlag='com.probe.what'>x</item>"
+                                      "</string-array>"),
+    "flag-off-array-item-ref-missing": values("<string-array name='a'><item android:featureFlag='com.probe.off'>"
+                                              "@string/nope</item></string-array>"),
+    "flag-plurals-item": values("<plurals name='p'><item quantity='one' android:featureFlag='com.probe.off'>1</item>"
+                                "<item quantity='other'>o</item></plurals>"),
+    "flag-on-bags": values("<attr name='x' format='string' android:featureFlag='com.probe.on'/>"
+                           "<style name='S' android:featureFlag='com.probe.off'><item name='x'>1</item></style>"
+                           "<style name='S'><item name='x'>2</item></style>"
+                           "<integer-array name='a' android:featureFlag='com.probe.on'><item>1</item></integer-array>"
+                           "<integer-array name='a'><item>2</item></integer-array>"),
+    "flag-attr-off": values("<attr name='x' format='string' android:featureFlag='com.probe.off'/>"
+                            "<string name='s'>s</string>"),
+    "flag-attr-off-with-enum": values("<attr name='x' android:featureFlag='com.probe.off'>"
+                                      "<enum name='e' value='1'/></attr><string name='s'>s</string>"),
+    "flag-id": values("<id name='i' android:featureFlag='com.probe.off'/>"
+                      "<item type='id' name='j' android:featureFlag='com.probe.on'/>"
+                      "<string name='s' android:featureFlag='com.probe.off'>@+id/made</string>"),
+    "flag-public-id": values("<public type='id' name='i' android:featureFlag='com.probe.off'/>"
+                             "<string name='s'>s</string>"),
+    "flag-styleable": values("<declare-styleable name='S' android:featureFlag='com.probe.off'>"
+                             "<attr name='x' format='string'/></declare-styleable>"),
+    "flag-xml-element": layout("android:featureFlag='com.probe.on'"),
+
+    # The package android: its attrs that are not public are of a type of their own, once any is.
+    "android-private-attrs": values(
+        "<attr name='a' format='string'/><attr name='b' format='string'/><attr name='c'/>"
+        "<style name='S'><item name='a'>1</item><item name='b'>2</item></style>"
+        "<item type='string' name='s'>?attr/b</item><item type='string' name='t'>?attr/a</item>"
+        "<declare-styleable name='D'><attr name='a'/><attr name='b'/></declare-styleable>"
+        "<bool name='z'>true</bool><public type='attr' name='b'/>"),
+    "android-private-attrs-of-given-ids": values(
+        "<attr name='a' format='string'/><attr name='b' format='string'/><attr name='c'/>"
+        "<public type='attr' name='b' id='0x01010005'/>"),
+    "android-all-attrs-public": values("<attr name='a'/><attr name='b'/><public type='attr' name='a'/>"
+                                       "<public type='attr' name='b'/><bool name='z'>true</bool>"),
+    "android-no-attr-public": values("<attr name='a'/><attr name='b'/><java-symbol type='attr' name='b'/>"
+                                     "<bool name='z'>true</bool>"),
+    "android-private-attr-by-type": values("<attr name='a'/><attr name='b'/><public type='attr' name='b'/>"
+                                           "<item type='string' name='s'>@^attr-private/a</item>"),
+    "android-public-attr-by-private-type": values(
+        "<attr name='a'/><attr name='b'/><public type='attr' name='b'/>"
+        "<item type='string' name='s'>@^attr-private/b</item>"),
+    "android-private-attr-not-an-attr": values(
+        "<attr name='b'/><public type='attr' name='b'/><string name='x'>x</string>"
+        "<item type='attr' name='a'>@string/x</item><style name='S'><item name='a'>1</item></style>"),
+    "android-private-attr-in-xml": {
+        "layout/l.xml": f"<a {ANDROID} android:a='x' android:b='1' android:c='1'/>",
+        **values("<attr name='a' format='string'/><attr name='b' format='integer'/>"
+                 "<attr name='c' format='integer'/><public type='attr' name='b'/>")},
+    "android-private-attr-in-xml-text": {
+        "layout/l.xml": f"<a {ANDROID} android:a='x'/>",
+        **values("<attr name='a' format='integer'/><attr name='b' format='integer'/>"
+                 "<public type='attr' name='b'/>")},
+    "android-staged-attrs": values(
+        "<attr name='a'/><attr name='b'/><attr name='c'/><attr name='d'/>"
+        "<public-group type='attr' first-id='0x01010000'><public name='c'/></public-group>"
+        "<staging-public-group type='attr' first-id='0x01ff0000'><public name='a'/></staging-public-group>"
+        "<staging-public-group-final type='attr' first-id='0x01fe0000'><public name='c'/>"
+        "</staging-public-group-final>"),
+    "private-attrs-of-an-app": values("<attr name='a'/><attr name='b'/><public type='attr' name='b'/>"),
+
+    # An app that names what is in the framework, which it links against.
+    "framework-id-made": layout("android:id='@+android:id/gen'"),
+    "framework-id": layout("android:id='@+android:id/text1' x='@android:id/text1'"),
+    "framework-attr-missing": layout("android:nosuchattr='1'"),
+    "framework-attr-text": layout("android:layout_width='foo'"),
+    "framework-attrs": layout("android:layout_width='match_parent' android:layout_height='10dp' "
+                              "android:text='@android:string/ok' android:textColor='?android:attr/textColorPrimary' "
+                              "android:background='?android:selectableItemBackground' "
+                              "android:gravity='center_vertical|start' android:inputType='text'"),
+    "framework-missing": layout("x='@android:string/nosuch'"),
+    "framework-attr-ref-missing": layout("x='?android:attr/nosuch'"),
+    "framework-private": layout("x='@android:string/whichApplication'"),
+    "framework-private-reference": layout("x='@*android:string/whichApplication'"),
+    "framework-values": values(
+        "<string name='s'>@android:string/ok</string><color name='c'>@android:color/white</color>"
+        "<color name='d'>?android:attr/colorAccent</color><drawable name='e'>@android:drawable/ic_delete</drawable>"
+        "<string name='p'>@*android:string/whichApplication</string>"),
+    "framework-private-attr": values("<item type='string' name='s'>"
+                                     "@*android:^attr-private/textEditSuggestionContainerLayout</item>"
+                                     "<item type='string' name='t'>"
+                                     "@*android:attr/textEditSuggestionContainerLayout</item>"),
+    # A reference to an attribute takes no * for a private one: of a values file link drops it, and
+    # in an XML file it is the package's.
+    "framework-private-attr-ref": values("<item type='string' name='u'>"
+                                         "?*android:attr/textEditSuggestionContainerLayout</item>"),
+    "framework-star-attr-ref": values("<item type='string' name='s'>?*android:attr/colorAccent</item>"
+                                      "<item type='string' name='t'>?*android:colorAccent</item>"),
+    "framework-star-attr-ref-xml": layout("x='?*android:attr/colorAccent'"),
+    "framework-private-attr-as-public": values("<item type='string' name='s'>"
+                                               "?android:attr/textEditSuggestionContainerLayout</item>"),
+    "framework-values-missing": values("<string name='s'>@android:string/nosuch</string>"),
+    "framework-values-private": values("<string name='s'>@android:string/whichApplication</string>"),
+    "framework-style": values(
+        "<style name='S' parent='@android:style/Theme.Material.Light'>"
+        "<item name='android:windowBackground'>@android:color/white</item>"
+        "<item name='android:windowNoTitle'>true</item><item name='android:textSize'>14sp</item>"
+        "<item name='android:gravity'>top|left</item><item name='android:orientation'>vertical</item>"
+        "<item name='android:colorAccent'>#f00</item></style>"
+        "<style name='T' parent='android:Theme'/><style name='S.U'><item name='android:text'>it\\'s</item></style>"),
+    "framework-style-parent-missing": values("<style name='S' parent='android:Nope'/>"),
+    "framework-style-parent-private": values("<style name='S' parent='android:Theme.Material.BaseDialog'/>"),
+    "framework-style-attr-missing": values("<style name='S'><item name='android:nosuch'>1</item></style>"),
+    "framework-style-enum": values("<style name='S'><item name='android:orientation'>sideways</item></style>"),
+    "framework-styleable": values("<declare-styleable name='V'><attr name='android:text'/><attr name='own'/>"
+                                  "<attr name='android:id'/></declare-styleable><attr name='own'/>"),
+    "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
+    "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
+    # By an id it had while staged a resource is not named; by its name it has its own.
+    "framework-staged-attr": values("<item type='string' name='s'>?android:attr/shouldUseDefaultUnfoldTransition</item>"),
 }
 
 
-def ordered_flats(aapt2: Path, res: Path, out: Path, compiled: set) -> list:
+# The flags every case may name.
+CASE_FLAGS = {"com.probe.on": True, "com.probe.off": False}
+# The cases that are the package android, id 0x01, linked against nothing.
+ANDROID_CASES = {name for name in CASES if name.startswith("android-")}
+# The cases for which the C++ test loads framework/res first. aapt2 links every case but those of
+# android against PLATFORM's android.jar, which has the same resources, but hydroid takes the others
+# without it, as an app that names nothing in android needs none, and reading it takes time.
+FRAMEWORK_CASES = {name for name in CASES if name.startswith("framework-")}
+
+
+def ordered_flats(aapt2: Path, res: Path, out: Path, compiled: set, flags: dict) -> list:
     """The .flat file of each file of `res` that compile --dir made one of (`compiled`, the names
     in its zip), each compiled again on its own into a folder of its own, in the order of the
     folder/name it came from, which link merges them in. aapt2 names each, so that a folder that
@@ -1042,7 +1537,8 @@ def ordered_flats(aapt2: Path, res: Path, out: Path, compiled: set) -> list:
     for i, rel in enumerate(sources):
         dest = out / str(i)
         dest.mkdir(parents=True)
-        if subprocess.run([str(aapt2), "compile", str(res / rel), "-o", str(dest)],
+        if subprocess.run([str(aapt2), "compile", *flags_option(flags), str(res / rel),
+                           "-o", str(dest)],
                           capture_output=True).returncode != 0:
             continue
         for flat in dest.iterdir():
@@ -1084,12 +1580,31 @@ def aapt2_errors(stderr: str) -> list:
     return errors
 
 
-def link_dump(aapt2: Path, jar: Path, res: Path, package: str, work: Path):
-    """Compiles and links `res`: (the dump, None), or (None, the first error)."""
+def flags_option(flags: dict) -> list:
+    """--feature-flags for both commands. Read-only (ro), as aapt2 resolves only those: another it
+    leaves in the table for the app to read."""
+    if not flags:
+        return []
+    return ["--feature-flags", ",".join(f"{name}:ro={str(on).lower()}" for name, on in flags.items())]
+
+
+def dump_of(aapt2: Path, apk: Path) -> str:
+    dump = subprocess.run([str(aapt2), "dump", "resources", str(apk)], check=True,
+                          capture_output=True, text=True, encoding="utf-8").stdout
+    dump = dump.replace("\r", "")
+    if not dump.startswith("Binary APK\n"):
+        sys.exit(f"unexpected dump of {apk}:\n{dump}")
+    return dump[len("Binary APK\n"):]
+
+
+def link_dump(aapt2: Path, jar, res: Path, package: str, work: Path, flags: dict = {}):
+    """Compiles and links `res`, against `jar` unless None: (the dump, None), or (None, the first
+    error)."""
     work.mkdir(parents=True, exist_ok=True)
     # A zip, which fails on two files that compile to the same .flat name, as a folder would not.
     archive = work / "c.zip"
-    result = subprocess.run([str(aapt2), "compile", "--dir", str(res), "-o", str(archive)],
+    result = subprocess.run([str(aapt2), "compile", *flags_option(flags), "--dir", str(res),
+                             "-o", str(archive)],
                             capture_output=True, text=True, encoding="utf-8")
     if result.returncode == 0:
         manifest = work / "AndroidManifest.xml"
@@ -1102,22 +1617,18 @@ def link_dump(aapt2: Path, jar: Path, res: Path, package: str, work: Path):
         if len(set(names)) == len(names):
             # Relative to the folder of .flat files, so that a large res/ stays within Windows's
             # limit on the length of a command line.
-            order = ordered_flats(aapt2, res, flats, set(names))
+            order = ordered_flats(aapt2, res, flats, set(names), flags)
         else:
             # Two files that compile to one name, as values-/a.xml and values/a.xml: link takes
             # the zip as it is and fails on it (#122).
             flats.mkdir(parents=True)
             order = [str(archive)]
-        result = subprocess.run([str(aapt2), "link", "-I", str(jar), "--manifest", str(manifest),
-                                 *LINK_FLAGS, "-o", str(apk), *order],
+        against = ["-I", str(jar)] if jar else []
+        result = subprocess.run([str(aapt2), "link", *against, "--manifest", str(manifest),
+                                 *LINK_FLAGS, *flags_option(flags), "-o", str(apk), *order],
                                 capture_output=True, text=True, encoding="utf-8", cwd=flats)
         if result.returncode == 0:
-            dump = subprocess.run([str(aapt2), "dump", "resources", str(apk)], check=True,
-                                  capture_output=True, text=True, encoding="utf-8").stdout
-            dump = dump.replace("\r", "")
-            if not dump.startswith("Binary APK\n"):
-                sys.exit(f"unexpected dump of {res}:\n{dump}")
-            return dump[len("Binary APK\n"):], None
+            return dump_of(aapt2, apk), None
     errors = aapt2_errors(result.stderr)
     if not errors:
         sys.exit(f"aapt2 failed on {res} with no error:\n{result.stderr}")
@@ -1131,7 +1642,101 @@ def run_case(aapt2: Path, jar: Path, tmp: Path, name: str):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode("utf-8"))
     res.mkdir(parents=True, exist_ok=True)
-    return link_dump(aapt2, jar, res, CASE_PACKAGE, tmp / name / "out")
+    if name in ANDROID_CASES:
+        return link_dump(aapt2, None, res, "android", tmp / name / "out", CASE_FLAGS)
+    return link_dump(aapt2, jar, res, CASE_PACKAGE, tmp / name / "out", CASE_FLAGS)
+
+
+def framework_flags() -> dict:
+    """The flags ResourceTable::addFramework gives framework/res, of ResourceTable.cpp."""
+    source = (ROOT / "src" / "core" / "ResourceTable.cpp").read_text(encoding="utf-8")
+    found = re.search(r"options\.featureFlags = \{(.*?)\n  \};", source, re.S)
+    flags = dict(re.findall(r'\{"([^"]+)", (true|false)\}', found[1])) if found else {}
+    if not flags:
+        sys.exit("no feature flags in ResourceTable.cpp")
+    return {name: on == "true" for name, on in flags.items()}
+
+
+def framework_dump(aapt2: Path, work: Path) -> str:
+    """What aapt2 dumps of framework/res, as the package android."""
+    work.mkdir(parents=True, exist_ok=True)
+    flags = flags_option(framework_flags())
+    archive = work / "c.zip"
+    subprocess.run([str(aapt2), "compile", *flags, "--dir", str(FRAMEWORK_RES), "-o", str(archive)],
+                   check=True)
+    flats = work / "flat"
+    with zipfile.ZipFile(archive) as z:
+        names = z.namelist()
+        if len(set(names)) != len(names):
+            sys.exit("two files of framework/res compile to one name")
+        z.extractall(flats)
+    # Link takes an <adaptive-icon> only from API 26 on, and with --min-sdk-version it takes the
+    # versions up to that off the configurations (VersionCollapser), so the few files of one are
+    # compiled again with another root. The dump says no more of a file than its path and type.
+    icons = work / "icons"
+    for file in FRAMEWORK_RES.glob("drawable*/*.xml"):
+        text = file.read_text(encoding="utf-8")
+        if "<adaptive-icon" in text:
+            icon = icons / file.parent.name / file.name
+            icon.parent.mkdir(parents=True, exist_ok=True)
+            icon.write_text(re.sub(r"(</?)adaptive-icon\b", r"\1icon", text), encoding="utf-8")
+    subprocess.run([str(aapt2), "compile", *flags, "--dir", str(icons), "-o", str(work / "i.zip")],
+                   check=True)
+    with zipfile.ZipFile(work / "i.zip") as z:
+        if not set(z.namelist()) <= set(names):
+            sys.exit("an <adaptive-icon> compiles to another name")
+        z.extractall(flats)
+
+    def source(flat: str) -> bytes:
+        # "values-land_a.arsc.flat" of values-land/a.xml, "drawable_a.xml.flat" of drawable/a.xml.
+        folder, _, name = flat[:-len(".flat")].partition("_")
+        if folder.partition("-")[0] == "values":
+            name = name[:-len(".arsc")] + ".xml"
+        if not (FRAMEWORK_RES / folder / name).is_file():
+            sys.exit(f"{flat} is not of a file of framework/res")
+        return f"{folder}/{name}".encode()
+
+    # In a file, as they would not fit in a command line.
+    (work / "flats.txt").write_text("\n".join(sorted(names, key=source)), encoding="utf-8")
+    manifest = work / "AndroidManifest.xml"
+    manifest.write_text('<manifest package="android"/>\n')
+    apk = work / "out.apk"
+    subprocess.run([str(aapt2), "link", "--manifest", str(manifest), *LINK_FLAGS, *flags,
+                    "-o", str(apk), "@" + str(work / "flats.txt")], check=True, cwd=flats)
+    return dump_of(aapt2, apk)
+
+
+def fnv1a(text: str) -> str:
+    """The 64-bit FNV-1a hash of `text` as UTF-8, which Aapt2TableTest takes too."""
+    h = 0xcbf29ce484222325
+    for byte in text.encode("utf-8"):
+        h = (h ^ byte) * 0x100000001b3 & 0xffffffffffffffff
+    return f"{h:016x}"
+
+
+def digest(dump: str) -> str:
+    """The lines of `dump` down to its resources, each of those with fnv1a() of the lines below it
+    after a tab, and none of the lines themselves."""
+    out = []
+    body = None  # the lines below the last resource, if any
+
+    def close():
+        if body is not None:
+            out[-1] += "\t" + fnv1a("".join(body))
+
+    for line in dump.splitlines(keepends=True):
+        # A string can have lines of its own, which start with no indent or any: only what a
+        # resource, type or package starts with, indent and all, ends the lines of one.
+        if re.match(r"Package name=|  type \S+ id=|    resource 0x[0-9a-f]{8} ", line):
+            close()
+            out.append(line.rstrip("\n"))
+            body = [] if line.startswith("    resource ") else None
+        elif body is None:
+            sys.exit(f"unexpected line in the dump: {line}")
+        else:
+            body.append(line)
+    close()
+    return "\n".join(out) + "\n"
 
 
 def write_dump(path: Path, dump: str) -> None:
@@ -1145,6 +1750,7 @@ def main() -> None:
     table_out = out_path(GOLDEN / "table.txt")
     app_out = out_path(GOLDEN / "app_table.txt")
     cases_out = out_path(GOLDEN / "table_cases.json")
+    framework_out = out_path(GOLDEN / "framework.tsv")
     tools, jar = sdk_tools("aapt2")
     aapt2 = tools / f"aapt2{EXE}"
 
@@ -1157,6 +1763,8 @@ def main() -> None:
                 sys.exit(f"aapt2 rejects {res.relative_to(ROOT)}: {error}")
             write_dump(out, dump)
             print(f"wrote {out.relative_to(ROOT)}")
+        write_dump(framework_out, digest(framework_dump(aapt2, tmp / "framework")))
+        print(f"wrote {framework_out.relative_to(ROOT)}")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             results = dict(zip(CASES, pool.map(lambda n: run_case(aapt2, jar, tmp, n), CASES)))
 
@@ -1164,11 +1772,16 @@ def main() -> None:
     with open(cases_out, "w", encoding="utf-8", newline="\n") as out:
         # One case a line, so that a change shows as the cases it changes.
         out.write(f'{{"generated": {json.dumps(HEADER)},\n "package": "{CASE_PACKAGE}",\n'
+                  f' "flags": {json.dumps(CASE_FLAGS)},\n'
                   ' "cases": [\n')
         rows = []
         for name, files in CASES.items():
             dump, error = results[name]
             row = {"name": name, "files": files, "aapt2": dump}
+            if name in ANDROID_CASES:
+                row["package"] = "android"
+            if name in FRAMEWORK_CASES:
+                row["framework"] = True
             if error:
                 row["error"] = error
             rows.append("  " + json.dumps(row, ensure_ascii=False))

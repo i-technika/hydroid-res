@@ -6,19 +6,24 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
 #include <vector>
 
+#include "Framework.h"
 #include "TempDir.h"
 #include "hydroid/res/ResourceTable.h"
 
 namespace hydroid::res {
 namespace {
 
+using test::frameworkTable;
 using test::TempDir;
 
 std::string readFile(const char* path) {
@@ -72,6 +77,12 @@ std::string dumpOf(const ResourceTable& table) {
   return out.str();
 }
 
+std::string dumpOf(const Package& package) {
+  std::ostringstream out;
+  dump(out, package);
+  return out.str();
+}
+
 void expectDumpsLikeAapt2(const char* res, const char* package, const char* golden) {
   ResourceTable table;
   std::vector<Diagnostic> errors;
@@ -88,6 +99,68 @@ TEST(Aapt2Table, GoldenTableDumpsLikeAapt2) {
 TEST(Aapt2Table, GoldenAppDumpsLikeAapt2) {
   expectDumpsLikeAapt2(HYDROID_TEST_RES_DIR, "com.itechnika.hydroid.golden",
                        HYDROID_AAPT2_APP_TABLE);
+}
+
+// A resource of a dump: its line, or that of a package or type, and the lines below it, of its
+// values.
+struct DumpedResource {
+  std::string line;
+  std::string body;
+};
+
+// `text`, a dump, by the resources in it, as gen_aapt2_table.py's digest() takes it apart.
+std::vector<DumpedResource> resourcesOf(const std::string& text) {
+  const auto startsWith = [](const std::string& line, const char* prefix) {
+    return line.rfind(prefix, 0) == 0;
+  };
+  std::vector<DumpedResource> out;
+  for (const std::string& line : lines(text)) {
+    if (startsWith(line, "Package name=") || startsWith(line, "    resource 0x") ||
+        (startsWith(line, "  type ") && line.find(" id=") != std::string::npos)) {
+      out.push_back({line, {}});
+    } else if (out.empty()) {
+      ADD_FAILURE() << "the dump starts with no package: " << line;
+      return out;
+    } else {
+      out.back().body += line + "\n";
+    }
+  }
+  return out;
+}
+
+// The 64-bit FNV-1a hash of `text`, as gen_aapt2_table.py's fnv1a() writes it.
+std::string fnv1a(const std::string& text) {
+  uint64_t h = 0xcbf29ce484222325u;
+  for (const char c : text) h = (h ^ static_cast<unsigned char>(c)) * 0x100000001b3u;
+  char hex[17];
+  std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
+  return hex;
+}
+
+// framework/res, the whole of the framework's resources: its packages, types and resources, line
+// by line, and a hash of the values of each, as the dump itself is of tens of megabytes.
+TEST(Aapt2Table, FrameworkDumpsLikeAapt2) {
+  const std::vector<std::string> golden = lines(goldenDump(HYDROID_AAPT2_FRAMEWORK));
+  const std::vector<DumpedResource> dumped = resourcesOf(dumpOf(frameworkTable()));
+  ASSERT_GT(golden.size(), 15000u);
+  int differences = 0;
+  for (size_t i = 0; i < golden.size() && i < dumped.size() && differences < 20; i++) {
+    const size_t tab = golden[i].find('\t');
+    if (dumped[i].line != golden[i].substr(0, tab)) {
+      // Those after it are most likely off by one or more.
+      FAIL() << "line " << i + 2 << "\n  aapt2:   " << golden[i]
+             << "\n  hydroid: " << dumped[i].line;
+    }
+    const std::string hash = tab == std::string::npos ? std::string() : golden[i].substr(tab + 1);
+    const std::string got = tab == std::string::npos ? dumped[i].body : fnv1a(dumped[i].body);
+    if (got != hash) {
+      differences++;
+      ADD_FAILURE() << "other values than aapt2's:\n"
+                    << dumped[i].line << "\n"
+                    << dumped[i].body.substr(0, 4000);
+    }
+  }
+  EXPECT_EQ(dumped.size(), golden.size());
 }
 
 // aapt2's error as hydroid's errors put it, with the file it names in `path` ("" if none).
@@ -169,6 +242,7 @@ const std::map<std::string, OtherWords, std::less<>> kOtherWords = {
     {"array-unknown-child", {"unknown tag <:foo>", "unknown tag <foo> in <array>"}},
     {"array-xliff-child",
      {"unknown tag <urn:oasis:names:tc:xliff:document:1.2:g>", "unknown tag <xliff:g> in <array>"}},
+    {"public-group-child-unknown", {":foo>", "unknown tag <foo> in <public-group>"}},
     // aapt2 prints a styled string with its spans; hydroid says what the attribute expects.
     {"style-styled-to-integer",
      {"expected integer but got (styled string) \"1\" b:0,0",
@@ -176,10 +250,11 @@ const std::map<std::string, OtherWords, std::less<>> kOtherWords = {
 };
 
 // Small res/ folders, many of which aapt2 rejects: hydroid must reject the same, for the same
-// reason, and dump the others the same.
+// reason, and dump the others the same. A case of the package android is loaded as the framework
+// is, and one that names what is in it is loaded after framework/res.
 TEST(Aapt2Table, CasesLikeAapt2) {
   const nlohmann::json golden = nlohmann::json::parse(readFile(HYDROID_AAPT2_TABLE_CASES));
-  const std::string package = golden.at("package").get<std::string>();
+  const LoadOptions options{golden.at("flags").get<std::map<std::string, bool>>()};
   std::set<std::string, std::less<>> rejected;
   // The cases whose error from aapt2 runs on to more lines.
   std::set<std::string, std::less<>> longer;
@@ -192,16 +267,20 @@ TEST(Aapt2Table, CasesLikeAapt2) {
       dir.write("res/" + path, content.get<std::string>());
     }
     std::filesystem::create_directories(dir.path() / "res");
-    ResourceTable table;
+    const std::string package =
+        c.value("package", golden.at("package").get_ref<const std::string&>());
+    const uint8_t id = package == "android" ? kFrameworkPackageId : kAppPackageId;
+    ResourceTable table = c.value("framework", false) ? frameworkTable() : ResourceTable();
     std::vector<Diagnostic> errors;
-    const bool loaded = table.addPackage(dir.path() / "res", package, kAppPackageId, &errors);
+    const bool loaded = table.addPackage(dir.path() / "res", package, id, options, &errors);
     if (c.at("aapt2").is_null()) {
       rejected.insert(name);
       if (c.at("error").get<std::string>().find('\n') != std::string::npos) longer.insert(name);
       std::string path;
       const std::string aapt2 = likeHydroid(c.at("error").get<std::string>(), package, &path);
       if (loaded) {
-        ADD_FAILURE() << "aapt2 rejects it (" << aapt2 << "), hydroid takes it:\n" << dumpOf(table);
+        ADD_FAILURE() << "aapt2 rejects it (" << aapt2 << "), hydroid takes it:\n"
+                      << dumpOf(*table.package(package));
         continue;
       }
       if (errors.empty()) {
@@ -235,7 +314,8 @@ TEST(Aapt2Table, CasesLikeAapt2) {
       ADD_FAILURE() << "aapt2 takes it, hydroid rejects it:" << errorsOf(errors);
       continue;
     }
-    const std::string difference = firstDifference(c.at("aapt2").get<std::string>(), dumpOf(table));
+    const std::string difference =
+        firstDifference(c.at("aapt2").get<std::string>(), dumpOf(*table.package(package)));
     EXPECT_TRUE(difference.empty()) << difference;
   }
   EXPECT_GT(rejected.size(), 50u);

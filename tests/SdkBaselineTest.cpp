@@ -130,7 +130,7 @@ TEST(SdkBaseline, Aapt2GoldenComesFromScriptPins) {
   const std::regex made(R"(build-tools (\S+) and (\S+) on (\w+) \(\w+\)\.)");
   for (const char* path :
        {HYDROID_AAPT2_VALUES, HYDROID_AAPT2_CONFIGS, HYDROID_AAPT2_TABLE, HYDROID_AAPT2_APP_TABLE,
-        HYDROID_AAPT2_TABLE_CASES, HYDROID_AAPT2_STRINGS}) {
+        HYDROID_AAPT2_TABLE_CASES, HYDROID_AAPT2_STRINGS, HYDROID_AAPT2_FRAMEWORK}) {
     std::ifstream in(path);
     ASSERT_TRUE(in) << "cannot open " << path;
     std::string header;
@@ -247,9 +247,9 @@ TEST(SdkBaseline, LocaleTablesComeFromScriptPins) {
 
 // The port itself is not read, only what each file says it was ported from: the code ported from
 // AOSP (ConfigMatch.cpp, LocaleData.h, ConfigParser.cpp) and the tests ported with it name the
-// release of BRANCH, as do README.md and Version.h, and any other android<N>-release they name is
-// held to it too. Raising BRANCH without them fails here (#215), so that a new release is not
-// taken without looking at the code that says it follows the old one.
+// release of BRANCH, as do README.md, that of framework/ and Version.h, and any other
+// android<N>-release they name is held to it too. Raising BRANCH without them fails here (#215), so
+// that a new release is not taken without looking at the code that says it follows the old one.
 TEST(SdkBaseline, PortNamesScriptRelease) {
   std::string branch;
   ASSERT_NO_FATAL_FAILURE(readScriptPin(HYDROID_LOCALE_SCRIPT, "BRANCH", &branch));
@@ -257,7 +257,7 @@ TEST(SdkBaseline, PortNamesScriptRelease) {
   for (const char* relative :
        {"src/core/ConfigMatch.cpp", "src/core/LocaleData.h", "src/core/ConfigParser.cpp",
         "tests/ConfigMatchTest.cpp", "tests/ConfigParserTest.cpp", "README.md",
-        "include/hydroid/res/Version.h"}) {
+        "framework/README.md", "include/hydroid/res/Version.h"}) {
     const std::string path = std::string(HYDROID_SOURCE_DIR) + "/" + relative;
     std::ifstream in(path);
     ASSERT_TRUE(in) << "cannot open " << path;
