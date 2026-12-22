@@ -19,6 +19,8 @@ $cases = @(
   @{ Args = @('dump', "$missing$lone"); Exit = 1; Says = 'not a folder' },
   @{ Args = @('dump', $missing, "com.a$lone"); Exit = 1;
      Says = 'error: the package name is not Unicode text' },
+  @{ Args = @('dump', $missing, '--feature-flags', "a$lone=true"); Exit = 1;
+     Says = 'error: the feature flags are not Unicode text' },
   @{ Args = @('dump', $res); Exit = 1; Says = 'file not found' },
   @{ Args = @("dump$lone", $missing); Exit = 2; Says = 'usage:' },
   @{ Args = @('pick', "$missing$lone", 'land'); Exit = 1; Says = 'not a folder' },

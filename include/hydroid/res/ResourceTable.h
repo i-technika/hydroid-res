@@ -313,9 +313,28 @@ struct LoadOptions {
   //     declares what it names.
   //   - In an XML file, on each element but the root, an <aapt:attr>, and those in an element that
   //     another flag takes out.
-  // aapt2 also has flags that are read when the app runs, name:rw, which hydroid does not have.
+  // In aapt2 a flag without :ro is one the app reads as it runs, which hydroid does not have
+  // (parseFeatureFlags).
   std::map<std::string, bool> featureFlags;
 };
+
+// Reads `text`, what aapt2 takes after --feature-flags, "a.b:ro=true,c.d=false", into `flags`, over
+// those it holds. True if it did; false, with why in `error` if it is not null, and `flags` as they
+// were, for what aapt2 37.0.0 refuses, whether the folder names the flag or not. As aapt2 does:
+//   - The whitespace around a name with its suffix, and around a value, is dropped.
+//   - A name may end in :ro, :READ_ONLY or :READ_WRITE, and in no other suffix, :rw too.
+//   - A value is true, True, TRUE, false, False or FALSE.
+//   - Of a flag given twice, in one text or two, the last counts. aapt2 prints a note of it.
+//   - A flag with no name is an error, as after a comma at the end; a `text` of "" has no flags.
+// And otherwise than aapt2:
+//   - A flag without :ro or :READ_ONLY is on or off as one with it. aapt2 keeps what names it, for
+//     the app to choose by the flag as it runs, and refuses it on the items of styles and arrays.
+//   - A flag with no value, "a.b" or "a.b=", is taken out of `flags`, and so is an error where the
+//     folder names it. It is one in aapt2 too, but for a flag without :ro on a resource of a values
+//     file, which aapt2 keeps.
+//   - "@flags.txt", which aapt2 reads the flags in that file for, is an error.
+HYDROID_RES_API bool parseFeatureFlags(std::string_view text, std::map<std::string, bool>& flags,
+                                       std::string* error = nullptr);
 
 class ResourceTable {
  public:
