@@ -77,7 +77,9 @@
 // files are made without: add versions of styles and XML files for the attributes they use,
 // remove the values of a locale with no default, and remove values a more general configuration
 // repeats (--no-auto-version, --no-version-vectors, --no-version-transitions,
-// --no-resource-removal, --no-resource-deduping).
+// --no-resource-removal, --no-resource-deduping). Nor does it know an app's minSdk, and so it takes
+// an XML file whose root is an <adaptive-icon> in any folder, where aapt2 wants a minSdk of 26 or a
+// folder of -v26 or later.
 //
 // A locale with a variant is a configuration of its own, as aapt2 keeps it (but for the two
 // variants after a region of a b+ name of four subtags, which aapt2 and hydroid drop:
@@ -140,8 +142,9 @@ struct FileRef {
   std::string source;  // UTF-8, its folder and name in res/ with '/': "drawable-hdpi/icon.png"
   // Where in `source` it is, for the XML an <aapt:attr> holds, the one element in it: empty for the
   // file itself, {1} for the second <aapt:attr> of it in document order, {1, 0} for the first in
-  // that one. Those in another are counted in that one, not in the file. Such a file sees, of the
-  // xmlns that name a package, only those of the root of the whole file, for its references.
+  // that one. Those in another are counted in that one, not in the file. Of the xmlns that name a
+  // package, the references in such a file see those on the elements under its root, and, in place
+  // of its root's own, those on the root of the whole file.
   std::vector<uint32_t> inlined;
 };
 
@@ -258,6 +261,14 @@ struct Package {
 // and goes on, as of an id @+android:id/ makes in an XML file or a <public> in a folder with
 // qualifiers, hydroid goes on too and says nothing (#130), where it reads what is warned of at
 // all: what it does not read yet, as <overlayable>, is an error in any folder.
+//
+// The line is not always the one aapt2 gives. For the android:featureFlag of a style item, and for
+// text that is no string, as with an unescaped apostrophe, aapt2 gives the line of the end tag,
+// hydroid that of the start tag. For text in an <aapt:attr>, aapt2 gives the line where the
+// whitespace before it starts, hydroid that of the text itself. hydroid gives a line to some errors
+// aapt2 gives none: those of the XML parser in a values file, of ids that conflict, of a <public>
+// with an invalid name, of a product="" with no default and of a parent style that is not found or
+// is private.
 struct Diagnostic {
   std::filesystem::path file;  // empty for none
   int line = 0;                // 0 for none
@@ -297,7 +308,10 @@ class ResourceTable {
   // Loads the res/ folder of the Android framework at `res`, the framework/res of this repository,
   // as the package android with the id 0x01, with the feature flags it names as they are in its
   // release, for the packages loaded after it to name in @android: and ?android:. It has the ids
-  // android.jar has.
+  // android.jar has. Four resources that are not public are in one of the two alone: the strings
+  // hardware, show_ime and user_switched here, raw/remote_views_color_resources in android.jar. A
+  // folder with no resources, as framework/ in place of framework/res, is an error, where
+  // addPackage loads it as a package with nothing in it, as aapt2 does.
   HYDROID_RES_API bool addFramework(const std::filesystem::path& res,
                                     std::vector<Diagnostic>* errors = nullptr);
 
@@ -325,6 +339,10 @@ class ResourceTable {
   uint64_t revision() const { return revision_.value; }
 
  private:
+  // What addPackage and addFramework do. Without `mayBeEmpty` a folder with no resources fails.
+  bool load(const std::filesystem::path& res, std::string_view name, uint8_t id,
+            const LoadOptions& options, bool mayBeEmpty, std::vector<Diagnostic>* errors);
+
   // Holds the revision through the table's implicit copies and moves: a table copied or moved
   // into takes the revision of the one it is made from, and one assigned to, or moved from, goes
   // to its next.
@@ -358,7 +376,9 @@ class ResourceTable {
 // out, as from an APK, so a reference to one prints as its id too. Numbers print the same in any
 // locale. Where a type has more than one id, as staged resources have, each after the first goes in
 // a "Package name=" of its own, as aapt2 has it, and an entry with a stagedId is there by that id
-// too if it has more than one value, without the first, which is what aapt2 makes of the APK.
+// too if it has more than one value, without the first, which is what aapt2 makes of the APK. The
+// DynamicRefTable lines aapt2 prints before each "Package name=" of a package with an id other than
+// 0x01 and 0x7f are left out.
 HYDROID_RES_API void dump(std::ostream& os, const ResourceTable& table);
 // One package of a table alone.
 HYDROID_RES_API void dump(std::ostream& os, const Package& package);

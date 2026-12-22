@@ -622,6 +622,39 @@ TEST(ResourceTable, FailureLeavesTheTableAsItWas) {
   EXPECT_NE(table.revision(), revision);
 }
 
+// The folder above the framework's res/ has none of its resources, nor any (#311).
+TEST(ResourceTable, FrameworkWithNoResourcesFails) {
+  TempDir dir;
+  dir.write("framework/NOTICE", "x");
+  dir.write("framework/res/values/v.xml",
+            "<resources><color name='white'>#fff</color>"
+            "<public type='color' name='white'/></resources>");
+  dir.write("nothing/values/v.xml", "<resources/>");
+  std::filesystem::create_directories(dir.path() / "empty");
+  ResourceTable table;
+  const uint64_t revision = table.revision();
+  for (const char* name : {"framework", "nothing", "empty"}) {
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(table.addFramework(dir.path() / name, &errors)) << name;
+    ASSERT_EQ(errors.size(), 1u) << name << errorsOf(errors);
+    EXPECT_EQ(errors[0].file, dir.path() / name);
+    EXPECT_EQ(errors[0].message, "no resources; expected the framework's res/ folder");
+    EXPECT_FALSE(table.addFramework(dir.path() / name)) << name;
+  }
+  EXPECT_TRUE(table.packages().empty());
+  EXPECT_EQ(table.revision(), revision);
+
+  // Which leaves the name and the id to the folder meant.
+  std::vector<Diagnostic> errors;
+  EXPECT_TRUE(table.addFramework(dir.path() / "framework" / "res", &errors)) << errorsOf(errors);
+  EXPECT_EQ(table.find("@android:color/white"), makeResId(kFrameworkPackageId, 1, 0));
+
+  // addPackage takes one with nothing in it, as aapt2 does, by the name android too.
+  ResourceTable other;
+  EXPECT_TRUE(other.addPackage(dir.path() / "framework", "android", kFrameworkPackageId));
+  EXPECT_EQ(other.packages().size(), 1u);
+}
+
 // The revision of a table changes with what it holds, and never comes back to one it had (#205).
 TEST(ResourceTable, RevisionChangesWithWhatItHolds) {
   TempDir dir;
@@ -1432,6 +1465,49 @@ TEST(ResourceTable, ReferenceOfATypeWithNoResTypeIsNotFound) {
   EXPECT_FALSE(table.find("com.lib:macro/a"));
   EXPECT_FALSE(table.find("@configVarying/a", "com.lib"));
   EXPECT_TRUE(table.find("@anim/a", "com.lib"));
+}
+
+// The errors of a style, in the order aapt2 37.0.0 gives them: of the references of its items, of
+// its parent, then of each item's attribute and other values, but for that of a reference, which
+// aapt2 gives a second time there (#330). The golden cases compare only the first.
+TEST(ResourceTable, StyleErrorsAreInTheOrderOfLink) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(load(table, dir,
+                    {{"values/v.xml",
+                      "<resources><attr name='a' format='integer'/><style name='S' parent='nope'>"
+                      "<item name='a'>x</item><item name='nosuch'>@string/m1</item>"
+                      "<item name='a'>?attr/m2</item></style></resources>"}},
+                    "com.example", 0x7f, &errors));
+  std::vector<std::string> messages;
+  for (const Diagnostic& d : errors) messages.push_back(d.message);
+  const std::vector<std::string> expected = {
+      "resource string/m1 not found", "resource attr/m2 not found", "resource style/nope not found",
+      "expected integer but got (raw string) x", "style attribute 'attr/nosuch' not found"};
+  EXPECT_EQ(messages, expected) << errorsOf(errors);
+}
+
+// Each attr a <declare-styleable> names and link does not find is an error of its own <attr>, as in
+// aapt2 37.0.0, not of the <declare-styleable> (#332). The golden cases do not compare lines.
+TEST(ResourceTable, MissingAttrOfAStyleableIsWhereItIsNamed) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(
+      load(table, dir,
+           {{"values/v.xml",
+             "<resources>\n<declare-styleable name='V'>\n<attr name='a' format='string'/>\n"
+             "<attr\n name='m'/>\n<attr name='n'/>\n</declare-styleable>\n</resources>"}},
+           "com.example", 0x7f, &errors));
+  std::vector<std::pair<int, std::string>> got;
+  for (const Diagnostic& d : errors) {
+    got.emplace_back(d.line, d.message);
+    EXPECT_EQ(d.file, dir.path() / "com.example" / "values" / "v.xml") << d;
+  }
+  const std::vector<std::pair<int, std::string>> expected = {{4, "resource attr/m not found"},
+                                                             {6, "resource attr/n not found"}};
+  EXPECT_EQ(got, expected) << errorsOf(errors);
 }
 
 // What another package does not make <public> only a private reference names: @*, * before a

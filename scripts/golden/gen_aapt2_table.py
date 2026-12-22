@@ -21,6 +21,9 @@ the first path. Where the zip holds one name twice, as of values-/a.xml and valu
 zip as it is and fails on it (#122). The flags turn off what aapt2 link does beyond what the
 folder says, which hydroid's ResourceTable does not do either: versioning styles and XML files,
 removing values of a locale with no default, and removing values another configuration repeats.
+aapt2 is given framework/res with the feature flags hydroid gives it, so that both would take a wrong
+one alike: what it makes of it is compared with android.jar, the ids and names of all its resources
+and the values of those with a flag, and the script stops where they differ (#312).
 The C++ test Aapt2TableTest loads each folder and checks that it dumps the same, or fails with a
 first error that says what aapt2's does, so CI needs no Android SDK.
 
@@ -35,6 +38,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -189,6 +193,13 @@ CASES = {
     "xml-link-missing-xml-folder-txt": {"xml/x.txt": '<a x="@string/missing"/>'},
     "xml-link-missing-drawable": {"drawable/d.xml": '<a x="@string/missing"/>'},
     "xml-link-missing-menu-in-config": {"menu-land/m.xml": '<menu x="@string/missing"/>'},
+    # Link takes the files by type, then configuration, and only then name (#319): the first error
+    # is that of drawable/b.xml, and with no such file that of drawable-land/, not of layout/.
+    "xml-link-missing-in-order": {"layout/a.xml": '<a x="@string/of_layout"/>',
+                                  "drawable-land/a.xml": '<a x="@string/of_drawable_land"/>',
+                                  "drawable/b.xml": '<a x="@string/of_drawable"/>'},
+    "xml-link-missing-by-type": {"layout/a.xml": '<a x="@string/of_layout"/>',
+                                 "drawable-land/b.xml": '<a x="@string/of_drawable_land"/>'},
     "xml-link-raw-not-linked": {"raw/r.xml": '<a x="@string/missing"/>'},
     "xml-link-text-not-linked": {"layout/l.xml": "<a>@string/missing</a>"},
     "xml-link-found": layout('x="@string/s" y="?attr/a" z="?a" w="@id/later" v="@+id/later" '
@@ -1389,6 +1400,11 @@ CASES = {
                              "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
     "flag-off-twice-other-flags": values("<string name='a' android:featureFlag='com.probe.off'>1</string>"
                                          "<string name='a' android:featureFlag='!com.probe.on'>2</string>"),
+    # Not twice, as they are of two products (#319).
+    "flag-off-twice-other-products": values(
+        "<string name='a' product='tablet' android:featureFlag='com.probe.off'>1</string>"
+        "<string name='a' product='default' android:featureFlag='com.probe.off'>2</string>"
+        "<string name='b'>b</string>"),
     "flag-off-twice-with-default": values("<string name='a'>default</string>"
                                           "<string name='a' android:featureFlag='com.probe.off'>1</string>"
                                           "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
@@ -1580,8 +1596,41 @@ CASES = {
                                "drawable/a.xml": "<a x='@string/first'/>"},
     "xml-link-order-by-name-no-extension": {"xml/a-b": "<a x='@string/second'/>",
                                             "xml/a.xml": "<a x='@string/first'/>"},
+    # A value of a flag that is on takes the place of an XML file, which link then does not link,
+    # though the ids it makes stay, and so do what its <aapt:attr>s hold, which it links (#329).
+    "flag-on-over-xml-file": {"xml/a.xml": "<a x='@string/missing' y='@+id/made'/>",
+                              **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-inline-attr": {
+        "xml/a.xml": inline("<b y='@string/missing'><aapt:attr name='x'><c/></aapt:attr></b>"),
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-inline-attr-missing": {
+        "xml/a.xml": inline("<b><aapt:attr name='x'><c y='@string/missing'/></aapt:attr></b>"),
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-of-other-config": {
+        "xml-land/a.xml": "<a x='@string/missing'/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-beside-other-config": {
+        "xml/a.xml": "<a x='@string/missing'/>", "xml-land/a.xml": "<a/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-off-beside-xml-file": {
+        "xml/a.xml": "<a x='@string/missing'/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.off'>@null</item>")},
+    # The references of a style's items are linked first, then its parent, then the attributes of
+    # the items with the rest of their values (#330).
+    "framework-style-ref-before-attr": values("<style name='S'><item name='nosuch'>@string/first</item>"
+                                              "<item name='android:background'>@string/second</item></style>"),
+    "style-ref-before-parent": values("<style name='S' parent='@style/nope'><item name='nosuch'>@string/first</item>"
+                                      "</style>"),
+    "style-ref-before-value": values("<attr name='a' format='integer'/><style name='S'><item name='a'>x</item>"
+                                     "<item name='a'>?attr/first</item></style>"),
+    "style-parent-before-attr": values("<style name='S' parent='nope'><item name='nosuch'>x</item></style>"),
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
+    # A prefix of an apk/prv/res/ namespace may name an attribute that is not public (#319).
+    "framework-inline-attr-private": {
+        "drawable/d.xml": "<a xmlns:aapt='http://schemas.android.com/aapt' "
+                          "xmlns:p='http://schemas.android.com/apk/prv/res/android'>"
+                          "<aapt:attr name='p:textEditSuggestionContainerLayout'><b/></aapt:attr></a>"},
     # By an id it had while staged a resource is not named; by its name it has its own.
     "framework-staged-attr": values("<item type='string' name='s'>?android:attr/shouldUseDefaultUnfoldTransition</item>"),
 }
@@ -1592,8 +1641,9 @@ CASE_FLAGS = {"com.probe.on": True, "com.probe.off": False}
 # The cases that are the package android, id 0x01, linked against nothing.
 ANDROID_CASES = {name for name in CASES if name.startswith("android-")}
 # The cases for which the C++ test loads framework/res first. aapt2 links every case but those of
-# android against PLATFORM's android.jar, which has the same resources, but hydroid takes the others
-# without it, as an app that names nothing in android needs none, and reading it takes time.
+# android against PLATFORM's android.jar, which has the same resources but for four private ones
+# (framework/README.md), but hydroid takes the others without it, as an app that names nothing in
+# android needs none, and reading it takes time.
 FRAMEWORK_CASES = {name for name in CASES if name.startswith("framework-")}
 
 
@@ -1781,6 +1831,85 @@ def framework_dump(aapt2: Path, work: Path) -> str:
     return dump_of(aapt2, apk)
 
 
+# What starts a package, a type or a resource in a dump, indent and all. A string can have lines of
+# its own, which start with no indent or any.
+DUMP_ITEM = re.compile(r"Package name=|  type \S+ id=|    resource 0x[0-9a-f]{8} ")
+
+# The resources that only one of framework/res and android.jar has. Any other stops the script.
+ONLY_IN_FRAMEWORK = {"string/hardware", "string/show_ime", "string/user_switched"}
+ONLY_IN_JAR = {"raw/remote_views_color_resources"}
+
+
+def resources_of(dump: str) -> dict:
+    """The resources of `dump`: the line of each, with its id, name, PUBLIC and STAGED_ID, and the
+    lines of its values. Not the lines a staged resource has again under its STAGED_ID, as aapt2
+    writes those only where it has more than one value, which the flags of link change."""
+    resources = {}
+    body = None  # the lines below the last resource, if any
+    for line in dump.splitlines():
+        if DUMP_ITEM.match(line):
+            body = resources.setdefault(line.strip(), []) if line.startswith("    ") else None
+        elif body is not None:
+            body.append(line)
+    staged = {(m[2], m[1]) for m in (re.search(r" (\S+) PUBLIC STAGED_ID=(\S+)$", line)
+                                     for line in resources) if m}
+    return {line: body for line, body in resources.items()
+            if tuple(line.split()[1:3]) not in staged}
+
+
+def flagged_resources(types: set) -> dict:
+    """The resources of framework/res that have an android:featureFlag, or something in them has,
+    as type/name, and the flags of each. Stops at one of none of `types`, those a dump has."""
+    attribute = "{http://schemas.android.com/apk/res/android}featureFlag"
+    flagged = {}
+    for file in sorted(FRAMEWORK_RES.glob("*/*.xml")):
+        if b"featureFlag" not in file.read_bytes():
+            continue
+        root = ET.parse(file).getroot()
+        in_values = file.parent.name.partition("-")[0] == "values"
+        for element in root if in_values else [root]:
+            flags = {e.get(attribute).lstrip("!") for e in element.iter() if e.get(attribute)}
+            if not flags:
+                continue
+            kind = element.get("type") if element.tag == "item" else element.tag
+            if kind in ("string-array", "integer-array"):
+                kind = "array"
+            # A dump has neither what is in an XML file nor styleables.
+            if not in_values or kind not in types:
+                sys.exit(f"{file.relative_to(ROOT)} has the flags {sorted(flags)} where the dump of "
+                         "android.jar does not show what they keep: compare them another way")
+            flagged.setdefault(f"{kind}/{element.get('name')}", set()).update(flags)
+    return flagged
+
+
+def check_framework(ours: str, jar: str) -> None:
+    """Stops unless `ours`, the dump of framework/res, has the resources `jar`, that of
+    android.jar, has, by the same ids, and those with a feature flag have the same values. The
+    other values can differ, as android.jar is not linked with LINK_FLAGS."""
+    ours, jar = resources_of(ours), resources_of(jar)
+    # A private attr is of the type ^attr-private in a dump.
+    our_values, jar_values = ({line.split()[2].replace("^attr-private/", "attr/"): body
+                               for line, body in dump.items()} for dump in (ours, jar))
+    flagged = flagged_resources({res.partition("/")[0] for res in jar_values})
+    wrong = []
+    for res, flags in flagged.items():
+        mine, theirs = our_values.get(res), jar_values.get(res)
+        if mine != theirs:
+            wrong.append(f"{res}, of the flags {', '.join(sorted(flags))}, is {mine} in "
+                         f"framework/res and {theirs} in android.jar")
+    unused = set(framework_flags()) - set().union(*flagged.values())
+    wrong += [f"no resource has the flag {flag}" for flag in sorted(unused)]
+    for name, here, there, known in [("framework/res", ours, jar, ONLY_IN_FRAMEWORK),
+                                     ("android.jar", jar, ours, ONLY_IN_JAR)]:
+        only = {line: line.split()[2] for line in here if line not in there}
+        wrong += [f"only in {name}: {line}" for line, res in only.items() if res not in known]
+        wrong += [f"not only in {name} any more: {res}" for res in sorted(known - set(only.values()))]
+    if wrong:
+        more = [f"and {len(wrong) - 20} more"] if len(wrong) > 20 else []
+        sys.exit("\n  ".join(["framework/res, with the flags of ResourceTable::addFramework, is not "
+                              f"what {PLATFORM}/android.jar has:", *wrong[:20], *more]))
+
+
 def fnv1a(text: str) -> str:
     """The 64-bit FNV-1a hash of `text` as UTF-8, which Aapt2TableTest takes too."""
     h = 0xcbf29ce484222325
@@ -1800,9 +1929,7 @@ def digest(dump: str) -> str:
             out[-1] += "\t" + fnv1a("".join(body))
 
     for line in dump.splitlines(keepends=True):
-        # A string can have lines of its own, which start with no indent or any: only what a
-        # resource, type or package starts with, indent and all, ends the lines of one.
-        if re.match(r"Package name=|  type \S+ id=|    resource 0x[0-9a-f]{8} ", line):
+        if DUMP_ITEM.match(line):
             close()
             out.append(line.rstrip("\n"))
             body = [] if line.startswith("    resource ") else None
@@ -1838,7 +1965,9 @@ def main() -> None:
                 sys.exit(f"aapt2 rejects {res.relative_to(ROOT)}: {error}")
             write_dump(out, dump)
             print(f"wrote {out.relative_to(ROOT)}")
-        write_dump(framework_out, digest(framework_dump(aapt2, tmp / "framework")))
+        dump = framework_dump(aapt2, tmp / "framework")
+        check_framework(dump, dump_of(aapt2, jar))
+        write_dump(framework_out, digest(dump))
         print(f"wrote {framework_out.relative_to(ROOT)}")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             results = dict(zip(CASES, pool.map(lambda n: run_case(aapt2, jar, tmp, n), CASES)))
