@@ -3,6 +3,7 @@ add_library(hydroid-res
   core/Config.cpp
   core/ConfigMatch.cpp
   core/ConfigParser.cpp
+  core/FeatureFlags.cpp
   core/LocaleConfig.cpp
   core/LocaleData.cpp
   core/ResScanner.cpp
@@ -48,7 +49,7 @@ set_target_properties(hydroid-res PROPERTIES
   VISIBILITY_INLINES_HIDDEN ON)
 
 # The shared library's file version, and the ABI version in its soname (#13). Every 0.x minor
-# release may break the ABI, so until 1.0 that is major.minor (libhydroid-res.so.0.1), and the
+# release may break the ABI, so until 1.0 that is major.minor (libhydroid-res.so.0.2), and the
 # major alone after.
 if(PROJECT_VERSION_MAJOR EQUAL 0)
   set(hydroid_res_soversion ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
