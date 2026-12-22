@@ -1037,10 +1037,16 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     // give the package written before its name unless that is this package, which the golden
     // cases take out of aapt2's words too, as compile does not know it (#161).
     const std::string resourceName =
-        (r.package.empty() || r.package == name ? "" : r.package + ":") + nameOf(r.type, r.name);
+        (r.package.empty() || r.package == name ? "" : r.package + ":") +
+        (r.otherType.empty() ? toString(r.type) : r.otherType) + "/" + r.name;
     if (r.checkName && !isValidEntryName(r.name)) {
-      diag.error(r.source,
-                 "resource '" + resourceName + "' has invalid entry name '" + r.name + "'");
+      const std::string why =
+          "resource '" + resourceName + "' has invalid entry name '" + r.name + "'";
+      if (r.ofReference) {
+        diag.harmlessError(r.source, why);
+      } else {
+        diag.error(r.source, why);
+      }
       skipChildren();
       continue;
     }
@@ -1107,12 +1113,12 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       skipChildren();
     }
   }
-  if (!diag.empty()) return std::nullopt;
+  if (diag.failed()) return std::nullopt;
   std::deque<ParsedResource>().swap(resources);
   // Link opens the archive compile wrote before it merges anything, and fails on one that holds a
   // name twice with no other error (#158).
   for (const Diagnostic& d : folder.sameFlatName) diag.error({d.file, d.line}, d.message);
-  if (!diag.empty()) return std::nullopt;
+  if (diag.failed()) return std::nullopt;
 
   // Every value of every entry, one for each configuration and product.
   std::map<Key, PendingEntry> entries;
@@ -1187,7 +1193,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     // every error of that file and none of those after it (#185), before
     // VerifyNoExternalPackages (#183). Given the archive of compile --dir, it goes on to the
     // files after it.
-    if (!diag.empty()) return std::nullopt;
+    if (diag.failed()) return std::nullopt;
     table.clear();  // frees what is merged before the next is (#310)
   }
   // One error for each such id, after merging and in the order of package, type and name, as
@@ -1198,7 +1204,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                            nameOf(ResName{package, type.first, entry, otherType}) +
                            "' for external package '" + package + "'");
   }
-  if (!diag.empty()) return std::nullopt;
+  if (diag.failed()) return std::nullopt;
   if (id == kFrameworkPackageId && !movePrivateAttrs(entries, diag)) return std::nullopt;
 
   // Every value of each entry, in the order of configuration, then product, that aapt2's
@@ -1329,9 +1335,9 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   // aapt2 link stops on "failed linking references." once the table has linked with errors, before
   // ProductFilter (#180) and before it links any XML file (#165). Every stage before has returned
   // on its errors, so these are the table's.
-  if (!diag.empty()) return std::nullopt;
+  if (diag.failed()) return std::nullopt;
   for (const Diagnostic& d : products.errors()) diag.error({d.file, d.line}, d.message);
-  if (!diag.empty()) return std::nullopt;
+  if (diag.failed()) return std::nullopt;
   // An entry left with no value, as every one it has is of a disabled flag, is not in the table,
   // though its id is taken, and no XML file finds it. In aapt2 one can, where a value named it
   // before: link still has it among the last symbols it looked up. hydroid does not copy that.
@@ -1366,7 +1372,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                      return c != 0 ? c < 0 : a.name < b.name;
                    });
   linker.linkXmlFiles(folder.xmlFiles);
-  if (!diag.empty()) return std::nullopt;
+  if (diag.failed()) return std::nullopt;
   return package;
 }
 

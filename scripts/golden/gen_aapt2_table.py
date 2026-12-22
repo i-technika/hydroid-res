@@ -5,7 +5,9 @@
                                 package com.itechnika.hydroid.table
   golden/aapt2/app_table.txt    the golden app's res/, as com.itechnika.hydroid.golden
   golden/aapt2/table_cases.json small res/ folders, each with what aapt2 dumps of it, or null
-                                where aapt2 rejects it, with the first error it gives
+                                where aapt2 rejects it, with the first error it gives,
+                                of compile or link, though it goes on from it, as from that of
+                                the name of @+id/-a in a values file (#339)
   golden/aapt2/framework.tsv    framework/res as the package android, the lines of the dump that
                                 name a package, a type or a resource, each resource with a hash
                                 of the lines of its values, as the dump is 20 MB
@@ -529,6 +531,56 @@ CASES = {
     "id-plus-in-values": values("<string name='s'>@+id/made</string>"
                                 "<string-array name='a'><item>@+id/in_array</item></string-array>"),
     "id-plus-invalid-name": values("<string name='s'>@+id/1bad</string>"),
+    # The name is an error all the same, which compile prints and does not fail on. It comes first
+    # where text cannot be, as each of these names it with the package and type it has (#339).
+    **{f"id-plus-invalid-name-{case}": values(f"<dimen name='d'>{ref}</dimen>") for case, ref in {
+        "dash": "@+id/-a", "dot": "@+id/.a", "after": "@+id/a\u20ac", "digit": "@+id/\u0663",
+        "space": "@+id/a b", "escape": "@+id/\\n", "own-package": "@+com.probe:id/-a",
+        "package": "@+foo:id/-a", "package-in-entry": "@+id/foo:-a", "two-colons": "@+id/foo:b:c",
+        "named-type": "@+id.x/-a", "named-type-package": "@+android:id.x/1a",
+        "type-in-entry": "@+id/string/com.probe:-a", "type-in-entry-after": "@+id/string/com.probe:a\u20ac",
+    }.items()},
+    "id-plus-invalid-name-id": values("<item type='id' name='i'>@+id/-a</item>"),
+    "id-plus-invalid-name-integer-array": values(
+        "<integer-array name='i'><item>1</item><item>@+id/-a</item></integer-array>"),
+    "id-plus-invalid-name-layout": values("<item type='layout' name='l'>@+id/-a</item>"),
+    # Nothing else is wrong: text, and no id.
+    "id-plus-invalid-name-text": values(
+        "<string name='s'>@+foo:id/-a</string><string name='t'>@+id/string/com.probe:-a</string>"
+        "<plurals name='p'><item quantity='one'>@+com.probe:id/-a</item></plurals>"
+        "<item type='integer' name='i' format='string'>@+android:id/1a</item>"),
+    "id-plus-invalid-name-flag-off": values(
+        "<string name='s' android:featureFlag='com.probe.off'>@+id/-a</string><string name='t'>t</string>"
+        "<array name='a'><item android:featureFlag='com.probe.off'>@+id/-a</item></array>"),
+    "id-plus-invalid-name-product": values(
+        "<string name='s' product='tablet'>@+id/-a</string><string name='s'>s</string>"),
+    # Another error, before it or after it, in the file or in another, of compile or of link.
+    "id-plus-invalid-name-then-error": values("<string name='s'>@+id/-a</string><dimen name='d'>x</dimen>"),
+    "id-plus-invalid-name-after-error": values("<dimen name='d'>x</dimen><string name='s'>@+id/-a</string>"),
+    "id-plus-invalid-name-then-file": {
+        **values("<string name='s'>@+id/-a</string>"),
+        "values/w.xml": "<resources><dimen name='d'>x</dimen></resources>"},
+    "id-plus-invalid-name-after-file": {
+        "values/a.xml": "<resources><dimen name='d'>x</dimen></resources>",
+        **values("<string name='s'>@+id/-a</string>")},
+    "id-plus-invalid-name-after-xml-file": {
+        "layout/l.xml": "<a x='@+id/-b'/>", **values("<string name='s'>@+id/-a</string>")},
+    "id-plus-invalid-name-then-link": values("<string name='s'>@+id/-a</string><string name='r'>@string/no</string>"),
+    "id-plus-invalid-name-after-link": {
+        "values/a.xml": "<resources><string name='r'>@string/no</string></resources>",
+        **values("<string name='s'>@+id/-a</string>")},
+    "id-plus-invalid-name-then-xml-link": {
+        "layout/l.xml": "<a x='@string/no'/>", **values("<string name='s'>@+id/-a</string>")},
+    "id-plus-invalid-name-in-style": values(
+        "<attr name='a' format='string'/><style name='S'><item name='a'>@+id/-a</item><item name='no'>1</item></style>"),
+    "id-plus-invalid-name-same-flat": {
+        "values-/a.xml": "<resources><string name='s'>@+id/-a</string></resources>",
+        "values/a.xml": "<resources><string name='t'>t</string></resources>"},
+    "id-plus-invalid-name-of-name": values("<string name='-s'>@+id/-a</string>"),
+    "id-plus-invalid-name-twice": values("<string name='s'>s</string><string name='s'>@+id/-a</string>"),
+    "id-plus-invalid-name-flag-off-error": values(
+        "<dimen name='d' android:featureFlag='com.probe.off'>@+id/-a</dimen>"),
+    "id-plus-invalid-name-product-only": values("<string name='s' product='tablet'>@+id/-a</string>"),
     # An id @+pkg:id/ makes in a values file: in the package itself, and in another, which link
     # leaves out, unlike one an XML file makes, so that the reference to it fails (#131). The
     # package is as written, so that x of xmlns:x for the package itself is another package.
@@ -2260,14 +2312,16 @@ def dump_of(aapt2: Path, apk: Path) -> str:
 
 def link_dump(aapt2: Path, jar, res: Path, package: str, work: Path, flags: dict = {}):
     """Compiles and links `res`, against `jar` unless None: (the dump, None), or (None, the first
-    error)."""
+    error), which can be one compile prints and does not fail on, where link fails."""
     work.mkdir(parents=True, exist_ok=True)
     # A zip, which fails on two files that compile to the same .flat name, as a folder would not.
     archive = work / "c.zip"
     result = subprocess.run([str(aapt2), "compile", *flags_option(flags), "--dir", str(res),
                              "-o", str(archive)],
                             capture_output=True, text=True, encoding="utf-8")
+    passed = []  # the errors of a compile that did not fail
     if result.returncode == 0:
+        passed = aapt2_errors(result.stderr)
         manifest = work / "AndroidManifest.xml"
         manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
                             f'package="{package}"/>\n')
@@ -2293,7 +2347,7 @@ def link_dump(aapt2: Path, jar, res: Path, package: str, work: Path, flags: dict
     errors = aapt2_errors(result.stderr)
     if not errors:
         sys.exit(f"aapt2 failed on {res} with no error:\n{result.stderr}")
-    return None, errors[0][1]
+    return None, (passed + errors)[0][1]
 
 
 def run_case(aapt2: Path, jar: Path, tmp: Path, name: str):

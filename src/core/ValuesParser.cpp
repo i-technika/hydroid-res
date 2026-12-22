@@ -376,14 +376,15 @@ class Parser {
     out_.resources.push_back(std::move(res));
   }
 
-  // An id that @+[package:]id/ makes, its name checked as any resource's. aapt2's ParseXml adds it
-  // to the table as soon as it reads it, before the resource it is in, and whether that one is
-  // read or not.
+  // An id that @+[package:]id/ makes, its name checked as any resource's, though a bad one fails
+  // nothing (ParsedResource::ofReference). aapt2's ParseXml adds it to the table as soon as it
+  // reads it, before the resource it is in, and whether that one is read or not.
   void addId(const std::string& name, const Source& source, const std::string& package = "",
              const std::string& otherType = "") {
     ParsedResource id = makeIdResource(name, source);
     id.package = package;
     id.otherType = otherType;
+    id.ofReference = true;
     add(std::move(id));
   }
 
@@ -611,15 +612,15 @@ class Parser {
       item.literal = t == "@null" ? Value::null() : Value::empty();
       return true;
     }
+    std::optional<ParsedReference> ref = parseReference(raw);
+    // The id is in the package as written, not resolved as the reference is, as
+    // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
+    // (#131).
+    if (ref && ref->create) {
+      addId(ref->name.entry, item.source, ref->name.package, ref->name.otherType);
+    }
     // @+id/ of a name no id can have is not a reference: <string>@+id/1x</string> is that text.
-    if (std::optional<ParsedReference> ref = parseReference(raw);
-        ref && (!ref->create || isValidEntryName(ref->name.entry))) {
-      // The id is in the package as written, not resolved as the reference is, as
-      // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
-      // (#131).
-      if (ref->create) {
-        addId(ref->name.entry, item.source, ref->name.package, ref->name.otherType);
-      }
+    if (ref && (!ref->create || isValidEntryName(ref->name.entry))) {
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
       item.ref = std::move(ref->name);
       resolvePackage(el, item.ref);
