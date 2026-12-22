@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -2404,6 +2405,82 @@ TEST(ResourceTable, FeatureFlagsAreThoseGiven) {
   ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
   EXPECT_EQ(errors[0].line, 2);
   EXPECT_NE(errors[0].message.find("com.flag"), std::string::npos) << errors[0].message;
+}
+
+// What aapt2 37.0.0 takes as --feature-flags and what it refuses, as each was given to it with a
+// folder that names f. In aapt2 a flag without :ro is one the app reads as it runs, and one with no
+// value and no :ro is no error on a string; hydroid has neither (#309).
+TEST(ResourceTable, ParsesFeatureFlags) {
+  using Flags = std::map<std::string, bool>;
+  const std::pair<const char*, Flags> read[] = {
+      {"", {}},
+      {"f:ro=true", {{"f", true}}},
+      {"f:ro=false,a.b=true", {{"f", false}, {"a.b", true}}},
+      {"f:READ_ONLY=True,g:READ_WRITE=False", {{"f", true}, {"g", false}}},
+      {"f=TRUE,g=FALSE", {{"f", true}, {"g", false}}},
+      {"\tf:ro\n=\vtrue\f, g = false ", {{"f", true}, {"g", false}}},
+      // Only the ends of a name with its suffix are trimmed, so that no file can name this one.
+      {"f :ro=true", {{"f ", true}}},
+      {":ro=true", {{"", true}}},
+      {"!f=true", {{"!f", true}}},
+      {"g=true,@f", {{"g", true}}},
+      // The last counts, one with no value too.
+      {"f:ro=true,f:ro=false", {{"f", false}}},
+      {"f=false,f:ro=true", {{"f", true}}},
+      {"f:ro=true,f", {}},
+      {"f,g:ro,h=,i:ro= ", {}},
+  };
+  for (const auto& [text, expected] : read) {
+    SCOPED_TRACE(text);
+    Flags flags;
+    std::string error;
+    EXPECT_TRUE(parseFeatureFlags(text, flags, &error)) << error;
+    EXPECT_EQ(flags, expected);
+    EXPECT_EQ(error, "");
+  }
+  // On top of those of an earlier text.
+  Flags flags = {{"f", true}, {"g", true}, {"h", true}};
+  ASSERT_TRUE(parseFeatureFlags("g=false,h,i=true", flags));
+  const Flags both = {{"f", true}, {"g", false}, {"i", true}};
+  EXPECT_EQ(flags, both);
+
+  const std::string noName = "No name given for one or more flags in: ";
+  const auto invalid = [](const std::string& flag) {
+    return "Invalid feature flag and optional value '" + flag +
+           "'. Must be in the format 'flag_name[:ro|:READ_ONLY|:READ_WRITE][=true|false]'";
+  };
+  const auto noValue = [](const std::string& flag) {
+    return "Invalid value for feature flag '" + flag + "'. Value must be 'true' or 'false'";
+  };
+  const std::pair<const char*, std::string> refused[] = {
+      {" ", noName + " "},
+      {",", noName + ","},
+      {"f=true,", noName + "f=true,"},
+      {",f=true", noName + ",f=true"},
+      {"f=true,,g=true", noName + "f=true,,g=true"},
+      {"g=true, =true", noName + "g=true, =true"},
+      {"g=true,f=true=false", invalid("f=true=false")},
+      {"f==", invalid("f==")},
+      {"f:rw=true", invalid("f:rw=true")},
+      {"f:RO=true", invalid("f:RO=true")},
+      {"f:=true", invalid("f:=true")},
+      {"f: ro=true", invalid("f: ro=true")},
+      {"f:ro:ro=true", invalid("f:ro:ro=true")},
+      {"f=tRUE", noValue("f=tRUE")},
+      {"f=1", noValue("f=1")},
+      {"f=t rue", noValue("f=t rue")},
+      {"f=\"true\"", noValue("f=\"true\"")},
+      // aapt2 reads the file.
+      {"@flags.txt", "feature flags are not read from a file: @flags.txt"},
+  };
+  for (const auto& [text, expected] : refused) {
+    SCOPED_TRACE(text);
+    std::string error;
+    EXPECT_FALSE(parseFeatureFlags(text, flags, &error));
+    EXPECT_EQ(error, expected);
+    EXPECT_FALSE(parseFeatureFlags(text, flags));
+    EXPECT_EQ(flags, both);
+  }
 }
 
 // Every error of the flags of the elements of an XML file is given, those of the children of an

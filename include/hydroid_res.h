@@ -28,8 +28,8 @@ HYDROID_RES_API const char* hydroid_res_version(void);
 /* ---- The table ----
  *
  * As ResourceTable: the packages loaded from res/ folders, with the ids aapt2 gives them. It may
- * not change, by hydroid_res_table_add_package or hydroid_res_table_add_framework, while another
- * thread uses it or a hydroid_res_resources of it. */
+ * not change, by one of the hydroid_res_table_add_ functions, while another thread uses it or a
+ * hydroid_res_resources of it. */
 typedef struct hydroid_res_table hydroid_res_table;
 
 /* An empty table, or NULL if there is no memory for one. */
@@ -44,14 +44,28 @@ HYDROID_RES_API void hydroid_res_table_destroy(hydroid_res_table* table);
 HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, const char* res,
                                                   const char* name, uint8_t id);
 
+/* As hydroid_res_table_add_package, which fails on a folder that names a feature flag
+ * (android:featureFlag=""), with the flags it may name and whether each is on: `flags` is the text
+ * aapt2 takes after --feature-flags, "a.b=true,c.d=false", as parseFeatureFlags
+ * (hydroid/res/ResourceTable.h) reads it. NULL or "" gives none. A text aapt2 refuses fails, with
+ * why in hydroid_res_table_error, as "a.b=yes" does, or a comma at the end. Three things are not as
+ * in aapt2:
+ *   - "a.b=true" is as "a.b:ro=true". aapt2 leaves a flag without :ro to the app as it runs, and
+ *     keeps what names it.
+ *   - A flag with no value, "a.b", is as one not given: an error where the folder names it.
+ *   - "@flags.txt", the flags in a file, fails. */
+HYDROID_RES_API int hydroid_res_table_add_package_with_flags(hydroid_res_table* table,
+                                                             const char* res, const char* name,
+                                                             uint8_t id, const char* flags);
+
 /* Loads the res/ folder of the Android framework at `res`, as ResourceTable::addFramework does: the
  * package android with the id 1, which the packages loaded after it may name. A folder with no
  * resources fails, as framework/ in place of framework/res. In all else it is as
  * hydroid_res_table_add_package. */
 HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, const char* res);
 
-/* Why the last hydroid_res_table_add_package or hydroid_res_table_add_framework failed: one problem
- * after another, each ended with '\n', as "file:line: message", or "file: message" or "message"
+/* Why the last of the hydroid_res_table_add_ functions to be called failed: one problem after
+ * another, each ended with '\n', as "file:line: message", or "file: message" or "message"
  * where it has no line or no file. A message may run on to more lines, as that of an unescaped
  * apostrophe, which has the string on the next. "" if it loaded, or none was called. The string is
  * the table's, and stays until the next of these calls. */
@@ -139,8 +153,8 @@ typedef enum hydroid_res_value_kind {
  *     NUL before the one that ends it. A styled string's spans are not given.
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
  *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
- *     XML, 2 a PNG. `source` is its file in the res/ folder that hydroid_res_table_add_package or
- *     hydroid_res_table_add_framework read for the package of `id` (its high byte), or from
+ *     XML, 2 a PNG. `source` is its file in the res/ folder that a hydroid_res_table_add_ function
+ *     read for the package of `id` (its high byte), or from
  *     hydroid_res_resources_resolved_value for that of `resolved_id`: the folder and name in UTF-8
  *     with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined
  *     to that folder. `inlined`, `inlined_count` numbers, says which part of that file the value
@@ -152,7 +166,7 @@ typedef enum hydroid_res_value_kind {
  *     (hydroid/res/ResourceTable.h) says which xmlns such XML sees.
  * `data` and `format` are 0 for the other kinds, and `string` NULL. `source` and `inlined` are NULL
  * but for FILE. What `string`, `source` and `inlined` point to is the table's, and stays until the
- * table changes (hydroid_res_table_add_package, hydroid_res_table_add_framework) or goes. */
+ * table changes (the hydroid_res_table_add_ functions) or goes. */
 typedef struct hydroid_res_value {
   hydroid_res_value_kind kind;
   uint32_t data;

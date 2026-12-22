@@ -71,5 +71,17 @@ int main(int argc, char** argv) {
 
   hydroid_res_resources_destroy(resources);
   hydroid_res_table_destroy(table);
+
+  /* With feature flags, which the folder need not name. */
+  table = hydroid_res_table_create();
+  if (!table) return 1;
+  check(!hydroid_res_table_add_package_with_flags(table, argv[1], package, 0x7f, "a.b=yes"),
+        "flags that are none");
+  check(strstr(hydroid_res_table_error(table), "'a.b=yes'") != NULL, "why the flags are none");
+  check(hydroid_res_table_add_package_with_flags(table, argv[1], package, 0x7f,
+                                                 "a.b=true,c.d=false") == 1,
+        "add_package_with_flags");
+  check(hydroid_res_table_find(table, "@string/config_order", package) != 0, "find with flags");
+  hydroid_res_table_destroy(table);
   return failures == 0 ? 0 : 1;
 }

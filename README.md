@@ -120,7 +120,8 @@ To see by hand what hydroid picks for one device,
 qualifiers of a folder name and its languages as BCP 47 tags, and prints the locale it chose and
 the value of each resource, with the configuration it comes from (an app's LocaleConfig and the
 devices after the first it takes too, as below). `--framework framework/res` loads the framework
-first, for a folder that names what is in it, and `--resolve` prints after each reference the
+first, for a folder that names what is in it, `--feature-flags` gives the
+[feature flags](#feature-flags) the folder names, and `--resolve` prints after each reference the
 value it leads to on the device:
 
 ```sh
@@ -225,7 +226,7 @@ aapt2 from adding or dropping values the folder does not say. The dump of `frame
 20 MB, so `framework.tsv` has its packages, types and resources line by line, and of the values of
 each resource only a hash. `hydroid-rc dump <res> [--framework <res>] [<package>]` prints a folder
 the same way, from hydroid's `ResourceTable`, to compare by hand; the package `android` it loads as
-the framework.
+the framework. `--feature-flags` is as for `pick`.
 
 On another OS the scripts stop. With `--any-host` they run anyway and write
 `build/aapt2-<os>-<cpu>/` instead of `golden/aapt2/`, to compare with the golden files.
@@ -256,6 +257,27 @@ python scripts/get_framework.py
 
 downloads it again, after the pinned commit has moved. The `locale tables` job of the full CI does
 too, and fails when it is not what the repository has.
+
+## Feature flags
+
+A folder that names a flag in `android:featureFlag` loads only with the value of that flag, as with
+aapt2's `--feature-flags`. C++ takes the flags as `LoadOptions::featureFlags`, which
+`parseFeatureFlags` reads from aapt2's text; the C API and `hydroid-rc` take that text:
+
+```c
+hydroid_res_table_add_package_with_flags(table, "app/src/main/res", "com.example", 0x7f, "a.b=true,c.d=false");
+```
+
+```sh
+hydroid-rc dump app/src/main/res --feature-flags a.b=true,c.d=false
+```
+
+The text is read as aapt2 37.0.0 reads it, and what aapt2 refuses is an error, but for three
+things. A flag without `:ro` is on or off as `a.b:ro=true` is, where aapt2 leaves it to the app as
+it runs. A flag with no value (`a.b`) is an error where the folder names it, which in aapt2 one
+without `:ro` is not everywhere. And `@flags.txt`, which aapt2 reads the flags in a file for, is an
+error. `parseFeatureFlags` in `include/hydroid/res/ResourceTable.h` has the details.
+The framework is loaded with flags of its own.
 
 ## Locale tables
 

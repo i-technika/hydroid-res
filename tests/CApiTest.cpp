@@ -263,6 +263,47 @@ TEST(CApi, SaysWhyAPackageFailed) {
   EXPECT_NE(std::string(hydroid_res_table_error(c.table)), "");
 }
 
+// The flags the folder names are those of the text, and it does not load without them (#309).
+TEST(CApi, LoadsWithFeatureFlags) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources xmlns:android='http://schemas.android.com/apk/res/android'>"
+            "<string name='s'>no</string>"
+            "<string name='s' android:featureFlag='a.b'>yes</string></resources>");
+  const std::string folder = dir.path().u8string();
+  const auto load = [&](hydroid_res_table* table, const char* flags) {
+    return hydroid_res_table_add_package_with_flags(table, folder.c_str(), "com.example", 0x7f,
+                                                    flags);
+  };
+  const std::pair<const char*, const char*> loaded[] = {
+      {"a.b=true", "yes"}, {"a.b=false", "no"}, {"c.d=true, a.b:ro = TRUE ", "yes"}};
+  for (const auto& [flags, expected] : loaded) {
+    SCOPED_TRACE(flags);
+    CTable c;
+    ASSERT_EQ(load(c.table, flags), 1) << hydroid_res_table_error(c.table);
+    EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+    CResources r(c.table);
+    const uint32_t id = hydroid_res_table_find(c.table, "com.example:string/s", nullptr);
+    hydroid_res_value v{};
+    ASSERT_EQ(hydroid_res_resources_value(r.resources, id, &v, nullptr), 1);
+    EXPECT_EQ(text(v), expected);
+  }
+
+  CTable c;
+  EXPECT_EQ(hydroid_res_table_add_package(c.table, folder.c_str(), "com.example", 0x7f), 0);
+  const std::string none = hydroid_res_table_error(c.table);
+  EXPECT_NE(none.find("v.xml:1: Resource flag value undefined: 'a.b'"), std::string::npos) << none;
+  // No flags, and those with no value, are as without.
+  for (const char* flags : {static_cast<const char*>(nullptr), "", "a.b", "c.d=true"}) {
+    EXPECT_EQ(load(c.table, flags), 0);
+    EXPECT_EQ(hydroid_res_table_error(c.table), none);
+  }
+  EXPECT_EQ(load(c.table, "a.b=true,"), 0);
+  EXPECT_STREQ(hydroid_res_table_error(c.table),
+               "No name given for one or more flags in: a.b=true,\n");
+  EXPECT_EQ(hydroid_res_table_find(c.table, "com.example:string/s", nullptr), 0u);
+}
+
 // A path is UTF-8, and one that is not is an error, not an exception, on Windows, where it can
 // name no folder; elsewhere it is bytes, and these name no folder that is there.
 TEST(CApi, TakesAPathThatIsNotUtf8) {

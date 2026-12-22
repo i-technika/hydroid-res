@@ -24,7 +24,7 @@ namespace res = hydroid::res;
 
 struct hydroid_res_table {
   res::ResourceTable table;
-  std::string error;  // of the last addPackage
+  std::string error;  // of the last addTo
 };
 
 struct hydroid_res_resources {
@@ -265,8 +265,19 @@ void hydroid_res_table_destroy(hydroid_res_table* table) { delete table; }
 
 int hydroid_res_table_add_package(hydroid_res_table* table, const char* folder, const char* name,
                                   uint8_t id) {
+  return hydroid_res_table_add_package_with_flags(table, folder, name, id, nullptr);
+}
+
+int hydroid_res_table_add_package_with_flags(hydroid_res_table* table, const char* folder,
+                                             const char* name, uint8_t id, const char* flags) {
   return addTo(table, folder, [&](const auto& path, std::vector<res::Diagnostic>* errors) {
-    return table->table.addPackage(path, name, id, errors);
+    res::LoadOptions options;
+    std::string why;
+    if (flags && !res::parseFeatureFlags(flags, options.featureFlags, &why)) {
+      errors->push_back({{}, 0, why});
+      return false;
+    }
+    return table->table.addPackage(path, name, id, options, errors);
   });
 }
 
