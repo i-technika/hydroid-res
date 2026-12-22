@@ -1523,6 +1523,17 @@ CASES = {
     "ref-styleable-own": layout("x='@styleable/V'",
                                 "<attr name='a'/><declare-styleable name='V'><attr name='a'/></declare-styleable>"
                                 "<item type='string' name='s'>@styleable/V</item>"),
+    # What an attribute of more than one format expects: each by name, with a space between, where
+    # "(attr) reference|color" has them in another order (#296).
+    "framework-style-formats": values("<style name='S'><item name='android:background'>foo</item></style>"),
+    "style-formats": values("<attr name='a' format='reference|integer|boolean|color|float|dimension|fraction'/>"
+                            "<style name='S'><item name='a'>foo</item></style>"),
+    "style-formats-enum": values("<attr name='a' format='reference|integer|color'><enum name='x' value='1'/></attr>"
+                                 "<style name='S'><item name='a'>foo</item></style>"),
+    "style-formats-flags": values("<attr name='a' format='reference|float'><flag name='x' value='1'/></attr>"
+                                  "<style name='S'><item name='a'>foo</item></style>"),
+    "style-formats-styled": values("<attr name='a' format='integer|color'/>"
+                                   "<style name='S'><item name='a'>a<b>b</b></item></style>"),
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
     # By an id it had while staged a resource is not named; by its name it has its own.

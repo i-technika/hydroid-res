@@ -179,6 +179,22 @@ std::string printed(const AttrInfo& attr) {
   return out;
 }
 
+// "expected color reference", as aapt2's BuildAttributeMismatchMessage names the formats of an
+// attribute, in the order of their names, not as Attribute::MaskString does (formatsToString).
+std::string expectedFormats(uint32_t formats) {
+  static constexpr std::pair<uint32_t, const char*> kNames[] = {
+      {kFormatBoolean, "boolean"},   {kFormatColor, "color"},     {kFormatDimension, "dimension"},
+      {kFormatEnum, "enum"},         {kFormatFlags, "flags"},     {kFormatFloat, "float"},
+      {kFormatFraction, "fraction"}, {kFormatInteger, "integer"}, {kFormatReference, "reference"},
+      {kFormatString, "string"},
+  };
+  std::string out = "expected";
+  for (const auto& [bit, name] : kNames) {
+    if (formats & bit) out += std::string(" ") + name;
+  }
+  return out;
+}
+
 class Linker {
  public:
   Linker(Package& package, const std::map<Key, std::vector<PendingValue>>& entries,
@@ -453,8 +469,7 @@ class Linker {
       return Value::string(pooled(s ? *s : text));
     }
     // RawString::Print.
-    diag_.error(raw.source,
-                "expected " + formatsToString(attr.formats) + " but got (raw string) " + text);
+    diag_.error(raw.source, expectedFormats(attr.formats) + " but got (raw string) " + text);
     return std::nullopt;
   }
 
@@ -477,7 +492,7 @@ class Linker {
   // Attribute::Matches.
   static bool matches(const AttrInfo& attr, const Value& v, std::string* why) {
     if ((formatsOfValue(v) & (attr.formats | kFormatReference)) == 0) {
-      *why = "expected " + formatsToString(attr.formats);
+      *why = expectedFormats(attr.formats);
       return false;
     }
     if (v.kind() != ValueKind::Int) return true;
