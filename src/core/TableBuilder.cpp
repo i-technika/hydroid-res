@@ -1100,7 +1100,8 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   for (const Diagnostic& d : products.errors()) diag.error({d.file, d.line}, d.message);
   if (!diag.empty()) return std::nullopt;
   // An entry left with no value, as every one it has is of a disabled flag, is not in the table,
-  // though its id is taken, and no XML file finds it.
+  // though its id is taken, and no XML file finds it. In aapt2 one can, where a value named it
+  // before: link still has it among the last symbols it looked up. hydroid does not copy that.
   for (TypeTable& type : package.types) {
     const auto valueless =
         std::remove_if(type.entries.begin(), type.entries.end(),
