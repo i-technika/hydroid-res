@@ -189,6 +189,11 @@ CASES = {
     "xml-link-missing-xml-folder-txt": {"xml/x.txt": '<a x="@string/missing"/>'},
     "xml-link-missing-drawable": {"drawable/d.xml": '<a x="@string/missing"/>'},
     "xml-link-missing-menu-in-config": {"menu-land/m.xml": '<menu x="@string/missing"/>'},
+    # The first error is that of drawable/b.xml: link takes the files by type, then configuration,
+    # and only then name (#319).
+    "xml-link-missing-in-order": {"layout/a.xml": '<a x="@string/of_layout"/>',
+                                  "drawable-land/a.xml": '<a x="@string/of_drawable_land"/>',
+                                  "drawable/b.xml": '<a x="@string/of_drawable"/>'},
     "xml-link-raw-not-linked": {"raw/r.xml": '<a x="@string/missing"/>'},
     "xml-link-text-not-linked": {"layout/l.xml": "<a>@string/missing</a>"},
     "xml-link-found": layout('x="@string/s" y="?attr/a" z="?a" w="@id/later" v="@+id/later" '
@@ -1360,6 +1365,11 @@ CASES = {
                              "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
     "flag-off-twice-other-flags": values("<string name='a' android:featureFlag='com.probe.off'>1</string>"
                                          "<string name='a' android:featureFlag='!com.probe.on'>2</string>"),
+    # Not twice, as they are of two products (#319).
+    "flag-off-twice-other-products": values(
+        "<string name='a' product='tablet' android:featureFlag='com.probe.off'>1</string>"
+        "<string name='a' product='default' android:featureFlag='com.probe.off'>2</string>"
+        "<string name='b'>b</string>"),
     "flag-off-twice-with-default": values("<string name='a'>default</string>"
                                           "<string name='a' android:featureFlag='com.probe.off'>1</string>"
                                           "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
@@ -1517,6 +1527,11 @@ CASES = {
                                   "<attr name='android:id'/></declare-styleable><attr name='own'/>"),
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
+    # A prefix of an apk/prv/res/ namespace may name an attribute that is not public (#319).
+    "framework-inline-attr-private": {
+        "drawable/d.xml": "<a xmlns:aapt='http://schemas.android.com/aapt' "
+                          "xmlns:p='http://schemas.android.com/apk/prv/res/android'>"
+                          "<aapt:attr name='p:textEditSuggestionContainerLayout'><b/></aapt:attr></a>"},
     # By an id it had while staged a resource is not named; by its name it has its own.
     "framework-staged-attr": values("<item type='string' name='s'>?android:attr/shouldUseDefaultUnfoldTransition</item>"),
 }
