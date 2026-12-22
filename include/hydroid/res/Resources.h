@@ -196,7 +196,11 @@ class Resources {
                                         References = References::Follow) const = delete;
 
   // `value`, of an item of a style, array or plurals of `package`, which is of the table, with
-  // every reference followed as getValue follows them. nullopt if one leads to nothing.
+  // every reference followed as getValue follows them. nullopt if one leads to nothing, the
+  // first or a later one. Android differs there for an item of a style and an attribute of an XML
+  // file: it takes the last reference it read as the value (ResolveAttrs, ApplyStyle and
+  // RetrieveAttributes in AttributeResolution.cpp). What the items of a style need is decided with
+  // themes (step 7, #99).
   HYDROID_RES_API std::optional<ResolvedValue> resolve(const Package& package, const Value& value,
                                                        uint32_t* generation = nullptr) const;
 
