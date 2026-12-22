@@ -1540,6 +1540,12 @@ CASES = {
     "attr-enum-order-own": layout("app:a='foo'", "<attr name='a'><enum name='b' value='2'/>"
                                                  "<enum name='z' value='1'/></attr>"
                                                  "<public type='id' name='z' id='0x7f030000'/>"),
+    # Link merges an XML file before what its <aapt:attr>s hold, and those in the order compile made
+    # them, 2 before 10, and stops at the first that conflicts (#302).
+    "merge-inline-attr-files": {"xml/a.txt": inline("<aapt:attr name='x'><b/></aapt:attr>"),
+                                "xml/a.xml": inline("<aapt:attr name='x'><b/></aapt:attr>")},
+    "merge-inline-attr-order": {"xml/$a__10.xml": "<a/>", "xml/$a__2.xml": "<a/>",
+                                "xml/a.xml": inline("<b><aapt:attr name='x'><c/></aapt:attr></b>" * 11)},
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
     # By an id it had while staged a resource is not named; by its name it has its own.

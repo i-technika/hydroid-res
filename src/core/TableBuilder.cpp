@@ -41,9 +41,15 @@ struct PendingEntry {
   Source stagedIdSource;
 };
 
-// The table aapt2 compile makes of a file: of each package as written ("" before any other),
-// type and name, one value for each configuration and product.
-using FileTable = std::map<std::pair<std::string, Key>, PendingEntry>;
+// The place of a resource among those a file is itself, not a values file's: an XML file is one,
+// and then one for each <aapt:attr> in it, in the order read. kNotAFile, after them all, is that of
+// any other resource, as of the ids of the XML file.
+constexpr size_t kNotAFile = std::numeric_limits<size_t>::max();
+
+// The table aapt2 compile makes of a file: of each such place, package as written ("" before any
+// other), type and name, one value for each configuration and product.
+using FileKey = std::tuple<size_t, std::string, Key>;
+using FileTable = std::map<FileKey, PendingEntry>;
 
 std::string nameOf(ResType type, const std::string& entry) {
   return std::string(toString(type)) + "/" + entry;
@@ -823,7 +829,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                                       "' has invalid entry name '" + symbol.name + "'");
         continue;
       }
-      PendingEntry& entry = files.back()[{"", {symbol.type, symbol.name}}];
+      PendingEntry& entry = files.back()[FileKey(kNotAFile, "", Key(symbol.type, symbol.name))];
       if (symbol.visibility > entry.visibility) {
         entry.visibility = symbol.visibility;
         entry.staged = symbol.staged;
@@ -882,8 +888,10 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       i += r.children;
       continue;
     }
+    const FileKey key(std::holds_alternative<FileRef>(r.value) ? i : kNotAFile, r.package,
+                      Key(r.type, r.name));
     PendingValue value{r.config, r.product, std::move(r.value), r.source, std::move(r.flag)};
-    if (!merge(files.back()[{r.package, {r.type, r.name}}].values, value, Stage::Compile)) {
+    if (!merge(files.back()[key].values, value, Stage::Compile)) {
       diag.error(r.source, "duplicate value for resource '" + resourceName + "' with config '" +
                                toString(r.config) + "'");
       i += r.children;
@@ -899,7 +907,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   std::map<Key, PendingEntry> entries;
   for (FileTable& table : files) {
     for (auto& [qualified, compiled] : table) {
-      const auto& [package, key] = qualified;
+      const auto& [place, package, key] = qualified;
       // aapt2 link merges only what is defined in the package being linked, written or not, after
       // compile has resolved what the file defines in each (#109): an <attr> a
       // <declare-styleable> defines in another package is left out, and the styleable then finds
@@ -937,6 +945,9 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
           diag.error(value.source, "resource '" + nameOf(key.first, key.second) +
                                        "' has a conflicting value for configuration (" +
                                        toString(value.config) + ")");
+          // Of an XML file and what its <aapt:attr>s hold, aapt2 merges one at a time too, the
+          // file first, and stops at the first that fails (#302).
+          if (place != kNotAFile) return std::nullopt;
         }
       }
     }
