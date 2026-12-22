@@ -307,7 +307,9 @@ class ResourceTable {
 
   // The id of the resource `type`/`name` of `package` ("com.example", ResType::String,
   // "app_name"), or nullopt. An attr that is not found is looked for among those that are not
-  // public (ResType::AttrPrivate), as Android looks for it.
+  // public (ResType::AttrPrivate), as Android looks for it. A styleable has an id here, though a
+  // reference finds only one of its own package: an APK, which aapt2 reads another package from,
+  // has none.
   HYDROID_RES_API std::optional<ResId> find(std::string_view package, ResType type,
                                             std::string_view name) const;
   // The id of "package:type/name", "@package:type/name" or "@type/name" in `defaultPackage`.
