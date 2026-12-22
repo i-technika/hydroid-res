@@ -227,6 +227,37 @@ class Linker {
     return std::visit(Visitor{*this, source}, value);
   }
 
+  // ResourceFileFlattener for the XML files, in the order it links them. It reads all of a type, by
+  // name and then configuration, before it links any of them, and stops at one it cannot read
+  // (#300).
+  void linkXmlFiles(const std::vector<ParsedXmlFile>& files) {
+    for (auto file = files.begin(); file != files.end();) {
+      const auto end = std::find_if(file, files.end(), [type = file->type](const ParsedXmlFile& f) {
+        return f.type != type;
+      });
+      const ParsedXmlFile* unreadable = nullptr;
+      for (auto it = file; it != end; ++it) {
+        if (it->unreadable && (!unreadable || it->name < unreadable->name)) unreadable = &*it;
+      }
+      if (unreadable) {
+        const Diagnostic& why = *unreadable->unreadable;
+        diag_.error({why.file, why.line}, why.message);
+        return;
+      }
+      for (; file != end; ++file) linkXmlFile(*file);
+    }
+  }
+
+ private:
+  // ResourceFileFlattener for one XML file: FeatureFlagsFilter, and XmlReferenceLinker only if that
+  // finds no error (#298).
+  void linkXmlFile(const ParsedXmlFile& file) {
+    for (const Diagnostic& d : file.flagErrors) diag_.error({d.file, d.line}, d.message);
+    if (!file.flagErrors.empty()) return;
+    callSite_ = file.package;
+    for (const ParsedXmlAttribute& attribute : file.attributes) linkXmlAttribute(attribute);
+  }
+
   // XmlReferenceLinker for one attribute of an XML file: the <attr> its namespace names must be
   // found, a reference in its value must resolve, and any other value must be one the <attr>
   // takes. An attribute of no package's namespace takes anything but an enum or flags name, and
@@ -265,7 +296,6 @@ class Linker {
     }
   }
 
- private:
   bool own(const std::string& package) const { return package.empty() || package == package_.name; }
 
   // Whether what an XML file names in `package` is linked. aapt2 links every app against
@@ -283,17 +313,22 @@ class Linker {
     StyleAttribute,  // "style attribute 'attr/foo'", quoted
   };
 
-  // `name` as an error names it, with no package if it is this one's.
+  // The package of `name` as an error gives it, with its ':': none if it is this one, or the one
+  // whose file an XML file is taken for.
+  std::string writtenPackage(const ResName& name) const {
+    return own(name.package) || name.package == callSite_ ? "" : name.package + ":";
+  }
+
+  // `name` as an error names it.
   std::string written(const ResName& name) const {
-    return (own(name.package) ? "" : name.package + ":") + name.typeName() + "/" + name.entry;
+    return writtenPackage(name) + name.typeName() + "/" + name.entry;
   }
 
   // What `naming` makes of `name` in "... not found".
   std::string described(const ResName& name, Naming naming) const {
     switch (naming) {
       case Naming::Resource: return "resource " + written(name);
-      case Naming::XmlAttribute:
-        return "attribute " + (own(name.package) ? "" : name.package + ":") + name.entry;
+      case Naming::XmlAttribute: return "attribute " + writtenPackage(name) + name.entry;
       case Naming::StyleAttribute: return "style attribute '" + written(name) + "'";
     }
     return {};
@@ -344,9 +379,19 @@ class Linker {
     const bool kept = name.otherType.empty();
     if (own(name.package)) {
       const auto it = kept ? findOwn(name) : ids_.end();
-      if (it != ids_.end() && !unfound(it->first)) return it->second;
+      if (it != ids_.end() && !unfound(it->first)) {
+        if (callSite_.empty() || name.privateReference || package_.entry(it->second)->isPublic) {
+          return it->second;
+        }
+        diag_.error(source, what + " is private to the file, taken for one of the package '" +
+                                callSite_ + "' by the '$' in its name");
+        return std::nullopt;
+      }
     } else if (!deps_.package(name.package)) {
-      diag_.error(source, what + " not found: no package '" + name.package + "' is loaded");
+      diag_.error(source, what + " not found: no package '" + name.package + "' is loaded" +
+                              (name.package == callSite_
+                                   ? ", which the file is taken for one of by the '$' in its name"
+                                   : ""));
       return std::nullopt;
     } else if (kept && name.type != ResType::Styleable) {
       // aapt2 reads another package from its APK, which has no styleables, so a <declare-styleable>
@@ -361,7 +406,9 @@ class Linker {
         }
         // ReferenceLinker::IsSymbolVisible: what another package does not make <public> only a
         // private reference may name (#141).
-        if (name.privateReference || deps_.entry(*id)->isPublic) return id;
+        if (name.privateReference || name.package == callSite_ || deps_.entry(*id)->isPublic) {
+          return id;
+        }
         diag_.error(source, what + " is private");
         return std::nullopt;
       }
@@ -667,6 +714,9 @@ class Linker {
   std::unordered_map<std::string, uint32_t> stringIndex_;
   // What attrInfo() has read of each <attr>, by its id: nullopt for an id that is not one.
   std::unordered_map<ResId, std::optional<AttrInfo>> attrInfos_;
+  // aapt2's CallSite: the package the XML file being linked is taken for one of, or "" for this one
+  // (ParsedXmlFile::package).
+  std::string callSite_;
 };
 
 // PrivateAttributeMover: the attrs of the framework that are not <public> go to a type of their
@@ -904,8 +954,17 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     }
     const FileKey key(std::holds_alternative<FileRef>(r.value) ? i : kNotAFile, r.package,
                       Key(r.type, r.name));
+    PendingEntry& entry = files.back()[key];
+    // ParseDeclareStyleable makes every <declare-styleable> public, one of a disabled flag too.
+    // What an <item type="styleable"> or a <styleable> makes is not.
+    if (std::holds_alternative<ParsedStyleable>(r.value) &&
+        entry.visibility != Visibility::Public) {
+      entry.visibility = Visibility::Public;
+      entry.staged = false;
+      entry.visibilitySource = r.source;
+    }
     PendingValue value{r.config, r.product, std::move(r.value), r.source, std::move(r.flag)};
-    if (!merge(files.back()[key].values, value, Stage::Compile)) {
+    if (!merge(entry.values, value, Stage::Compile)) {
       diag.error(r.source, "duplicate value for resource '" + resourceName + "' with config '" +
                                toString(r.config) + "'");
       i += r.children;
@@ -1146,9 +1205,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                      const int c = compareConfigs(a.config, b.config);
                      return c != 0 ? c < 0 : a.name < b.name;
                    });
-  for (const ParsedXmlFile& xml : folder.xmlFiles) {
-    for (const ParsedXmlAttribute& attribute : xml.attributes) linker.linkXmlAttribute(attribute);
-  }
+  linker.linkXmlFiles(folder.xmlFiles);
   if (!diag.empty()) return std::nullopt;
   return package;
 }
