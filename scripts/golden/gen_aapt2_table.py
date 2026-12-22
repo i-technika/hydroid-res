@@ -430,6 +430,33 @@ CASES = {
     "ref-macro-create": values("<string name='s'>@+macro/m</string>"),
     "ref-macro-attr": values("<string name='s'>?macro/m</string>"),
     "ref-overlayable": values("<string name='s'>@overlayable/o</string>"),
+    # What follows a type and a '.' names a type of its own (ParseResourceNamedType), of which there
+    # is no resource here; <item type='string.x'> and @+id.x/, which make one, hydroid does not read
+    # (#293).
+    "ref-named-type": values("<string name='s'>s</string><string name='r'>@string.x/s</string>"),
+    "ref-named-type-private": values("<string name='s'>s</string><string name='r'>@*string.x/s</string>"),
+    "ref-named-type-package": values("<string name='s'>s</string><string name='r'>@com.probe:string.x/s</string>"),
+    "ref-named-type-two-dots": values("<string name='s'>s</string><string name='r'>@string.x.y/s</string>"),
+    "ref-named-type-digit": values("<string name='r'>@layout.1/s</string>"),
+    "ref-named-type-in-style": values("<attr name='a' format='string'/><string name='s'>s</string>"
+                                      "<style name='S'><item name='a'>@string.x/s</item></style>"),
+    "ref-named-type-in-xml": layout("x='@string.x/s'", "<string name='s'>s</string>"),
+    "ref-named-type-id": values("<id name='r'>@id.x/s</id><id name='s'/>"),
+    "ref-named-type-id-other": values("<id name='r'>@string.x/s</id>"),
+    "ref-named-type-attr": values("<attr name='a'/><string name='r'>@attr.x/a</string>"),
+    "ref-named-type-attr-private": values("<string name='r'>@^attr-private.x/a</string>"),
+    "ref-named-type-config-varying": values("<string name='r'>@configVarying.x/c</string>"),
+    "ref-named-type-macro": values("<string name='r'>@macro.x/m</string>"),
+    "ref-named-type-star-alone": values("<string name='r'>@**:string.x/s</string>"),
+    "ref-named-type-style-parent": values("<style name='P'/><style name='S' parent='@style.x/P'/>"),
+    "ref-named-type-new-id-bad-name-xml": layout("x='@+id.x/1a'"),
+    # Text: no type before the '.', or nothing after it, or not one a reference names so.
+    "ref-named-type-text": values(
+        "<attr name='a' format='string'/><string name='r1'>@string./s</string><string name='r2'>@.x/s</string>"
+        "<string name='r3'>@.string/s</string><string name='r4'>@string.x/</string>"
+        "<string name='r5'>@overlayable.x/o</string><string name='r6'>@strings.x/s</string>"
+        "<string name='r7'>?attr.x/a</string><string name='r8'>@+string.x/s</string>"
+        "<string name='r9'>@+id.x/1a</string><style name='S'><item name='a'>@+id.x/1a</item></style>"),
     "attrref-forms": values("<attr name='a' format='color'/>"
                             "<color name='c1'>?attr/a</color><color name='c2'>?a</color>"
                             "<color name='c3'>?com.probe:a</color><color name='c4'>?com.probe:attr/a</color>"),
@@ -1554,6 +1581,7 @@ CASES = {
                               "android:text='@android:string/ok' android:textColor='?android:attr/textColorPrimary' "
                               "android:background='?android:selectableItemBackground' "
                               "android:gravity='center_vertical|start' android:inputType='text'"),
+    "framework-named-type-missing": values("<string name='s'>@android:string.x/ok</string>"),
     "framework-missing": layout("x='@android:string/nosuch'"),
     "framework-attr-ref-missing": layout("x='?android:attr/nosuch'"),
     "framework-private": layout("x='@android:string/whichApplication'"),

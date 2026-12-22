@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -279,6 +280,23 @@ const struct {
 // The types of aapt2 that a reference may name and no ResType stands for (#142). aapt2 has
 // overlayable too, but does not read it in a reference: @overlayable/o is text.
 constexpr std::string_view kOtherRefTypes[] = {"configVarying", "macro"};
+
+// ParseResourceNamedType, of the type a reference names: `type`, and `otherType` where no ResType
+// is all of it (ResName::otherType). What comes before the first '.' is a type, and what follows
+// it, if anything, only names one of that type (#293). False if there is no such type.
+bool parseRefType(std::string_view name, ResType* type, std::string* otherType) {
+  const size_t dot = name.find('.');
+  if (dot != std::string_view::npos && dot + 1 == name.size()) return false;
+  const std::string_view base = name.substr(0, dot);
+  const std::optional<ResType> parsed = parseResType(base);
+  if (!parsed && std::find(std::begin(kOtherRefTypes), std::end(kOtherRefTypes), base) ==
+                     std::end(kOtherRefTypes)) {
+    return false;
+  }
+  *type = parsed.value_or(ResType::Anim);
+  if (!parsed || dot != std::string_view::npos) *otherType = std::string(name);
+  return true;
+}
 
 // Elements aapt2 reads that this does not yet.
 constexpr std::string_view kUnsupported[] = {
@@ -588,8 +606,10 @@ class Parser {
     if (ref) {
       // The id is in the package as written, not resolved as the reference is, as
       // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
-      // (#131).
-      if (ref->create) addId(ref->name.entry, item.source, ref->name.package);
+      // (#131). The one of @+id.x/ is not made: no table has its type (#293).
+      if (ref->create && ref->name.otherType.empty()) {
+        addId(ref->name.entry, item.source, ref->name.package);
+      }
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
       item.ref = std::move(ref->name);
       resolvePackage(el, item.ref);
@@ -1218,17 +1238,12 @@ std::optional<ParsedReference> parseReference(std::string_view text) {
     const bool priv = rest[0] == '*';
     if (priv) rest.remove_prefix(1);
     extractResourceName(rest, &package, &type, &entry);
-    const std::optional<ResType> parsed = type.empty() ? std::nullopt : parseResType(type);
-    std::string_view otherType;
-    if (!parsed) {
-      for (std::string_view other : kOtherRefTypes) {
-        if (type == other) otherType = other;
-      }
+    if (!parseRefType(type, &ref.name.type, &ref.name.otherType) || entry.empty()) {
+      return std::nullopt;
     }
-    if ((!parsed && otherType.empty()) || entry.empty()) return std::nullopt;
-    if (ref.create && (priv || parsed != ResType::Id)) return std::nullopt;
-    ref.name = {std::string(package), parsed.value_or(ResType::Anim), std::string(entry),
-                otherType};
+    if (ref.create && (priv || ref.name.type != ResType::Id)) return std::nullopt;
+    ref.name.package = std::string(package);
+    ref.name.entry = std::string(entry);
     ref.name.privateReference = priv;
     return ref;
   }

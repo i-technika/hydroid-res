@@ -1361,6 +1361,47 @@ TEST(ResourceTable, ReferenceOfATypeWithNoResTypeIsNotFound) {
   EXPECT_TRUE(table.find("@anim/a", "com.lib"));
 }
 
+// A type with a name of its own, as string.x, is read in a reference, which finds nothing: the
+// golden cases "ref-named-type-..." have what aapt2 says. What makes a resource of one, or declares
+// it, aapt2 takes, and hydroid does not read yet: an error, and not text or nothing at all (#293).
+TEST(ResourceTable, TypeWithANameOfItsOwnIsNotReadYet) {
+  const std::vector<std::tuple<std::string, std::string, std::string>> cases = {
+      {"<item type='string.x' name='r'>@null</item>", "", "unknown resource type 'string.x'"},
+      {"<item type='id.x' name='r'/>", "", "unknown resource type 'id.x'"},
+      {"<string.x name='r'>@null</string.x>", "", "unknown resource type 'string.x'"},
+      {"<public type='string.x' name='r'/>", "", "invalid resource type 'string.x' in <public>"},
+      {"<java-symbol type='string.x' name='r'/>", "",
+       "invalid resource type 'string.x' in <java-symbol>"},
+      {"<public-group type='string.x' first-id='0x7f010000'/>", "",
+       "invalid resource type 'string.x' in <public-group>"},
+      {"<string name='r'>@+id.x/i</string>", "", "resource id.x/i not found"},
+      {"<string name='r'>@+com.example:id.x/i</string>", "", "resource id.x/i not found"},
+      {"<id name='i'/><id name='r'>@+id.x/i</id>", "", "resource id.x/i not found"},
+      {"<attr name='a'/><style name='S'><item name='a'>@+id.x/i</item></style>", "",
+       "resource id.x/i not found"},
+      {"<id name='i'/>", "x='@+id.x/i'", "resource id.x/i not found"},
+  };
+  for (const auto& [values, attributes, message] : cases) {
+    SCOPED_TRACE(values + attributes);
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(load(table, dir,
+                      {{"values/v.xml", "<resources>" + values + "</resources>"},
+                       {"layout/l.xml", "<a " + attributes + "/>"}},
+                      "com.example", 0x7f, &errors));
+    ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
+    EXPECT_EQ(errors[0].message, message);
+  }
+
+  TempDir dir;
+  ResourceTable table;
+  ASSERT_TRUE(
+      load(table, dir, {{"values/v.xml", "<resources><string name='s'>s</string></resources>"}}));
+  EXPECT_TRUE(table.find("com.example:string/s"));
+  EXPECT_FALSE(table.find("com.example:string.x/s"));
+}
+
 // What another package does not make <public> only a private reference names: @*, * before a
 // style parent or an attribute's name, or a prefix of an .../apk/prv/res/ namespace. Any other
 // fails as private, in a values file and an XML file alike, as aapt2 37.0.0 links each case

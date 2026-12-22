@@ -370,13 +370,13 @@ class Linker {
                                Naming naming = Naming::Resource) {
     // aapt2 looks for a macro to put its contents in place of the reference, in any package, and
     // says so when there is none.
-    if (name.otherType == "macro") {
+    if (name.otherType == "macro" || name.otherType.rfind("macro.", 0) == 0) {
       diag_.error(source, "failed to find definition for " + written(name));
       return std::nullopt;
     }
     const std::string what = described(name, naming);
-    // No package hydroid loads has a resource of a type no ResType stands for (#142), so that a
-    // reference of one is not looked for.
+    // No package hydroid loads has a resource of a type no ResType stands for (#142, #293), so that
+    // a reference of one is not looked for.
     const bool kept = name.otherType.empty();
     if (own(name.package)) {
       const auto it = kept ? findOwn(name) : ids_.end();
