@@ -19,7 +19,6 @@ import io
 import re
 import shutil
 import tarfile
-import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -38,8 +37,7 @@ def download(url: str) -> bytes:
 
 def unpack(archive: bytes, res: Path) -> int:
     """Writes the files of `archive`, the .tar.gz of res/, to `res`, and returns how many."""
-    # All of it first, which fails where it is cut short or not what was packed: tarfile takes a
-    # header it cannot read for the end.
+    # All of it first, which fails where it is cut short or not what was packed.
     tar_bytes = gzip.decompress(archive)
     res.mkdir()
     files = 0
@@ -53,6 +51,10 @@ def unpack(archive: bytes, res: Path) -> int:
             file.parent.mkdir(exist_ok=True)
             file.write_bytes(tar.extractfile(member).read())
             files += 1
+        # tarfile takes a header it cannot read for the end, which is two blocks of zeros or more.
+        end = tar_bytes[tar.offset:]
+        if len(end) < 2 * tarfile.BLOCKSIZE or any(end):
+            raise SystemExit(f"the archive of res/ is broken after {files} files")
     if files == 0:
         raise SystemExit("no files in the archive of res/")
     return files
@@ -67,9 +69,13 @@ def main() -> None:
     archive = download(BASE.format("archive") + "res.tar.gz")
     notice = base64.b64decode(download(BASE.format("") + "NOTICE?format=TEXT"))
 
-    # In framework/, as a folder is renamed only within one disk.
-    with tempfile.TemporaryDirectory(prefix="new-", dir=OUT) as tmp:
-        new = Path(tmp)
+    # In framework/, as a folder is renamed only within one disk, and not by tempfile, whose folders
+    # only their owner can read on Windows, which what is moved out of them keeps.
+    new = OUT / "res.new"
+    if new.exists():
+        shutil.rmtree(new)  # left from a run that was stopped
+    try:
+        new.mkdir()
         files = unpack(archive, new / "res")
         (new / "NOTICE").write_bytes(notice)
         try:
@@ -83,6 +89,8 @@ def main() -> None:
                     res.rename(new / "res")
                 old.rename(res)
             raise
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
     if old.exists():
         shutil.rmtree(old)
     print(f"wrote {files} files of {COMMIT} to {res.relative_to(ROOT)}")
