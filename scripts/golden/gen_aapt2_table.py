@@ -1600,6 +1600,9 @@ CASES = {
     "flag-on-over-xml-file-of-other-config": {
         "xml-land/a.xml": "<a x='@string/missing'/>",
         **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-beside-other-config": {
+        "xml/a.xml": "<a x='@string/missing'/>", "xml-land/a.xml": "<a/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
     "flag-off-beside-xml-file": {
         "xml/a.xml": "<a x='@string/missing'/>",
         **values("<item type='xml' name='a' android:featureFlag='com.probe.off'>@null</item>")},
