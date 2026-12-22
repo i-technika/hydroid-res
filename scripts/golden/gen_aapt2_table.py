@@ -574,6 +574,39 @@ CASES = {
     "xml-id-star-alone-inline": {
         "layout/l.xml": f"<a {TOOLS} xmlns:aapt='http://schemas.android.com/aapt'>"
                         "<aapt:attr name='x'><b tools:y='@+id/*:y'/></aapt:attr></a>"},
+    # A ':' with no package before it, or a '/' with no type, makes it text, but for the parent of a
+    # style, where it is as if there were none (#324).
+    "ref-empty-text": values(
+        "<string name='s'>s</string><attr name='a' format='string'/>"
+        "<string name='r1'>@:string/s</string><string name='r2'>@*:string/s</string>"
+        "<string name='r3'>?:attr/a</string><string name='r4'>?:a</string><string name='r5'>?/a</string>"
+        "<string name='r6'>@/s</string><string name='r7'>@:/s</string><string name='r8'>?attr/</string>"
+        "<string name='r9'>@string/</string><string name='r10'>@+:id/x</string><string name='r11'>@string/:s</string>"
+        "<string name='r12'>?attr/:a</string><string name='r13'>@@:string/s</string><string name='r14'>?com.probe:/a</string>"
+        "<string name='r15'>?::a</string><string name='r16'>?//a</string><string name='r17'>@+id/:x</string>"
+        "<array name='x'><item>@:string/s</item><item>?/a</item></array>"
+        "<plurals name='x'><item quantity='other'>?:attr/a</item></plurals>"
+        "<style name='S'><item name='a'>@*:string/s</item></style>"),
+    # The next ':' or '/' may end one.
+    "ref-empty-then-named": values(
+        "<string name='s'>s</string><attr name='a' format='string'/>"
+        "<string name='r1'>@:com.probe:string/s</string><string name='r2'>@string/:com.probe:s</string>"
+        "<string name='r3'>@/string/s</string><string name='r4'>?/attr/a</string>"),
+    "ref-empty-color": values("<attr name='a' format='color'/><color name='r'>?/a</color>"),
+    "ref-empty-item": values("<item type='layout' name='r'>@*:string/s</item>"),
+    "ref-empty-id": values("<id name='s'/><id name='r'>@:id/s</id>"),
+    "ref-empty-in-integer-array": values("<integer name='i'>1</integer><integer-array name='r'><item>@:integer/i</item>"
+                                         "</integer-array>"),
+    "ref-empty-style-item": values("<integer name='i'>1</integer><attr name='n' format='integer'/>"
+                                   "<style name='S'><item name='n'>@:integer/i</item></style>"),
+    "ref-empty-style-parent": values(
+        "<style name='P'/><style name='S1' parent='@:style/P'/><style name='S2' parent=':P'/>"
+        "<style name='S3' parent='@*:style/P'/><style name='S4' parent='@/P'/><style name='S5' parent='/P'/>"
+        "<style name='S6' parent='?:P'/><style name='S7' parent='@:/P'/>"),
+    "ref-empty-style-parent-no-at": values("<style name='P'/><style name='S' parent=':style/P'/>"),
+    "ref-empty-xml": layout("x='@:string/no' y='?/no' z='@*:string/no' tools:x='@+:id/x' app:a='?:no'",
+                            "<attr name='a' format='string'/>"),
+    "ref-empty-xml-attr": layout("app:n='@:integer/i'", "<integer name='i'>1</integer><attr name='n' format='integer'/>"),
     # A resource of type attr that is not an <attr> no reference finds, but one with no value of
     # the default configuration (#175).
     "attrref-attr-item-not-an-attr": values("<string name='s'>x</string><item type='attr' name='r'>@string/s</item>"

@@ -246,21 +246,28 @@ std::optional<std::string_view> nonEmptyAttribute(pugi::xml_node el, const char*
 }
 
 // ResourceUtils::ExtractResourceName: [package:]type/entry, where the first ':' before an entry
-// ends the package and the first '/' the type, in either order.
-void extractResourceName(std::string_view s, std::string_view* package, std::string_view* type,
+// ends the package and the first '/' the type, in either order. One with nothing before it does
+// not, and the next may. False if there is such a ':' and no package, or such a '/' and no type:
+// only the parent of a style may be written so (#324).
+bool extractResourceName(std::string_view s, std::string_view* package, std::string_view* type,
                          std::string_view* entry) {
   if (!s.empty() && s[0] == '@') s.remove_prefix(1);
   size_t start = 0;
+  bool hasPackage = false;
+  bool hasType = false;
   for (size_t i = 0; i < s.size(); i++) {
     if (type->empty() && s[i] == '/') {
+      hasType = true;
       *type = s.substr(start, i - start);
       start = i + 1;
     } else if (package->empty() && s[i] == ':') {
+      hasPackage = true;
       *package = s.substr(start, i - start);
       start = i + 1;
     }
   }
   *entry = s.substr(start);
+  return !(hasPackage && package->empty()) && !(hasType && type->empty());
 }
 
 const struct {
@@ -860,7 +867,7 @@ class Parser {
   }
 
   // ResourceUtils::ParseStyleParentReference: [@|?][*][package:][style/]entry, where a type
-  // needs the @ or ? or a package.
+  // needs the @ or ? or a package. An empty package or type is as none.
   static std::optional<ResName> parseStyleParent(std::string_view s, std::string* why) {
     std::string_view name = s;
     bool leading = false;
@@ -1244,7 +1251,7 @@ std::optional<ParsedReference> parseReference(std::string_view text) {
     if (rest.empty()) return std::nullopt;
     const bool priv = rest[0] == '*';
     if (priv) rest.remove_prefix(1);
-    extractResourceName(rest, &package, &type, &entry);
+    if (!extractResourceName(rest, &package, &type, &entry)) return std::nullopt;
     if (!parseRefType(type, &ref.name.type, &ref.name.otherType) || entry.empty()) {
       return std::nullopt;
     }
@@ -1255,7 +1262,7 @@ std::optional<ParsedReference> parseReference(std::string_view text) {
     return ref;
   }
   if (t[0] == '?') {
-    extractResourceName(t.substr(1), &package, &type, &entry);
+    if (!extractResourceName(t.substr(1), &package, &type, &entry)) return std::nullopt;
     if ((!type.empty() && type != "attr") || entry.empty()) return std::nullopt;
     ref.attr = true;
     ref.name = {std::string(package), ResType::Attr, std::string(entry)};
