@@ -3,10 +3,11 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,9 +22,33 @@
 
 namespace hydroid::res::detail {
 
+// The path of a file, which its copies share, as all that is read of a values file does: a load
+// keeps two for each value, of which the framework has 240,000, and each copy of a
+// std::filesystem::path takes memory of its own (#310).
+class SourceFile {
+ public:
+  SourceFile() = default;
+  SourceFile(std::filesystem::path path)
+      : path_(std::make_shared<const std::filesystem::path>(std::move(path))) {}
+
+  // An empty path for none.
+  operator const std::filesystem::path&() const {
+    static const std::filesystem::path kNone;
+    return path_ ? *path_ : kNone;
+  }
+
+  friend bool operator==(const SourceFile& a, const SourceFile& b) {
+    return a.path_ == b.path_ || (a.path_ && b.path_ && *a.path_ == *b.path_);
+  }
+  friend bool operator!=(const SourceFile& a, const SourceFile& b) { return !(a == b); }
+
+ private:
+  std::shared_ptr<const std::filesystem::path> path_;
+};
+
 // Where something was read, for errors.
 struct Source {
-  std::filesystem::path file;
+  SourceFile file;
   int line = 0;
 };
 
@@ -98,7 +123,7 @@ struct ParsedItem {
     Reference,     // @`ref`
     AttrRef,       // ?`ref`
     String,        // `text`
-    StyledString,  // `styled`
+    StyledString,  // `text` and `spans`
     Raw,           // `text`, a style item to read against the format of its attribute
     Id,            // the value of an id resource
   };
@@ -106,7 +131,7 @@ struct ParsedItem {
   Value literal;
   ResName ref;
   std::string text;
-  StyledString styled;
+  std::vector<Span> spans;
   Source source;
 };
 
@@ -128,7 +153,8 @@ struct ParsedArray {
 };
 
 struct ParsedPlurals {
-  std::array<std::optional<ParsedItem>, 6> items;
+  // By Quantity, all six. Not a std::array, see ParsedValue.
+  std::vector<std::optional<ParsedItem>> items = std::vector<std::optional<ParsedItem>>(6);
 };
 
 struct ParsedAttr {
@@ -157,6 +183,11 @@ struct ParsedStyleable {
 
 using ParsedValue = std::variant<ParsedItem, ParsedStyle, ParsedArray, ParsedPlurals, ParsedAttr,
                                  ParsedStyleable, FileRef>;
+// A load holds one for each value, nearly all of them a ParsedItem, and a variant is as large as
+// the largest of its types: what would be larger than that goes on the heap (#310). The room is for
+// the variant's own index.
+static_assert(sizeof(ParsedValue) <= sizeof(ParsedItem) + 2 * sizeof(void*),
+              "nothing in a ParsedValue is larger than a ParsedItem");
 
 struct ParsedResource {
   ResType type = ResType::Anim;
@@ -234,7 +265,8 @@ struct ParsedXmlFile {
 // What a res/ folder holds, in the order read: the resources of a file together, which the table
 // builder merges as aapt2 compile does the file before link merges the files (#88).
 struct ParsedFolder {
-  std::vector<ParsedResource> resources;
+  // A deque, as buildPackage takes each from the front, which frees it as it goes, but in MSVC.
+  std::deque<ParsedResource> resources;
   std::vector<SymbolDecl> symbols;
   std::vector<ParsedXmlFile> xmlFiles;
   // An error of each file that compiles to the .flat name of a file before it, as values/a.xml to

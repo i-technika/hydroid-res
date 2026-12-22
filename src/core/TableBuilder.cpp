@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <filesystem>
+#include <deque>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -436,7 +436,7 @@ class Linker {
       }
       case ParsedItem::Kind::String: return Value::string(pooled(item.text));
       case ParsedItem::Kind::StyledString:
-        package_.styledStrings.push_back(item.styled);
+        package_.styledStrings.push_back({item.text, item.spans});
         return Value::styledString(static_cast<uint32_t>(package_.styledStrings.size() - 1));
       case ParsedItem::Kind::Id: return Value::id();
       case ParsedItem::Kind::Raw: break;
@@ -873,17 +873,20 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   // package, type and name, configuration, product and flag.
   using Disabled = std::tuple<std::string, Key, std::string, std::string, std::string>;
   std::set<Disabled> disabled;
-  const std::filesystem::path* file = nullptr;
-  std::vector<ParsedResource>& resources = folder.resources;
-  for (size_t i = 0, s = 0; i <= resources.size(); i++) {
+  SourceFile file;
+  // Each resource leaves the folder as it goes into the table of its file, as those of the
+  // framework take 100 MB in either (#310): the first one left is the `i`th of those read. MSVC's
+  // deque keeps the room of those taken from it, which is freed after the loop.
+  std::deque<ParsedResource>& resources = folder.resources;
+  for (size_t i = 0, s = 0;; i++) {
     for (; s < folder.symbols.size() && folder.symbols[s].position <= i; s++) {
       readBefore(i, s);
       const SymbolDecl& symbol = folder.symbols[s];
-      if (!file || symbol.source.file != *file) {
+      if (symbol.source.file != file) {
         files.emplace_back();
         disabled.clear();
       }
-      file = &symbol.source.file;
+      file = symbol.source.file;
       // AddResourcesToTable adds it as it does a resource with a value, and fails on its name in
       // the same words (#162), once for a <public type="id">, the id of which goes in with it.
       // aapt2 gives the error of a symbol with no value no file or line, as it takes them from
@@ -914,13 +917,18 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       entry.idSource = symbol.source;
     }
     readBefore(i, s);
-    if (i == resources.size()) break;
-    ParsedResource& r = resources[i];
-    if (!file || r.source.file != *file) {
+    if (resources.empty()) break;
+    ParsedResource r = std::move(resources.front());
+    resources.pop_front();
+    const auto skipChildren = [&] {
+      i += r.children;
+      resources.erase(resources.begin(), resources.begin() + static_cast<ptrdiff_t>(r.children));
+    };
+    if (r.source.file != file) {
       files.emplace_back();
       disabled.clear();
     }
-    file = &r.source.file;
+    file = r.source.file;
     // AddResourcesToTable: a resource whose name is not valid, or that is a duplicate, fails, and
     // its children, which follow it, are left out with no errors of their own (#159). Its errors
     // give the package written before its name unless that is this package, which the golden
@@ -930,7 +938,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     if (r.checkName && !isValidEntryName(r.name)) {
       diag.error(r.source,
                  "resource '" + resourceName + "' has invalid entry name '" + r.name + "'");
-      i += r.children;
+      skipChildren();
       continue;
     }
     // An id an XML file makes in another package fails link, but in android, which it only warns
@@ -949,7 +957,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       diag.error(r.source, "duplicate flag disabled value for resource '" + resourceName +
                                "' with config '" + toString(r.config) + "' and flag '" +
                                r.flag.name + "'");
-      i += r.children;
+      skipChildren();
       continue;
     }
     const FileKey key(std::holds_alternative<FileRef>(r.value) ? i : kNotAFile, r.package,
@@ -967,10 +975,11 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     if (!merge(entry.values, value, Stage::Compile)) {
       diag.error(r.source, "duplicate value for resource '" + resourceName + "' with config '" +
                                toString(r.config) + "'");
-      i += r.children;
+      skipChildren();
     }
   }
   if (!diag.empty()) return std::nullopt;
+  std::deque<ParsedResource>().swap(resources);
   // Link opens the archive compile wrote before it merges anything, and fails on one that holds a
   // name twice with no other error (#158).
   for (const Diagnostic& d : folder.sameFlatName) diag.error({d.file, d.line}, d.message);
@@ -1030,6 +1039,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     // VerifyNoExternalPackages (#183). Given the archive of compile --dir, it goes on to the
     // files after it.
     if (!diag.empty()) return std::nullopt;
+    table.clear();  // frees what is merged before the next is (#310)
   }
   // One error for each such id, after merging and in the order of package and name, as aapt2's
   // VerifyNoExternalPackages gives them from the merged table.
@@ -1157,6 +1167,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                  "no definition for declared symbol '" + nameOf(key.first, key.second) + "'");
     }
     const std::vector<bool>& kept = keep[key];
+    entry.candidates.reserve(static_cast<size_t>(std::count(kept.begin(), kept.end(), true)));
     for (size_t i = 0; i < values.size(); i++) {
       const PendingValue& v = values[i];
       if (!kept[i] || v.flag.status == FlagStatus::Disabled) {

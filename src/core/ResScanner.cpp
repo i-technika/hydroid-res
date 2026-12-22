@@ -554,7 +554,7 @@ class XmlFileCollector {
   }
 
   const XmlDocument& doc_;
-  const fs::path& file_;
+  const SourceFile file_;
   const std::string& package_;
   ResType type_;
   const LoadOptions& options_;
