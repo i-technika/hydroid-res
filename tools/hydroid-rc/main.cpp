@@ -26,10 +26,11 @@ namespace res = hydroid::res;
 int usage() {
   std::fprintf(stderr,
                "usage: hydroid-rc --version\n"
-               "       hydroid-rc dump <res-folder> [--framework <res-folder>] [<package>]\n"
+               "       hydroid-rc dump <res-folder> [--framework <res-folder>]\n"
+               "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
                "       hydroid-rc pick <res-folder> <qualifiers> [--locales <tag,...>]\n"
                "                       [--locale-config <file>] [--framework <res-folder>]\n"
-               "                       [--resolve]\n"
+               "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
                "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
                "  dump  loads the folder as <package> (com.example by default), id 7f, and prints\n"
                "        it as `aapt2 dump resources` prints an APK. The package android is the\n"
@@ -47,6 +48,11 @@ int usage() {
                "        after it may read them in more than one\n"
                "    --framework  the res/ folder of the Android framework (framework/res), whose\n"
                "        resources <res-folder> may name as @android:\n"
+               "    --feature-flags  the feature flags <res-folder> may name in\n"
+               "        android:featureFlag, and whether each is on, as aapt2 takes them\n"
+               "        (a.b=true,c.d:ro=false), but that one without :ro is as one with it, and\n"
+               "        @<file> is not read. Of a flag given twice the last counts. Not for the\n"
+               "        package android, which has its own\n"
                "    --resolve  after a value that is a reference, \" -> \" and the value it leads\n"
                "        to on the device\n"
                "    --then  a device the same resources are then set to, of the languages of\n"
@@ -64,12 +70,34 @@ std::string utf8(const fs::path& p) {
   return std::string(s.begin(), s.end());
 }
 
-// What to load: the folder of the package `package`, and that of the framework, if any.
+// What to load: the folder of the package `package`, with the feature flags of `options`, and that
+// of the framework, if any.
 struct Input {
   fs::path folder;
   std::optional<fs::path> framework;
   std::string package = "com.example";
+  res::LoadOptions options;
 };
+
+// Gives `input`, whose package is known, the flags of each --feature-flags in turn, as aapt2 reads
+// them. False, said on stderr, for what is none.
+bool addFeatureFlags(Input& input, const std::vector<fs::path>& args) {
+  if (!args.empty() && input.package == "android") {
+    std::cerr << "error: the package android is loaded with its own feature flags\n";
+    return false;
+  }
+  for (const fs::path& arg : args) {
+    std::string why;
+    try {
+      if (res::parseFeatureFlags(utf8(arg), input.options.featureFlags, &why)) continue;
+    } catch (const std::system_error&) {
+      why = "the feature flags are not Unicode text";
+    }
+    std::cerr << "error: " << why << '\n';
+    return false;
+  }
+  return true;
+}
 
 // The table of `input`, whose last package is that of its folder.
 std::optional<res::ResourceTable> load(const Input& input) {
@@ -79,7 +107,8 @@ std::optional<res::ResourceTable> load(const Input& input) {
   if (loaded) {
     loaded = input.package == "android"
                  ? table.addFramework(input.folder, &errors)
-                 : table.addPackage(input.folder, input.package, res::kAppPackageId, &errors);
+                 : table.addPackage(input.folder, input.package, res::kAppPackageId, input.options,
+                                    &errors);
   }
   if (!loaded) {
     for (const res::Diagnostic& e : errors) std::cerr << "error: " << e << '\n';
@@ -234,10 +263,16 @@ int run(const std::vector<fs::path>& args) {
     Input input;
     input.folder = args[2];
     std::optional<std::string> package;
+    std::vector<fs::path> featureFlags;
     for (size_t i = 3; i < args.size(); i++) {
       if (args[i] == "--framework") {
         if (input.framework || i + 1 == args.size()) return usage();
         input.framework = args[++i];
+        continue;
+      }
+      if (args[i] == "--feature-flags") {
+        if (i + 1 == args.size()) return usage();
+        featureFlags.push_back(args[++i]);
         continue;
       }
       if (package) return usage();
@@ -249,13 +284,14 @@ int run(const std::vector<fs::path>& args) {
       }
     }
     if (package) input.package = *package;
+    if (!addFeatureFlags(input, featureFlags)) return 1;
     // addPackage throws nothing about the folder, which it reports among its errors (#85).
     return dump(input);
   }
   if (args.size() >= 4 && args[1] == "pick") {
-    // The qualifiers, then --locales, --locale-config, --framework, --resolve and the package in
-    // any order, then each --then with its qualifiers and the --locales of those. The file of
-    // --locale-config and the folder of --framework stay paths, as the folder does.
+    // The qualifiers, then --locales, --locale-config, --framework, --feature-flags, --resolve and
+    // the package in any order, then each --then with its qualifiers and the --locales of those.
+    // The file of --locale-config and the folder of --framework stay paths, as the folder does.
     struct Step {
       std::string qualifiers;
       std::optional<std::string> tags;
@@ -264,6 +300,7 @@ int run(const std::vector<fs::path>& args) {
     std::optional<fs::path> localeConfigFile;
     std::optional<std::string> package;
     std::optional<fs::path> framework;
+    std::vector<fs::path> featureFlags;
     bool resolve = false;
     try {
       steps.push_back({utf8(args[3]), std::nullopt});
@@ -277,6 +314,11 @@ int run(const std::vector<fs::path>& args) {
         if (args[i] == "--framework") {
           if (framework || last) return usage();
           framework = args[++i];
+          continue;
+        }
+        if (args[i] == "--feature-flags") {
+          if (last) return usage();
+          featureFlags.push_back(args[++i]);
           continue;
         }
         if (args[i] == "--resolve") {
@@ -337,6 +379,7 @@ int run(const std::vector<fs::path>& args) {
     input.folder = args[2];
     input.framework = framework;
     if (package) input.package = *package;
+    if (!addFeatureFlags(input, featureFlags)) return 1;
     return pick(input, devices, localeConfig, resolve);
   }
   return usage();
