@@ -46,8 +46,9 @@ def find_adb() -> str:
 def check_no_dpad(adb: list[str]) -> None:
     """Stops unless the device has no navigation keys, which the dumps of an app's own Resources
     record as they are; an emulator with hw.keyboard=yes has a keyboard with a d-pad (#289)."""
+    # Not capture_output: this is the first use of the device, and adb says on stderr if it has none.
     output = subprocess.run(adb + ["shell", "am", "get-config"],
-                            check=True, capture_output=True, text=True).stdout
+                            check=True, stdout=subprocess.PIPE, text=True).stdout
     # "config: mcc310-mnc260-en-rUS-...-qwerty-navhidden-nonav-...", then lines of other things.
     config = next((line for line in output.splitlines() if line.startswith("config:")), "")
     if not {"navhidden", "nonav"} <= set(config.split("-")):

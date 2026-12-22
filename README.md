@@ -101,9 +101,9 @@ Use an AVD of the Medium Phone profile with `hw.keyboard=no` in its `config.ini`
 emulator has a keyboard with a d-pad, and its configuration is `navexposed-dpad` instead of
 `navhidden-nonav` (#289). The tests set the navigation of every configuration they make, but
 `golden/localeconfig` dumps the app's own `Resources` too, which have the device's, so
-`pull_golden.py --app localeconfig` first checks the device and stops if it has a d-pad. The other
-values no condition sets, such as the keyboard, the touchscreen, the mcc and the display's
-1080x2400 pixels, are the emulator's.
+`pull_golden.py --app localeconfig` first checks the device and stops if it has a d-pad. What
+else a condition does not set is the emulator's: the keyboard, the touchscreen and the mcc in all
+but the few that change them, and the display's 1080x2400 pixels in every one.
 
 Open `golden/` in Android Studio, or build it with `golden/gradlew`. Then:
 
