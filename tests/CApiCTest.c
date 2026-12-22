@@ -58,6 +58,7 @@ int main(int argc, char** argv) {
   check(value.kind == HYDROID_RES_VALUE_FILE, "kind of a file");
   check(value.source != NULL && strcmp(value.source, "raw/data.bin") == 0, "source");
   check(value.source_length == 12, "source_length");
+  check(value.inlined == NULL && value.inlined_count == 0, "a whole file");
 
   /* A reference, as it is and followed. */
   id = hydroid_res_table_find(table, "@color/alias", package);
@@ -69,6 +70,18 @@ int main(int argc, char** argv) {
   check(id == hydroid_res_table_find(table, "@color/rgb8", package), "resolved_id");
 
   hydroid_res_resources_destroy(resources);
+  hydroid_res_table_destroy(table);
+
+  /* With feature flags, which the folder need not name. */
+  table = hydroid_res_table_create();
+  if (!table) return 1;
+  check(!hydroid_res_table_add_package_with_flags(table, argv[1], package, 0x7f, "a.b=yes"),
+        "flags that are none");
+  check(strstr(hydroid_res_table_error(table), "'a.b=yes'") != NULL, "why the flags are none");
+  check(hydroid_res_table_add_package_with_flags(table, argv[1], package, 0x7f,
+                                                 "a.b=true,c.d=false") == 1,
+        "add_package_with_flags");
+  check(hydroid_res_table_find(table, "@string/config_order", package) != 0, "find with flags");
   hydroid_res_table_destroy(table);
   return failures == 0 ? 0 : 1;
 }

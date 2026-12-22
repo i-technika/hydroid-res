@@ -251,11 +251,15 @@ const std::map<std::string, OtherWords, std::less<>> kOtherWords = {
     {"style-styled-to-integer",
      {"expected integer but got (styled string) \"1\" b:0,0",
       "style attribute attr/a: expected integer"}},
+    {"style-formats-styled",
+     {"expected color integer but got (styled string) \"ab\" b:1,1",
+      "style attribute attr/a: expected color integer"}},
 };
 
 // Small res/ folders, many of which aapt2 rejects: hydroid must reject the same, for the same
 // reason, and dump the others the same. A case of the package android is loaded as the framework
-// is, and one that names what is in it is loaded after framework/res.
+// is, and one that names what is in it is loaded after framework/res. The golden file does not
+// say on what line an error is, as hydroid's is not always aapt2's (Diagnostic).
 TEST(Aapt2Table, CasesLikeAapt2) {
   const nlohmann::json golden = nlohmann::json::parse(readFile(HYDROID_AAPT2_TABLE_CASES));
   const LoadOptions options{golden.at("flags").get<std::map<std::string, bool>>()};

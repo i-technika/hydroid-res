@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TempDir.h"
@@ -148,6 +149,11 @@ std::string source(const hydroid_res_value& v) {
   return v.source ? std::string(v.source, v.source_length) : std::string("(none)");
 }
 
+// Which part of that file it says it is.
+std::vector<uint32_t> inlined(const hydroid_res_value& v) {
+  return std::vector<uint32_t>(v.inlined, v.inlined + v.inlined_count);
+}
+
 // `got`, the C value of `want` of `package`, holds what `want` does.
 void expectSameValue(const Package& package, const Value& want, const hydroid_res_value& got,
                      const std::string& what) {
@@ -157,6 +163,7 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
   uint8_t format = 0;
   const std::string* string = nullptr;
   const std::string* source = nullptr;
+  std::vector<uint32_t> part;
   switch (want.kind()) {
     case ValueKind::Reference:
     case ValueKind::AttrRef: data = want.ref(); break;
@@ -182,6 +189,7 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
       string = &package.files[want.index()].path;
       format = static_cast<uint8_t>(package.files[want.index()].type);
       source = &package.files[want.index()].source;
+      part = package.files[want.index()].inlined;
       break;
     default: break;
   }
@@ -199,6 +207,8 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
   };
   expectText(got.string, got.string_length, string);
   expectText(got.source, got.source_length, source);
+  EXPECT_EQ(inlined(got), part);
+  EXPECT_EQ(got.inlined == nullptr, part.empty());
 }
 
 // The C table of the golden table/res, which must load.
@@ -251,6 +261,47 @@ TEST(CApi, SaysWhyAPackageFailed) {
   const std::string missing = (dir.path() / "missing").u8string();
   EXPECT_EQ(hydroid_res_table_add_package(c.table, missing.c_str(), "com.other", 0x7e), 0);
   EXPECT_NE(std::string(hydroid_res_table_error(c.table)), "");
+}
+
+// The flags the folder names are those of the text, and it does not load without them (#309).
+TEST(CApi, LoadsWithFeatureFlags) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources xmlns:android='http://schemas.android.com/apk/res/android'>"
+            "<string name='s'>no</string>"
+            "<string name='s' android:featureFlag='a.b'>yes</string></resources>");
+  const std::string folder = dir.path().u8string();
+  const auto load = [&](hydroid_res_table* table, const char* flags) {
+    return hydroid_res_table_add_package_with_flags(table, folder.c_str(), "com.example", 0x7f,
+                                                    flags);
+  };
+  const std::pair<const char*, const char*> loaded[] = {
+      {"a.b=true", "yes"}, {"a.b=false", "no"}, {"c.d=true, a.b:ro = TRUE ", "yes"}};
+  for (const auto& [flags, expected] : loaded) {
+    SCOPED_TRACE(flags);
+    CTable c;
+    ASSERT_EQ(load(c.table, flags), 1) << hydroid_res_table_error(c.table);
+    EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+    CResources r(c.table);
+    const uint32_t id = hydroid_res_table_find(c.table, "com.example:string/s", nullptr);
+    hydroid_res_value v{};
+    ASSERT_EQ(hydroid_res_resources_value(r.resources, id, &v, nullptr), 1);
+    EXPECT_EQ(text(v), expected);
+  }
+
+  CTable c;
+  EXPECT_EQ(hydroid_res_table_add_package(c.table, folder.c_str(), "com.example", 0x7f), 0);
+  const std::string none = hydroid_res_table_error(c.table);
+  EXPECT_NE(none.find("v.xml:1: Resource flag value undefined: 'a.b'"), std::string::npos) << none;
+  // No flags, and those with no value, are as without.
+  for (const char* flags : {static_cast<const char*>(nullptr), "", "a.b", "c.d=true"}) {
+    EXPECT_EQ(load(c.table, flags), 0);
+    EXPECT_EQ(hydroid_res_table_error(c.table), none);
+  }
+  EXPECT_EQ(load(c.table, "a.b=true,"), 0);
+  EXPECT_STREQ(hydroid_res_table_error(c.table),
+               "No name given for one or more flags in: a.b=true,\n");
+  EXPECT_EQ(hydroid_res_table_find(c.table, "com.example:string/s", nullptr), 0u);
 }
 
 // A path is UTF-8, and one that is not is an error, not an exception, on Windows, where it can
@@ -427,6 +478,52 @@ TEST(CApi, GivesValuesAsTheHeaderSays) {
   EXPECT_EQ(v.string, nullptr);
   EXPECT_EQ(v.source, nullptr);
   EXPECT_EQ(v.source_length, 0u);
+  EXPECT_EQ(v.inlined, nullptr);
+  EXPECT_EQ(v.inlined_count, 0u);
+}
+
+// The XML an <aapt:attr> holds has the source of the file it is in, and says which part of it it
+// is (#307), so that it is not taken for the drawable that names it. What it points to is the
+// table's: it stays while the configuration changes, and after the resources go.
+TEST(CApi, SaysWhichPartOfItsFileAnAaptAttrIs) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><drawable name='alias'>@drawable/$icon__1</drawable>"
+            "<attr name='x'/></resources>");
+  dir.write("drawable/icon.xml",
+            "<v xmlns:aapt='http://schemas.android.com/aapt'><aapt:attr name='x'><a/></aapt:attr>"
+            "<b><aapt:attr name='x'><c><aapt:attr name='x'><d/></aapt:attr></c></aapt:attr></b>"
+            "</v>");
+  CTable c;
+  ASSERT_EQ(
+      hydroid_res_table_add_package(c.table, dir.path().u8string().c_str(), "com.example", 0x7f), 1)
+      << hydroid_res_table_error(c.table);
+  std::vector<std::pair<hydroid_res_value, std::vector<uint32_t>>> values;
+  {
+    CResources r(c.table);
+    const std::pair<const char*, std::vector<uint32_t>> expected[] = {
+        {"@drawable/icon", {}},      {"@drawable/$icon__0", {0}},
+        {"@drawable/$icon__1", {1}}, {"@drawable/$$icon__1__0", {1, 0}},
+        {"@drawable/alias", {1}},
+    };
+    for (const auto& [name, part] : expected) {
+      SCOPED_TRACE(name);
+      hydroid_res_value v{};
+      const uint32_t id = hydroid_res_table_find(c.table, name, "com.example");
+      ASSERT_EQ(hydroid_res_resources_resolved_value(r.resources, id, 0, &v, nullptr, nullptr), 1);
+      ASSERT_EQ(v.kind, HYDROID_RES_VALUE_FILE);
+      EXPECT_EQ(inlined(v), part);
+      EXPECT_EQ(v.inlined == nullptr, part.empty());
+      values.emplace_back(v, part);
+    }
+    hydroid_res_config device{};
+    device.orientation = 2;
+    ASSERT_EQ(hydroid_res_resources_set_configuration(r.resources, &device, nullptr, 0), 1);
+  }
+  for (const auto& [v, part] : values) {
+    EXPECT_EQ(source(v), "drawable/icon.xml");
+    EXPECT_EQ(inlined(v), part);
+  }
 }
 
 TEST(CApi, GivesTheValueForAnotherDensity) {
@@ -455,6 +552,9 @@ TEST(CApi, GivesTheValueAReferenceLeadsTo) {
       "<style name='S'/><item type='string' name='bag'>@style/S</item></resources>");
   dir.write("app/values-hdpi/v.xml", "<resources><color name='a'>#123</color></resources>");
   CTable c;
+  // A folder with no resources is not the framework's.
+  EXPECT_EQ(hydroid_res_table_add_framework(c.table, dir.path().u8string().c_str()), 0);
+  EXPECT_NE(std::string(hydroid_res_table_error(c.table)).find("no resources"), std::string::npos);
   ASSERT_EQ(hydroid_res_table_add_framework(c.table, (dir.path() / "framework").u8string().c_str()),
             1)
       << hydroid_res_table_error(c.table);
@@ -516,6 +616,9 @@ TEST(CApi, SaysWhenThereIsNoValue) {
   v.format = 1;
   v.string = "stale";
   v.string_length = 5;
+  const uint32_t part = 0;
+  v.inlined = &part;
+  v.inlined_count = 1;
   uint32_t generation = 0xdead;
   EXPECT_EQ(hydroid_res_resources_value(r.resources, 0x7f7f0000, &v, &generation), 0);
   EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
@@ -523,6 +626,8 @@ TEST(CApi, SaysWhenThereIsNoValue) {
   EXPECT_EQ(v.format, 0);
   EXPECT_EQ(v.string, nullptr);
   EXPECT_EQ(v.string_length, 0u);
+  EXPECT_EQ(v.inlined, nullptr);
+  EXPECT_EQ(v.inlined_count, 0u);
   EXPECT_EQ(generation, generationOf(r.resources));
   EXPECT_EQ(hydroid_res_resources_value(r.resources, 0, &v, nullptr), 0);
 }

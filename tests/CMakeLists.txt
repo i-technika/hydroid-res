@@ -56,7 +56,8 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   HYDROID_TABLE_RES_DIR="${PROJECT_SOURCE_DIR}/golden/table/res"
   HYDROID_TEST_RES_DIR="${PROJECT_SOURCE_DIR}/golden/app/src/main/res"
-  HYDROID_VERSION_HEADER="${PROJECT_SOURCE_DIR}/include/hydroid/res/Version.h")
+  HYDROID_VERSION_HEADER="${PROJECT_SOURCE_DIR}/include/hydroid/res/Version.h"
+  HYDROID_XID_TABLES="${PROJECT_SOURCE_DIR}/src/core/XidTables.inc")
 if(HYDROID_RES_REQUIRE_LOCALE_TESTS)
   target_compile_definitions(hydroid-res-tests PRIVATE HYDROID_REQUIRE_LOCALE_TESTS)
 endif()
@@ -169,6 +170,12 @@ if(TARGET hydroid-rc)
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-references"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcReferences.cmake)
+  # It takes the feature flags a folder names, as aapt2 does (#309).
+  add_test(NAME HydroidRc.TakesFeatureFlags
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-feature-flags"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcFeatureFlags.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
   if(WIN32)
     add_test(NAME HydroidRc.FailsOnNonUnicodeArgument

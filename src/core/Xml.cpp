@@ -15,14 +15,23 @@
 namespace hydroid::res::detail {
 namespace {
 
+constexpr std::string_view kXmlNamespace = "http://www.w3.org/XML/1998/namespace";
+
 // The URI that xmlns:`prefix` (xmlns="" for an empty one) declares on `node` or an ancestor.
 std::optional<std::string> namespaceOf(pugi::xml_node node, std::string_view prefix) {
-  if (prefix == "xml") return std::string("http://www.w3.org/XML/1998/namespace");
+  if (prefix == "xml") return std::string(kXmlNamespace);
   const std::string attr = prefix.empty() ? "xmlns" : "xmlns:" + std::string(prefix);
   for (; node; node = node.parent()) {
     if (pugi::xml_attribute a = node.attribute(attr.c_str())) return std::string(a.value());
   }
   return std::nullopt;
+}
+
+// The "p" of xmlns:p="", and "" of xmlns="".
+std::string_view declaredPrefix(pugi::xml_attribute declaration) {
+  const std::string_view name = declaration.name();
+  const size_t colon = name.find(':');
+  return colon == std::string_view::npos ? std::string_view() : name.substr(colon + 1);
 }
 
 // The separator aapt2's kXmlNamespaceSep gives expat, which fails on a namespace URI that has it.
@@ -210,6 +219,42 @@ std::string attributeNamespace(pugi::xml_node element, pugi::xml_attribute attr)
   const size_t colon = name.find(':');
   if (colon == std::string_view::npos) return {};
   return namespaceOf(element, name.substr(0, colon)).value_or("");
+}
+
+NamespaceScope::NamespaceScope(pugi::xml_node element) {
+  std::vector<pugi::xml_node> ancestors;
+  for (; element; element = element.parent()) ancestors.push_back(element);
+  for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) enter(*it);
+}
+
+void NamespaceScope::enter(pugi::xml_node child) {
+  for (pugi::xml_attribute a : child.attributes()) {
+    if (isNamespaceDeclaration(a)) uris_[declaredPrefix(a)].push_back(a.value());
+  }
+}
+
+void NamespaceScope::leave(pugi::xml_node child) {
+  for (pugi::xml_attribute a : child.attributes()) {
+    if (isNamespaceDeclaration(a)) uris_[declaredPrefix(a)].pop_back();
+  }
+}
+
+std::string_view NamespaceScope::ofElement(pugi::xml_node element) const {
+  const std::string_view name = element.name();
+  const size_t colon = name.find(':');
+  return of(colon == std::string_view::npos ? std::string_view() : name.substr(0, colon));
+}
+
+std::string_view NamespaceScope::ofAttribute(pugi::xml_attribute attr) const {
+  const std::string_view name = attr.name();
+  const size_t colon = name.find(':');
+  return colon == std::string_view::npos ? std::string_view() : of(name.substr(0, colon));
+}
+
+std::string_view NamespaceScope::of(std::string_view prefix) const {
+  if (prefix == "xml") return kXmlNamespace;
+  const auto it = uris_.find(prefix);
+  return it == uris_.end() || it->second.empty() ? std::string_view() : it->second.back();
 }
 
 bool isNamespaceDeclaration(pugi::xml_attribute attr) {
