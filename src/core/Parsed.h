@@ -214,7 +214,6 @@ struct ParsedXmlAttribute {
 struct ParsedXmlFile {
   ResType type = ResType::Anim;
   Config config;
-  std::string path;  // FileRef::path
   std::string name;  // of its resource
   // The package whose file aapt2 link takes it for, if not the one being loaded: "a" of a$b.xml. It
   // is the package of what its attributes name with none, too.

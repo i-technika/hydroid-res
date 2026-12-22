@@ -667,7 +667,6 @@ void scanResFolder(const fs::path& res, const std::string& package, const LoadOp
         ParsedXmlFile linked;
         linked.type = *type;
         linked.config = resDir->config;
-        linked.path = part.path;
         linked.name = document.name;
         collector.collectLinked(document, linked);
         out.xmlFiles.push_back(std::move(linked));

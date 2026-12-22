@@ -1539,11 +1539,17 @@ TEST(ResourceTable, ProductFilterComesAfterLink) {
 // ProductFilter, which used to stop it, comes after link (#180). A conflict stops it before the
 // ids made in another package are looked for, too (#183). aapt2 37.0.0, given the .flat files one
 // by one, merges one at a time and stops at the first that fails, so every error of that file is
-// given and none of a file after it (#185).
+// given and none of a file after it (#185), but for an XML file, of which only one is.
 TEST(ResourceTable, MergeErrorsStopBeforeLink) {
   const std::string missing = "<resources><string name='q'>@string/nothing</string></resources>";
-  const std::string conflictS = "resource 'string/s' has a conflicting value for configuration ()";
-  const std::string conflictT = "resource 'string/t' has a conflicting value for configuration ()";
+  const auto conflictOf = [](const std::string& name) {
+    return "resource '" + name + "' has a conflicting value for configuration ()";
+  };
+  const std::string conflictS = conflictOf("string/s");
+  const std::string conflictT = conflictOf("string/t");
+  const std::string inlined =
+      "<a xmlns:aapt='http://schemas.android.com/aapt'><b><aapt:attr name='x'><c/></aapt:attr></b>"
+      "<b><aapt:attr name='x'><c/></aapt:attr></b></a>";
   const auto strings = [](const std::string& value, const std::string& more = "") {
     return "<resources><string name='s'>" + value + "</string>" + more + "</resources>";
   };
@@ -1584,6 +1590,11 @@ TEST(ResourceTable, MergeErrorsStopBeforeLink) {
         {"values/b.xml", strings("b", "<string name='t'>b</string>")},
         {"values/c.xml", strings("c")}},
        {{"b.xml", conflictS}, {"b.xml", conflictT}}},
+      // An XML file and what its <aapt:attr>s hold are merged one at a time, the file first: only
+      // the first conflict of them (#302).
+      {{{"xml/a.txt", inlined}, {"xml/a.xml", inlined}}, {{"a.xml", conflictOf("xml/a")}}},
+      {{{"xml/$a__0.xml", "<a/>"}, {"xml/$a__1.xml", "<a/>"}, {"xml/a.xml", inlined}},
+       {{"a.xml", conflictOf("xml/$a__0")}}},
   };
   for (size_t i = 0; i < cases.size(); i++) {
     const Case& c = cases[i];
