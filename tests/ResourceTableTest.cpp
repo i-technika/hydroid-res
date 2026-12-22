@@ -233,6 +233,79 @@ TEST(ResourceTable, GivesTheLastEntryId) {
   EXPECT_EQ(table.nameOf(0x7f01ffff), "com.example:string/n65535");
 }
 
+// The tags in a string may be in one another to any depth, and nothing runs out of stack: aapt2
+// 37.0.0 on Windows takes 10,000, and crashes at 20,000 (#334).
+TEST(ResourceTable, DeepTagsInStrings) {
+  for (const uint32_t depth : {10000u, 200000u}) {
+    SCOPED_TRACE(depth);
+    // `open` `depth` times, `body`, and as many `close`.
+    const auto deep = [&](const std::string& open, const std::string& close,
+                          const std::string& body = "") {
+      std::string out;
+      for (uint32_t i = 0; i < depth; i++) out += open;
+      out += body;
+      for (uint32_t i = 0; i < depth; i++) out += close;
+      return out;
+    };
+    const std::string head =
+        "<resources xmlns:u='urn:u' xmlns:xliff='urn:oasis:names:tc:xliff:document:1.2'>";
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(load(
+        table, dir,
+        {{"values/v.xml", head + "<string name='s'>" + deep("<b>x", "</b>") + "</string>" +
+                              "<string name='kept'>" + deep("<u:b>x", "</u:b>") + "</string>" +
+                              // Of no namespace, and of one, in turns: a span for each two tags.
+                              "<string name='turns'>" +
+                              deep("<b xmlns=''><b xmlns='urn:u'>", "</b></b>", "x") + "</string>" +
+                              "<array name='a'><item>" + deep("<b>", "</b>", "x") +
+                              "</item></array></resources>"}},
+        "com.example", 0x7f, &errors))
+        << errorsOf(errors);
+    const Package& p = *table.package("com.example");
+
+    const Value& s = valueOf(table, "com.example:string/s");
+    ASSERT_EQ(s.kind(), ValueKind::StyledString);
+    const StyledString& styled = p.styledStrings[s.index()];
+    EXPECT_TRUE(styled.text == std::string(depth, 'x'));
+    ASSERT_EQ(styled.spans.size(), depth);
+    size_t wrong = 0;
+    for (uint32_t i = 0; i < depth; i++) {
+      const Span& span = styled.spans[i];
+      if (span.name != "b" || span.firstChar != i || span.lastChar != depth - 1) wrong++;
+    }
+    EXPECT_EQ(wrong, 0u);
+
+    const Value& kept = valueOf(table, "com.example:string/kept");
+    ASSERT_EQ(kept.kind(), ValueKind::String);
+    EXPECT_TRUE(p.strings[kept.index()] == styled.text);
+    const Value& turns = valueOf(table, "com.example:string/turns");
+    ASSERT_EQ(turns.kind(), ValueKind::StyledString);
+    EXPECT_EQ(p.styledStrings[turns.index()].spans.size(), depth);
+    std::ostringstream out;
+    dump(out, p);
+    EXPECT_NE(out.str().find(" b:0,0]"), std::string::npos);
+
+    // An error at the bottom.
+    const std::pair<std::string, std::string> cases[] = {
+        {deep("<b>", "</b>", "it's"), "unescaped apostrophe in string\n\"it's\""},
+        {deep("<b>", "</b>", "<xliff:g><xliff:g/></xliff:g>"), "illegal nested XLIFF 'g' tag"},
+    };
+    for (const auto& [string, message] : cases) {
+      TempDir bad;
+      ResourceTable none;
+      errors.clear();
+      EXPECT_FALSE(
+          load(none, bad,
+               {{"values/v.xml", head + "<string name='s'>" + string + "</string></resources>"}},
+               "com.example", 0x7f, &errors));
+      ASSERT_FALSE(errors.empty());
+      EXPECT_EQ(errors[0].message, message);
+    }
+  }
+}
+
 TEST(ResourceTable, FillsValuesAndPools) {
   TempDir dir;
   ResourceTable table;
