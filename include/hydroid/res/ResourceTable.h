@@ -309,7 +309,9 @@ class ResourceTable {
   // as the package android with the id 0x01, with the feature flags it names as they are in its
   // release, for the packages loaded after it to name in @android: and ?android:. It has the ids
   // android.jar has. Four resources that are not public are in one of the two alone: the strings
-  // hardware, show_ime and user_switched here, raw/remote_views_color_resources in android.jar.
+  // hardware, show_ime and user_switched here, raw/remote_views_color_resources in android.jar. A
+  // folder with no resources, as framework/ in place of framework/res, is an error, where
+  // addPackage loads it as a package with nothing in it, as aapt2 does.
   HYDROID_RES_API bool addFramework(const std::filesystem::path& res,
                                     std::vector<Diagnostic>* errors = nullptr);
 
@@ -337,6 +339,10 @@ class ResourceTable {
   uint64_t revision() const { return revision_.value; }
 
  private:
+  // What addPackage and addFramework do. Without `mayBeEmpty` a folder with no resources fails.
+  bool load(const std::filesystem::path& res, std::string_view name, uint8_t id,
+            const LoadOptions& options, bool mayBeEmpty, std::vector<Diagnostic>* errors);
+
   // Holds the revision through the table's implicit copies and moves: a table copied or moved
   // into takes the revision of the one it is made from, and one assigned to, or moved from, goes
   // to its next.
@@ -367,11 +373,12 @@ class ResourceTable {
 // The table as `aapt2 dump resources` prints an APK, from its "Package name=" line on: what aapt2
 // knows of an APK's own resources, by name, and of others only their ids, so a reference into
 // another package of the table prints as its id. Styleables hold nothing at runtime, and are left
-// out, as from an APK. Numbers print the same in any locale. Where a type has more than one id, as
-// staged resources have, each after the first goes in a "Package name=" of its own, as aapt2 has
-// it, and an entry with a stagedId is there by that id too if it has more than one value, without
-// the first, which is what aapt2 makes of the APK. The DynamicRefTable lines aapt2 prints before
-// each "Package name=" of a package with an id other than 0x01 and 0x7f are left out.
+// out, as from an APK, so a reference to one prints as its id too. Numbers print the same in any
+// locale. Where a type has more than one id, as staged resources have, each after the first goes in
+// a "Package name=" of its own, as aapt2 has it, and an entry with a stagedId is there by that id
+// too if it has more than one value, without the first, which is what aapt2 makes of the APK. The
+// DynamicRefTable lines aapt2 prints before each "Package name=" of a package with an id other than
+// 0x01 and 0x7f are left out.
 HYDROID_RES_API void dump(std::ostream& os, const ResourceTable& table);
 // One package of a table alone.
 HYDROID_RES_API void dump(std::ostream& os, const Package& package);
