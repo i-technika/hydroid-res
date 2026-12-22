@@ -1515,6 +1515,14 @@ CASES = {
     "framework-style-enum": values("<style name='S'><item name='android:orientation'>sideways</item></style>"),
     "framework-styleable": values("<declare-styleable name='V'><attr name='android:text'/><attr name='own'/>"
                                   "<attr name='android:id'/></declare-styleable><attr name='own'/>"),
+    # aapt2 reads a package it links against from its APK, which has no styleables, so that not even
+    # a private reference finds one; one of the package itself it does find (#295).
+    "framework-ref-styleable": values("<item type='string' name='s'>@android:styleable/View</item>"),
+    "framework-ref-styleable-private": values("<item type='string' name='s'>@*android:styleable/View</item>"),
+    "framework-ref-styleable-private-xml": layout("x='@*android:styleable/View'"),
+    "ref-styleable-own": layout("x='@styleable/V'",
+                                "<attr name='a'/><declare-styleable name='V'><attr name='a'/></declare-styleable>"
+                                "<item type='string' name='s'>@styleable/V</item>"),
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
     # By an id it had while staged a resource is not named; by its name it has its own.

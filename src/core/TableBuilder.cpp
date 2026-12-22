@@ -326,7 +326,9 @@ class Linker {
     } else if (!deps_.package(name.package)) {
       diag_.error(source, what + " not found: no package '" + name.package + "' is loaded");
       return std::nullopt;
-    } else if (kept) {
+    } else if (kept && name.type != ResType::Styleable) {
+      // aapt2 reads another package from its APK, which has no styleables, so a <declare-styleable>
+      // of one is not found, by a private reference either (#295).
       if (std::optional<ResId> id = deps_.find(name.package, name.type, name.entry)) {
         // An attr of another package that is not an <attr> aapt2 does not find, by any reference
         // (#175), before it asks whether the reference may name it: AssetManagerSymbolSource
