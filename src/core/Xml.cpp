@@ -165,6 +165,7 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
                        int* errorLine) {
   doc_.reset();
   lines_.clear();
+  unclosed_.clear();
   const std::unique_ptr<XML_ParserStruct, decltype(&XML_ParserFree)> parser(
       XML_ParserCreateNS(nullptr, kNamespaceSeparator), XML_ParserFree);
   if (!parser) {
@@ -190,6 +191,9 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
       if (XML_GetErrorCode(parser.get()) == XML_ERROR_ABORTED) return true;
       *error = XML_ErrorString(XML_GetErrorCode(parser.get()));
       *errorLine = static_cast<int>(XML_GetCurrentLineNumber(parser.get()));
+      for (pugi::xml_node n = builder.node; n.type() == pugi::node_element; n = n.parent()) {
+        unclosed_.insert(n.internal_object());
+      }
       return false;
     }
     if (last) return true;
@@ -200,6 +204,10 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
 int XmlDocument::line(pugi::xml_node node) const {
   const auto it = lines_.find(node.internal_object());
   return it == lines_.end() ? 0 : it->second;
+}
+
+bool XmlDocument::isUnclosed(pugi::xml_node element) const {
+  return unclosed_.count(element.internal_object()) != 0;
 }
 
 std::string_view localName(const char* name) {
