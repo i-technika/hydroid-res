@@ -1382,6 +1382,28 @@ TEST(ResourceTable, StyleErrorsAreInTheOrderOfLink) {
   EXPECT_EQ(messages, expected) << errorsOf(errors);
 }
 
+// Each attr a <declare-styleable> names and link does not find is an error of its own <attr>, as in
+// aapt2 37.0.0, not of the <declare-styleable> (#332). The golden cases do not compare lines.
+TEST(ResourceTable, MissingAttrOfAStyleableIsWhereItIsNamed) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(
+      load(table, dir,
+           {{"values/v.xml",
+             "<resources>\n<declare-styleable name='V'>\n<attr name='a' format='string'/>\n"
+             "<attr\n name='m'/>\n<attr name='n'/>\n</declare-styleable>\n</resources>"}},
+           "com.example", 0x7f, &errors));
+  std::vector<std::pair<int, std::string>> got;
+  for (const Diagnostic& d : errors) {
+    got.emplace_back(d.line, d.message);
+    EXPECT_EQ(d.file, dir.path() / "com.example" / "values" / "v.xml") << d;
+  }
+  const std::vector<std::pair<int, std::string>> expected = {{4, "resource attr/m not found"},
+                                                             {6, "resource attr/n not found"}};
+  EXPECT_EQ(got, expected) << errorsOf(errors);
+}
+
 // What another package does not make <public> only a private reference names: @*, * before a
 // style parent or an attribute's name, or a prefix of an .../apk/prv/res/ namespace. Any other
 // fails as private, in a values file and an XML file alike, as aapt2 37.0.0 links each case

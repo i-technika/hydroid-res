@@ -649,8 +649,8 @@ class Linker {
   std::optional<Value> linkStyleable(const ParsedStyleable& parsed, const Source& source) {
     StyleableDecl out;
     bool ok = true;
-    for (const ResName& name : parsed.attrs) {
-      const std::optional<ResId> id = resolve(name, source);
+    for (const ParsedStyleable::Attr& attr : parsed.attrs) {
+      const std::optional<ResId> id = resolve(attr.name, {source.file, attr.line});
       ok &= id.has_value();
       if (id) out.attrs.push_back(*id);
     }
