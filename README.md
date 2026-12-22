@@ -24,6 +24,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/aosp/` | The folder names of AOSP's framework `res/`, which must all parse |
 | `scripts/golden/` | Runs the dump on a device and pulls the JSON; runs aapt2 for `golden/aapt2/` |
 | `scripts/gen_locale_data.py` | Makes `src/core/LocaleDataTables.inc`, the locale tables matching goes by, from AOSP's `libs/androidfw/LocaleDataLookup.cpp` ([Locale tables](#locale-tables)) |
+| `scripts/gen_xid_tables.py` | Makes `src/core/XidTables.inc`, the characters a resource name can have, from aapt2's `text/Unicode_data.cpp` ([Characters of resource names](#characters-of-resource-names)) |
 | `scripts/get_framework.py` | Downloads `framework/` from AOSP |
 | `docs/` | The design and roadmap, [design-and-roadmap.md](docs/design-and-roadmap.md), and its diagram |
 
@@ -90,9 +91,10 @@ All of it comes from one API level, `kEmulatedSdkVersion` in `include/hydroid/re
 (37): the emulator, the golden app's `compileSdk` and `targetSdk`, the build-tools and platform
 the aapt2 scripts pin, the AOSP release and commit `golden/aosp` lists the framework folders of,
 and the same release and commit `scripts/gen_locale_data.py` pins for the matching code, the
-locale tables and `framework/`. `SdkBaseline` tests fail when one of them moves without the rest,
-or when the aapt2 files were not made with the build-tools, platform and OS (`GOLDEN_HOST`,
-Windows) that `scripts/golden/gen_aapt2_values.py` pins, or when this README names others.
+locale tables, the table of the characters of resource names (`scripts/gen_xid_tables.py`) and
+`framework/`. `SdkBaseline` tests fail when one of them moves without the rest, or when the aapt2
+files were not made with the build-tools, platform and OS (`GOLDEN_HOST`, Windows) that
+`scripts/golden/gen_aapt2_values.py` pins, or when this README names others.
 
 The dump needs an API 37.0 emulator or device, the Android SDK and JDK 17+ (Android Studio's
 bundled JDK works).
@@ -270,3 +272,16 @@ It downloads that file from android.googlesource.com, so no test makes the table
 The `locale tables` job of the full CI makes them again and fails when they are not the file in
 the repository (#228): tables edited by hand, or a header moved to another commit without
 them.
+
+## Characters of resource names
+
+aapt2 takes a resource name past ASCII by Unicode's XID_Start and XID_Continue: `é`, `가` and `a٣`,
+but not `a€`, nor anything past U+FFFF, where its table ends. `src/core/XidTables.inc` holds the
+same table, made from AOSP's `tools/aapt2/text/Unicode_data.cpp` at the commit
+`scripts/gen_locale_data.py` pins:
+
+```sh
+python scripts/gen_xid_tables.py
+```
+
+It is checked as the locale tables are, by `SdkBaseline` and by the `locale tables` job.

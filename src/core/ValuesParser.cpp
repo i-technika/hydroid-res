@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include "core/PathUtf8.h"
 #include "core/Utf8.h"
 #include "core/Whitespace.h"
+#include "core/Xid.h"
 #include "core/Xml.h"
 #include "hydroid/res/ValueParser.h"
 
@@ -1159,13 +1161,18 @@ class Parser {
 }  // namespace
 
 bool isValidEntryName(std::string_view name) {
-  if (name.empty() || name[0] == '-' || name[0] == '.' || (name[0] >= '0' && name[0] <= '9')) {
-    return false;
-  }
-  for (char c : name) {
-    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                    c == '_' || c == '.' || c == '-' || static_cast<unsigned char>(c) >= 0x80;
-    if (!ok) return false;
+  if (name.empty()) return false;
+  Utf8Reader reader(name);
+  for (bool first = true; reader.hasNext(); first = false) {
+    const uint32_t c = reader.next();
+    if (c < 0x80) {
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_') continue;
+      if (first || !((c >= '0' && c <= '9') || c == '.' || c == '-')) return false;
+    } else if (reader.invalid() || !(first ? isXidStart(c) : isXidContinue(c))) {
+      // No name has bytes that are not UTF-8, as expat gives only UTF-8, whatever the encoding of
+      // the file (#78). aapt2 reads them as some character or other, or as the end of the name.
+      return false;
+    }
   }
   return true;
 }

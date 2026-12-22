@@ -56,7 +56,8 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   HYDROID_TABLE_RES_DIR="${PROJECT_SOURCE_DIR}/golden/table/res"
   HYDROID_TEST_RES_DIR="${PROJECT_SOURCE_DIR}/golden/app/src/main/res"
-  HYDROID_VERSION_HEADER="${PROJECT_SOURCE_DIR}/include/hydroid/res/Version.h")
+  HYDROID_VERSION_HEADER="${PROJECT_SOURCE_DIR}/include/hydroid/res/Version.h"
+  HYDROID_XID_TABLES="${PROJECT_SOURCE_DIR}/src/core/XidTables.inc")
 if(HYDROID_RES_REQUIRE_LOCALE_TESTS)
   target_compile_definitions(hydroid-res-tests PRIVATE HYDROID_REQUIRE_LOCALE_TESTS)
 endif()
