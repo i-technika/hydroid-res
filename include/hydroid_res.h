@@ -1,7 +1,7 @@
 /* Stable C API over hydroid-res, used by the Swift (UIKit) adapter.
  *
- * What v0.1 gives: a table loaded from res/ folders, the configuration of a device, and the value
- * of a resource for it, with its references followed or as it is in the table, as the C++ API has
+ * What it gives: a table loaded from res/ folders, the configuration of a device, and the value of
+ * a resource for it, with its references followed or as it is in the table, as the C++ API has
  * them (hydroid/res/ResourceTable.h, Resources.h). The items of a style, array or plurals are not
  * reachable yet. The API is not fixed before step 10, and may change.
  *
