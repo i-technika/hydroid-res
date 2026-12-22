@@ -21,6 +21,9 @@ the first path. Where the zip holds one name twice, as of values-/a.xml and valu
 zip as it is and fails on it (#122). The flags turn off what aapt2 link does beyond what the
 folder says, which hydroid's ResourceTable does not do either: versioning styles and XML files,
 removing values of a locale with no default, and removing values another configuration repeats.
+aapt2 is given framework/res with the feature flags hydroid gives it, so that both would take a wrong
+one alike: what it makes of it is compared with android.jar, the ids and names of all its resources
+and the values of those with a flag, and the script stops where they differ (#312).
 The C++ test Aapt2TableTest loads each folder and checks that it dumps the same, or fails with a
 first error that says what aapt2's does, so CI needs no Android SDK.
 
@@ -35,6 +38,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -69,6 +73,11 @@ def values(body, folder="values"):
 def inline(body):
     """The XML of a file whose root holds `body`, which may have an <aapt:attr>."""
     return f"<a {ANDROID} {AUTO} xmlns:aapt='http://schemas.android.com/aapt'>{body}</a>"
+
+
+def nested(depth, body=""):
+    """`depth` elements in one another, the last of which holds `body`."""
+    return "<a>" * depth + body + "</a>" * depth
 
 
 AUTO = 'xmlns:app="http://schemas.android.com/apk/res-auto"'
@@ -189,6 +198,13 @@ CASES = {
     "xml-link-missing-xml-folder-txt": {"xml/x.txt": '<a x="@string/missing"/>'},
     "xml-link-missing-drawable": {"drawable/d.xml": '<a x="@string/missing"/>'},
     "xml-link-missing-menu-in-config": {"menu-land/m.xml": '<menu x="@string/missing"/>'},
+    # Link takes the files by type, then configuration, and only then name (#319): the first error
+    # is that of drawable/b.xml, and with no such file that of drawable-land/, not of layout/.
+    "xml-link-missing-in-order": {"layout/a.xml": '<a x="@string/of_layout"/>',
+                                  "drawable-land/a.xml": '<a x="@string/of_drawable_land"/>',
+                                  "drawable/b.xml": '<a x="@string/of_drawable"/>'},
+    "xml-link-missing-by-type": {"layout/a.xml": '<a x="@string/of_layout"/>',
+                                 "drawable-land/b.xml": '<a x="@string/of_drawable_land"/>'},
     "xml-link-raw-not-linked": {"raw/r.xml": '<a x="@string/missing"/>'},
     "xml-link-text-not-linked": {"layout/l.xml": "<a>@string/missing</a>"},
     "xml-link-found": layout('x="@string/s" y="?attr/a" z="?a" w="@id/later" v="@+id/later" '
@@ -238,6 +254,17 @@ CASES = {
                                                     "values-land")},
     "xml-link-attrref-item-not-an-attr": layout('x="?attr/r"', "<string name='s'>x</string>"
                                                                "<item type='attr' name='r'>@string/s</item>"),
+    # aapt2 keeps the attributes of an element by namespace, then by name, and gives their errors in
+    # that order, not as written (#299).
+    "xml-link-order-names": layout("z='@string/m1' b='@string/m2'"),
+    "xml-link-order-bytes": layout("é='@string/m1' b='@string/m2' _='@string/m3' B='@string/m4'"),
+    "xml-link-order-no-namespace": layout("app:a='1' z='@string/missing'"),
+    "xml-link-order-namespaces": {"layout/l.xml": "<a xmlns:a='urn:u' xmlns:b='a:b' a:x='@string/m1' b:x='@string/m2'/>"},
+    "xml-link-order-same-namespace": {"layout/l.xml": f"<a {AUTO} xmlns:z='http://schemas.android.com/apk/res-auto'"
+                                                      " app:c='1' z:b='1'/>"},
+    "xml-link-order-ids": layout("z='@+id/1m' b='@+id/2m'"),
+    "xml-link-order-dtd-default": {"layout/l.xml": "<!DOCTYPE a [<!ATTLIST a b CDATA '@string/m2'>]>"
+                                                   "<a z='@string/m1'/>"},
     "xml-link-attr-android-name": layout('app:text="1"'),
     "xml-link-attr-styleable": layout('app:foo="1"', "<declare-styleable name='S'>"
                                                      "<attr name='foo' format='integer'/>"
@@ -289,6 +316,84 @@ CASES = {
                              "<attr name='baz'><flag name='x' value='1'/><flag name='y' value='2'/>"
                              "</attr>"),
     "xml-link-flags-unknown": layout('app:foo="x|z"', "<attr name='foo'><flag name='x' value='1'/></attr>"),
+
+    # Link takes a file with a '$' in its name, past its start, for one of the package before it
+    # (#301).
+    "xml-dollar-reference": {"drawable/a$b.xml": "<a x='@string/s'/>", **values("<string name='s'>s</string>")},
+    "xml-dollar-attr-reference": {"drawable/a$b.xml": "<a x='?y'/>", **values("<attr name='y'/>")},
+    "xml-dollar-attribute": {"drawable/a$b.xml": f"<a {AUTO} app:y='1'/>", **values("<attr name='y'/>")},
+    "xml-dollar-id": {"drawable/a$b.xml": "<a x='@+id/i'/>"},
+    "xml-dollar-inline": {"drawable/a$b.xml": inline("<aapt:attr name='x'><b/></aapt:attr>")},
+    "xml-dollar-last": {"drawable/a$.xml": "<a x='@string/s'/>", **values("<string name='s'>s</string>")},
+    "xml-dollar-no-names": {"drawable/a$b.xml": f"<a {TOOLS} x='1' y='@null' tools:z='@string/missing'/>"},
+    "xml-dollar-first": {"drawable/$a$b.xml": inline("<b x='@string/s' app:y='1'><aapt:attr name='x'><c/></aapt:attr></b>"),
+                         **values("<string name='s'>s</string><attr name='y'/>")},
+    # The package's own name then names one that is another.
+    "xml-dollar-own-package": {"drawable/a$b.xml": "<a x='@com.probe:string/s'/>",
+                               **values("<string name='s'>s</string>")},
+    "xml-dollar-own-package-attribute": {
+        "drawable/a$b.xml": "<a xmlns:p='http://schemas.android.com/apk/res/com.probe' p:y='1'/>",
+        **values("<attr name='y'/>")},
+    "xml-dollar-own-package-missing": {"drawable/a$b.xml": "<a x='@com.probe:string/s'/>"},
+    "xml-dollar-own-package-public": {
+        "drawable/a$b.xml": "<a xmlns:p='http://schemas.android.com/apk/res/com.probe' p:y='@p:string/s'/>",
+        **values("<string name='s'>s</string><public type='string' name='s'/>"
+                 "<attr name='y'/><public type='attr' name='y'/>")},
+    "xml-dollar-own-package-private": {
+        "drawable/a$b.xml": "<a xmlns:p='http://schemas.android.com/apk/prv/res/com.probe' p:y='@*com.probe:string/s'/>",
+        **values("<string name='s'>s</string><attr name='y'/>")},
+    # A <declare-styleable> is public with no <public>, one of a disabled flag too, but no other
+    # styleable is.
+    "xml-dollar-own-styleable": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+        **values("<attr name='y'/><declare-styleable name='V'><attr name='y'/></declare-styleable>")},
+    "xml-dollar-own-styleable-item": {"drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+                                      **values("<item type='styleable' name='V'>@null</item>")},
+    "xml-dollar-own-styleable-item-public": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+        **values("<item type='styleable' name='V'>@null</item><public type='styleable' name='V'/>")},
+    "xml-dollar-own-styleable-element": {"drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+                                         **values("<styleable name='V'/>")},
+    "xml-dollar-own-styleable-item-land": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>", **values("<declare-styleable name='V'/>"),
+        **values("<item type='styleable' name='V'>@null</item>", "values-land")},
+    "xml-dollar-own-styleable-flag-off": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+        **values("<declare-styleable name='V' android:featureFlag='com.probe.off'/>"
+                 "<item type='styleable' name='V'>@null</item>")},
+    "xml-dollar-own-styleable-flag-off-only": {
+        "drawable/a$b.xml": "<a x='@com.probe:styleable/V'/>",
+        **values("<declare-styleable name='V' android:featureFlag='com.probe.off'/>")},
+
+    # Link reads no XML file of more than 50 elements in one another, nor of 50 with text or an
+    # xmlns in the last (#300). It is an error of link, which reads all the files of a type before
+    # it links any, and stops there.
+    "xml-deep-50": {"drawable/d.xml": nested(49, "<b x='1'/>")},
+    "xml-deep-51": {"drawable/d.xml": nested(51)},
+    "xml-deep-49-text": {"drawable/d.xml": nested(49, "text")},
+    "xml-deep-50-text": {"drawable/d.xml": nested(50, "text")},
+    "xml-deep-50-space": {"drawable/d.xml": nested(50, " ")},
+    "xml-deep-50-comment": {"drawable/d.xml": nested(50, "<!-- c -->")},
+    "xml-deep-50-xmlns": {"drawable/d.xml": nested(49, "<b xmlns:u='urn:u'/>")},
+    "xml-deep-50-xmlns-default": {"drawable/d.xml": nested(49, "<b xmlns=''/>")},
+    "xml-deep-raw": {"raw/r.xml": nested(60)},
+    "xml-deep-after-its-ids": {"drawable/d.xml": nested(60, "<b x='@+id/1bad'/>")},
+    "xml-deep-after-values": {"drawable/d.xml": nested(60),
+                              **values("<item type='string' name='s'>@id/missing</item>")},
+    "xml-deep-before-links-of-its-type": {"drawable/a.xml": "<a x='@string/missing'/>",
+                                          "drawable/d.xml": nested(60)},
+    "xml-deep-after-links-of-type-before": {"anim/z.xml": "<a x='@string/missing'/>",
+                                            "drawable/d.xml": nested(60)},
+    "xml-deep-before-links-of-type-after": {"drawable/d.xml": nested(60),
+                                            "layout/a.xml": "<a x='@string/missing'/>"},
+    # The XML an <aapt:attr> holds is a file of its own, and its depth too.
+    "xml-deep-inline-50": {"drawable/d.xml": inline("<b><aapt:attr name='x'>" + nested(50) + "</aapt:attr></b>")},
+    "xml-deep-inline-51": {"drawable/d.xml": inline("<b><aapt:attr name='x'>" + nested(51) + "</aapt:attr></b>")},
+    "xml-deep-inline-attribute": {"drawable/d.xml": inline(nested(49, "<aapt:attr name='x'><b/></aapt:attr>"))},
+    "xml-deep-inline-space": {"drawable/d.xml": inline(nested(49, " <aapt:attr name='x'><b/></aapt:attr>"))},
+    "xml-deep-inline-in-inline": {"drawable/d.xml": inline("<b><aapt:attr name='x'>" * 60 + "<b/>"
+                                                           + "</aapt:attr></b>" * 60)},
+    "xml-deep-flag-off": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off'>" + nested(60) + "</b>")},
 
     # Values files.
     "values-empty": {"values/v.xml": "<resources/>"},
@@ -510,6 +615,15 @@ CASES = {
     "string-unbound-tag": values("<string name='q'>a<q:b>x</q:b></string>"),
     "string-nested-xliff": values("<string name='q'><xliff:g><xliff:g>x</xliff:g></xliff:g></string>"),
     "string-xliff-other": values("<string name='q'>a<xliff:x>b</xliff:x>c</string>"),
+    # Each xmlns is of the tag it is on and those in it, over that of the same prefix further out.
+    "string-tag-xmlns": values(
+        "<string name='q'>a<b xmlns='urn:u'>b<i>c</i><i xmlns=''>d<u>e</u></i><i>f</i></b><i>g</i></string>"
+        "<string name='r'><b xmlns:xliff='urn:u'><xliff:g>a<xliff:g>b</xliff:g></xliff:g></b><xliff:g>c</xliff:g></string>"
+        "<string name='s'><b xmlns:p='urn:z' xmlns:q='urn:y' p:k='1' q:k='2' xliff:k='3' k='4' xml:k='5'>"
+        "<b xmlns:p='urn:a' p:k='1' q:k='2' k='4'>a</b><b p:k='1' q:k='2'>b</b></b></string>"),
+    "string-tag-xmlns-nested-xliff": values(
+        "<string name='q'><xliff:g>a<b xmlns:xliff='urn:u'><xliff:g>b</xliff:g></b><i><xliff:g>c</xliff:g></i></xliff:g>"
+        "</string>"),
     "string-array-items": values("<string-array name='a'><item>%s %s</item><item>it\\'s</item>"
                                  "<item>@null</item></string-array>"),
     "string-array-apostrophe": values("<string-array name='a'><item>it's</item></string-array>"),
@@ -1316,6 +1430,11 @@ CASES = {
     "inline-attr-is-root": {"drawable/d.xml": "<aapt:attr xmlns:aapt='http://schemas.android.com/aapt' name='x'>"
                                               "<b/></aapt:attr>"},
     "inline-attr-already-there": {"drawable/d.xml": inline("<b x='1'><aapt:attr name='x'><b/></aapt:attr></b>")},
+    # Its attribute goes after those written, and after those of the <aapt:attr>s before it.
+    "inline-attr-order": {"drawable/d.xml": inline("<b z='@string/missing'><aapt:attr name='a'><c/></aapt:attr>"
+                                                   "<aapt:attr name='app:a'><c/></aapt:attr></b>")},
+    "inline-attr-order-two": {"drawable/d.xml": inline("<aapt:attr name='app:z'><c/></aapt:attr>"
+                                                       "<aapt:attr name='app:a'><c/></aapt:attr>")},
     "inline-attr-attribute-missing": {"drawable/d.xml": inline("<aapt:attr name='app:nope'><b/></aapt:attr>")},
     "inline-attr-attribute-not-reference": {
         "drawable/d.xml": inline("<aapt:attr name='app:n'><b/></aapt:attr>"),
@@ -1380,6 +1499,11 @@ CASES = {
                              "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
     "flag-off-twice-other-flags": values("<string name='a' android:featureFlag='com.probe.off'>1</string>"
                                          "<string name='a' android:featureFlag='!com.probe.on'>2</string>"),
+    # Not twice, as they are of two products (#319).
+    "flag-off-twice-other-products": values(
+        "<string name='a' product='tablet' android:featureFlag='com.probe.off'>1</string>"
+        "<string name='a' product='default' android:featureFlag='com.probe.off'>2</string>"
+        "<string name='b'>b</string>"),
     "flag-off-twice-with-default": values("<string name='a'>default</string>"
                                           "<string name='a' android:featureFlag='com.probe.off'>1</string>"
                                           "<string name='a' android:featureFlag='com.probe.off'>2</string>"),
@@ -1451,6 +1575,54 @@ CASES = {
     "flag-styleable": values("<declare-styleable name='S' android:featureFlag='com.probe.off'>"
                              "<attr name='x' format='string'/></declare-styleable>"),
     "flag-xml-element": layout("android:featureFlag='com.probe.on'"),
+    # An element of an XML file whose flag is off, which link takes out with all in it before it
+    # links what is left (#298), but for the root.
+    "flag-xml-off": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off' x='@string/s'/>"),
+                     **values("<string name='s' android:featureFlag='com.probe.off'>s</string>")},
+    "flag-xml-on": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.on' x='@string/missing'/>")},
+    "flag-xml-off-negated": {"drawable/d.xml": inline("<b android:featureFlag=' !com.probe.on ' x='@string/missing'/>")},
+    "flag-xml-on-negated": {"drawable/d.xml": inline("<b android:featureFlag='!com.probe.off' x='@string/missing'/>")},
+    "flag-xml-off-attribute-missing": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off' app:nope='1'/>")},
+    "flag-xml-off-child": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off'><c><d x='@string/missing'/></c></b>")},
+    "flag-xml-off-sibling": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off' x='@string/m1'/>"
+                                                      "<b x='@string/m2'/>")},
+    "flag-xml-off-root": layout("android:featureFlag='com.probe.off' x='@string/missing'"),
+    "flag-xml-off-other-prefix": {"drawable/d.xml": "<a xmlns:p='http://schemas.android.com/apk/res/android'>"
+                                                    "<b p:featureFlag='com.probe.off' x='@string/missing'/></a>"},
+    "flag-xml-off-id": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off' x='@+id/made'/>"),
+                        **values("<item type='string' name='s'>@id/made</item>")},
+    "flag-xml-off-bad-id": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off' x='@+id/1bad'/>")},
+    # The file of an <aapt:attr> in such an element is made, and linked, with a root of its own.
+    "flag-xml-off-inline": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off'>"
+                                                     "<aapt:attr name='app:nope'><c/></aapt:attr></b>")},
+    "flag-xml-off-inline-missing": {"drawable/d.xml": inline(
+        "<b android:featureFlag='com.probe.off'><aapt:attr name='x'><c y='@string/missing'/></aapt:attr></b>")},
+    "flag-xml-off-inline-root": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><c android:featureFlag='com.probe.off' y='@string/missing'/></aapt:attr>")},
+    "flag-xml-off-in-inline": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><c><d android:featureFlag='com.probe.off' y='@string/missing'/></c></aapt:attr>")},
+    "flag-xml-off-on-inline": {"drawable/d.xml": inline(
+        "<aapt:attr android:featureFlag='com.probe.off' name='app:nope'><c/></aapt:attr>")},
+    # A flag link is not given is an error, but on the root and in what another flag takes out.
+    "flag-xml-unknown": {"drawable/d.xml": inline("<b x='@string/missing'/><p:c xmlns:p='urn:p'"
+                                                  " android:featureFlag=' !com.probe.what '/>")},
+    "flag-xml-unknown-nothing": {"drawable/d.xml": inline("<b android:featureFlag=''/>")},
+    "flag-xml-unknown-space-in": {"drawable/d.xml": inline("<b android:featureFlag='! com.probe.off'/>")},
+    "flag-xml-unknown-root": layout("android:featureFlag='com.probe.what'"),
+    "flag-xml-unknown-in-off": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off'>"
+                                                         "<c android:featureFlag='com.probe.what'/></b>")},
+    "flag-xml-unknown-no-namespace": {"drawable/d.xml": inline("<b featureFlag='com.probe.what'/>")},
+    # The flags of all the children come before those of what is in the first.
+    "flag-xml-unknown-order": {"drawable/d.xml": inline("<b><c android:featureFlag='com.probe.w1'/></b>"
+                                                        "<b android:featureFlag='com.probe.w2'/>")},
+    "flag-xml-unknown-after-other-file": {"anim/a.xml": "<a x='@string/missing'/>",
+                                          "drawable/d.xml": inline("<b android:featureFlag='com.probe.what'/>")},
+    # One an <aapt:attr> stands for is looked at too, but not over one written.
+    "flag-xml-inline": {"drawable/d.xml": inline("<b><aapt:attr name='android:featureFlag'><c/></aapt:attr></b>")},
+    "flag-xml-inline-private": {"drawable/d.xml": inline("<b><aapt:attr name='*android:featureFlag'><c/></aapt:attr></b>")},
+    "flag-xml-inline-root": {"drawable/d.xml": inline("<aapt:attr name='android:featureFlag'><c/></aapt:attr>")},
+    "flag-xml-inline-written": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.off' x='@string/missing'>"
+                                                         "<aapt:attr name='android:featureFlag'><c/></aapt:attr></b>")},
 
     # The package android: its attrs that are not public are of a type of their own, once any is.
     "android-private-attrs": values(
@@ -1482,6 +1654,21 @@ CASES = {
         "layout/l.xml": f"<a {ANDROID} android:a='x'/>",
         **values("<attr name='a' format='integer'/><attr name='b' format='integer'/>"
                  "<public type='attr' name='b'/>")},
+    # Link takes android:featureFlag off the elements it keeps, but for the root, before it looks for
+    # the <attr>, which there is none of here (#298).
+    "android-flag-xml-on": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.on'/>"
+                                                     "<b android:featureFlag='!com.probe.off'/>")},
+    "android-flag-xml-on-root": {"drawable/d.xml": f"<a {ANDROID} android:featureFlag='com.probe.on'/>"},
+    "android-flag-xml-on-inline-root": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><c android:featureFlag='com.probe.on'/></aapt:attr>")},
+    "android-flag-xml-on-in-inline": {"drawable/d.xml": inline(
+        "<aapt:attr name='x'><c><d android:featureFlag='com.probe.on'/></c></aapt:attr>")},
+    "android-flag-xml-on-other": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.on' android:nosuch='1'/>")},
+    "android-flag-xml-on-private": {"drawable/d.xml": inline(
+        "<b xmlns:p='http://schemas.android.com/apk/prv/res/android' p:featureFlag='com.probe.on'/>")},
+    "android-flag-xml-on-auto": {"drawable/d.xml": inline("<b app:featureFlag='com.probe.on'/>")},
+    "android-flag-xml-on-twice": {"drawable/d.xml": inline("<b android:featureFlag='com.probe.on'>"
+                                                           "<aapt:attr name='android:featureFlag'><c/></aapt:attr></b>")},
     "android-staged-attrs": values(
         "<attr name='a'/><attr name='b'/><attr name='c'/><attr name='d'/>"
         "<public-group type='attr' first-id='0x01010000'><public name='c'/></public-group>"
@@ -1501,6 +1688,12 @@ CASES = {
                               "android:gravity='center_vertical|start' android:inputType='text'"),
     "framework-missing": layout("x='@android:string/nosuch'"),
     "framework-attr-ref-missing": layout("x='?android:attr/nosuch'"),
+    # A file taken for one of android (#301).
+    "framework-xml-dollar": {"drawable/android$b.xml": f"<a {AUTO} app:text='@string/ok' x='@string/whichApplication'/>"},
+    "framework-xml-dollar-missing": {"drawable/android$b.xml": "<a x='@string/s'/>",
+                                     **values("<string name='s'>s</string>")},
+    "framework-missing-flag-off": {"layout/l.xml": inline("<b android:featureFlag='com.probe.off' x='@android:string/nosuch'"
+                                                          " android:nosuch='1'/>")},
     "framework-private": layout("x='@android:string/whichApplication'"),
     "framework-private-reference": layout("x='@*android:string/whichApplication'"),
     "framework-values": values(
@@ -1571,8 +1764,41 @@ CASES = {
                                "drawable/a.xml": "<a x='@string/first'/>"},
     "xml-link-order-by-name-no-extension": {"xml/a-b": "<a x='@string/second'/>",
                                             "xml/a.xml": "<a x='@string/first'/>"},
+    # A value of a flag that is on takes the place of an XML file, which link then does not link,
+    # though the ids it makes stay, and so do what its <aapt:attr>s hold, which it links (#329).
+    "flag-on-over-xml-file": {"xml/a.xml": "<a x='@string/missing' y='@+id/made'/>",
+                              **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-inline-attr": {
+        "xml/a.xml": inline("<b y='@string/missing'><aapt:attr name='x'><c/></aapt:attr></b>"),
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-inline-attr-missing": {
+        "xml/a.xml": inline("<b><aapt:attr name='x'><c y='@string/missing'/></aapt:attr></b>"),
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-of-other-config": {
+        "xml-land/a.xml": "<a x='@string/missing'/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-on-over-xml-file-beside-other-config": {
+        "xml/a.xml": "<a x='@string/missing'/>", "xml-land/a.xml": "<a/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.on'>@null</item>")},
+    "flag-off-beside-xml-file": {
+        "xml/a.xml": "<a x='@string/missing'/>",
+        **values("<item type='xml' name='a' android:featureFlag='com.probe.off'>@null</item>")},
+    # The references of a style's items are linked first, then its parent, then the attributes of
+    # the items with the rest of their values (#330).
+    "framework-style-ref-before-attr": values("<style name='S'><item name='nosuch'>@string/first</item>"
+                                              "<item name='android:background'>@string/second</item></style>"),
+    "style-ref-before-parent": values("<style name='S' parent='@style/nope'><item name='nosuch'>@string/first</item>"
+                                      "</style>"),
+    "style-ref-before-value": values("<attr name='a' format='integer'/><style name='S'><item name='a'>x</item>"
+                                     "<item name='a'>?attr/first</item></style>"),
+    "style-parent-before-attr": values("<style name='S' parent='nope'><item name='nosuch'>x</item></style>"),
     "framework-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='android:drawable'><shape/></aapt:attr>")},
     "framework-inline-attr-missing": {"drawable/d.xml": inline("<aapt:attr name='android:nosuch'><shape/></aapt:attr>")},
+    # A prefix of an apk/prv/res/ namespace may name an attribute that is not public (#319).
+    "framework-inline-attr-private": {
+        "drawable/d.xml": "<a xmlns:aapt='http://schemas.android.com/aapt' "
+                          "xmlns:p='http://schemas.android.com/apk/prv/res/android'>"
+                          "<aapt:attr name='p:textEditSuggestionContainerLayout'><b/></aapt:attr></a>"},
     # By an id it had while staged a resource is not named; by its name it has its own.
     "framework-staged-attr": values("<item type='string' name='s'>?android:attr/shouldUseDefaultUnfoldTransition</item>"),
 }
@@ -1583,8 +1809,9 @@ CASE_FLAGS = {"com.probe.on": True, "com.probe.off": False}
 # The cases that are the package android, id 0x01, linked against nothing.
 ANDROID_CASES = {name for name in CASES if name.startswith("android-")}
 # The cases for which the C++ test loads framework/res first. aapt2 links every case but those of
-# android against PLATFORM's android.jar, which has the same resources, but hydroid takes the others
-# without it, as an app that names nothing in android needs none, and reading it takes time.
+# android against PLATFORM's android.jar, which has the same resources but for four private ones
+# (framework/README.md), but hydroid takes the others without it, as an app that names nothing in
+# android needs none, and reading it takes time.
 FRAMEWORK_CASES = {name for name in CASES if name.startswith("framework-")}
 
 
@@ -1772,6 +1999,85 @@ def framework_dump(aapt2: Path, work: Path) -> str:
     return dump_of(aapt2, apk)
 
 
+# What starts a package, a type or a resource in a dump, indent and all. A string can have lines of
+# its own, which start with no indent or any.
+DUMP_ITEM = re.compile(r"Package name=|  type \S+ id=|    resource 0x[0-9a-f]{8} ")
+
+# The resources that only one of framework/res and android.jar has. Any other stops the script.
+ONLY_IN_FRAMEWORK = {"string/hardware", "string/show_ime", "string/user_switched"}
+ONLY_IN_JAR = {"raw/remote_views_color_resources"}
+
+
+def resources_of(dump: str) -> dict:
+    """The resources of `dump`: the line of each, with its id, name, PUBLIC and STAGED_ID, and the
+    lines of its values. Not the lines a staged resource has again under its STAGED_ID, as aapt2
+    writes those only where it has more than one value, which the flags of link change."""
+    resources = {}
+    body = None  # the lines below the last resource, if any
+    for line in dump.splitlines():
+        if DUMP_ITEM.match(line):
+            body = resources.setdefault(line.strip(), []) if line.startswith("    ") else None
+        elif body is not None:
+            body.append(line)
+    staged = {(m[2], m[1]) for m in (re.search(r" (\S+) PUBLIC STAGED_ID=(\S+)$", line)
+                                     for line in resources) if m}
+    return {line: body for line, body in resources.items()
+            if tuple(line.split()[1:3]) not in staged}
+
+
+def flagged_resources(types: set) -> dict:
+    """The resources of framework/res that have an android:featureFlag, or something in them has,
+    as type/name, and the flags of each. Stops at one of none of `types`, those a dump has."""
+    attribute = "{http://schemas.android.com/apk/res/android}featureFlag"
+    flagged = {}
+    for file in sorted(FRAMEWORK_RES.glob("*/*.xml")):
+        if b"featureFlag" not in file.read_bytes():
+            continue
+        root = ET.parse(file).getroot()
+        in_values = file.parent.name.partition("-")[0] == "values"
+        for element in root if in_values else [root]:
+            flags = {e.get(attribute).lstrip("!") for e in element.iter() if e.get(attribute)}
+            if not flags:
+                continue
+            kind = element.get("type") if element.tag == "item" else element.tag
+            if kind in ("string-array", "integer-array"):
+                kind = "array"
+            # A dump has neither what is in an XML file nor styleables.
+            if not in_values or kind not in types:
+                sys.exit(f"{file.relative_to(ROOT)} has the flags {sorted(flags)} where the dump of "
+                         "android.jar does not show what they keep: compare them another way")
+            flagged.setdefault(f"{kind}/{element.get('name')}", set()).update(flags)
+    return flagged
+
+
+def check_framework(ours: str, jar: str) -> None:
+    """Stops unless `ours`, the dump of framework/res, has the resources `jar`, that of
+    android.jar, has, by the same ids, and those with a feature flag have the same values. The
+    other values can differ, as android.jar is not linked with LINK_FLAGS."""
+    ours, jar = resources_of(ours), resources_of(jar)
+    # A private attr is of the type ^attr-private in a dump.
+    our_values, jar_values = ({line.split()[2].replace("^attr-private/", "attr/"): body
+                               for line, body in dump.items()} for dump in (ours, jar))
+    flagged = flagged_resources({res.partition("/")[0] for res in jar_values})
+    wrong = []
+    for res, flags in flagged.items():
+        mine, theirs = our_values.get(res), jar_values.get(res)
+        if mine != theirs:
+            wrong.append(f"{res}, of the flags {', '.join(sorted(flags))}, is {mine} in "
+                         f"framework/res and {theirs} in android.jar")
+    unused = set(framework_flags()) - set().union(*flagged.values())
+    wrong += [f"no resource has the flag {flag}" for flag in sorted(unused)]
+    for name, here, there, known in [("framework/res", ours, jar, ONLY_IN_FRAMEWORK),
+                                     ("android.jar", jar, ours, ONLY_IN_JAR)]:
+        only = {line: line.split()[2] for line in here if line not in there}
+        wrong += [f"only in {name}: {line}" for line, res in only.items() if res not in known]
+        wrong += [f"not only in {name} any more: {res}" for res in sorted(known - set(only.values()))]
+    if wrong:
+        more = [f"and {len(wrong) - 20} more"] if len(wrong) > 20 else []
+        sys.exit("\n  ".join(["framework/res, with the flags of ResourceTable::addFramework, is not "
+                              f"what {PLATFORM}/android.jar has:", *wrong[:20], *more]))
+
+
 def fnv1a(text: str) -> str:
     """The 64-bit FNV-1a hash of `text` as UTF-8, which Aapt2TableTest takes too."""
     h = 0xcbf29ce484222325
@@ -1791,9 +2097,7 @@ def digest(dump: str) -> str:
             out[-1] += "\t" + fnv1a("".join(body))
 
     for line in dump.splitlines(keepends=True):
-        # A string can have lines of its own, which start with no indent or any: only what a
-        # resource, type or package starts with, indent and all, ends the lines of one.
-        if re.match(r"Package name=|  type \S+ id=|    resource 0x[0-9a-f]{8} ", line):
+        if DUMP_ITEM.match(line):
             close()
             out.append(line.rstrip("\n"))
             body = [] if line.startswith("    resource ") else None
@@ -1829,7 +2133,9 @@ def main() -> None:
                 sys.exit(f"aapt2 rejects {res.relative_to(ROOT)}: {error}")
             write_dump(out, dump)
             print(f"wrote {out.relative_to(ROOT)}")
-        write_dump(framework_out, digest(framework_dump(aapt2, tmp / "framework")))
+        dump = framework_dump(aapt2, tmp / "framework")
+        check_framework(dump, dump_of(aapt2, jar))
+        write_dump(framework_out, digest(dump))
         print(f"wrote {framework_out.relative_to(ROOT)}")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             results = dict(zip(CASES, pool.map(lambda n: run_case(aapt2, jar, tmp, n), CASES)))

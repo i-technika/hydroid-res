@@ -174,7 +174,11 @@ struct ParsedAttr {
 };
 
 struct ParsedStyleable {
-  std::vector<ResName> attrs;
+  struct Attr {
+    ResName name;
+    int line = 0;  // of the <attr>, in the file of the <declare-styleable>
+  };
+  std::vector<Attr> attrs;
 };
 
 using ParsedValue = std::variant<ParsedItem, ParsedStyle, ParsedArray, ParsedPlurals, ParsedAttr,
@@ -241,12 +245,21 @@ struct ParsedXmlAttribute {
 };
 
 // The attributes of an XML file, or of one that an <aapt:attr> in it holds, which aapt2 compile
-// makes a file of its own.
+// makes a file of its own, but for those of the elements a feature flag takes out of it.
 struct ParsedXmlFile {
   ResType type = ResType::Anim;
   Config config;
   std::string name;  // of its resource
+  // The package whose file aapt2 link takes it for, if not the one being loaded: "a" of a$b.xml. It
+  // is the package of what its attributes name with none, too.
+  std::string package;
+  // Why aapt2 link cannot read the file, which stops it before it links any of the type, or none.
+  // The file then has nothing else.
+  std::optional<Diagnostic> unreadable;
   std::vector<ParsedXmlAttribute> attributes;
+  // The errors of the android:featureFlag="" of its elements, which aapt2 link gives in place of
+  // those of its attributes.
+  std::vector<Diagnostic> flagErrors;
 };
 
 // What a res/ folder holds, in the order read: the resources of a file together, which the table

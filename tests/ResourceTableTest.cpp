@@ -233,6 +233,79 @@ TEST(ResourceTable, GivesTheLastEntryId) {
   EXPECT_EQ(table.nameOf(0x7f01ffff), "com.example:string/n65535");
 }
 
+// The tags in a string may be in one another to any depth, and nothing runs out of stack: aapt2
+// 37.0.0 on Windows takes 10,000, and crashes at 20,000 (#334).
+TEST(ResourceTable, DeepTagsInStrings) {
+  for (const uint32_t depth : {10000u, 200000u}) {
+    SCOPED_TRACE(depth);
+    // `open` `depth` times, `body`, and as many `close`.
+    const auto deep = [&](const std::string& open, const std::string& close,
+                          const std::string& body = "") {
+      std::string out;
+      for (uint32_t i = 0; i < depth; i++) out += open;
+      out += body;
+      for (uint32_t i = 0; i < depth; i++) out += close;
+      return out;
+    };
+    const std::string head =
+        "<resources xmlns:u='urn:u' xmlns:xliff='urn:oasis:names:tc:xliff:document:1.2'>";
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(load(
+        table, dir,
+        {{"values/v.xml", head + "<string name='s'>" + deep("<b>x", "</b>") + "</string>" +
+                              "<string name='kept'>" + deep("<u:b>x", "</u:b>") + "</string>" +
+                              // Of no namespace, and of one, in turns: a span for each two tags.
+                              "<string name='turns'>" +
+                              deep("<b xmlns=''><b xmlns='urn:u'>", "</b></b>", "x") + "</string>" +
+                              "<array name='a'><item>" + deep("<b>", "</b>", "x") +
+                              "</item></array></resources>"}},
+        "com.example", 0x7f, &errors))
+        << errorsOf(errors);
+    const Package& p = *table.package("com.example");
+
+    const Value& s = valueOf(table, "com.example:string/s");
+    ASSERT_EQ(s.kind(), ValueKind::StyledString);
+    const StyledString& styled = p.styledStrings[s.index()];
+    EXPECT_TRUE(styled.text == std::string(depth, 'x'));
+    ASSERT_EQ(styled.spans.size(), depth);
+    size_t wrong = 0;
+    for (uint32_t i = 0; i < depth; i++) {
+      const Span& span = styled.spans[i];
+      if (span.name != "b" || span.firstChar != i || span.lastChar != depth - 1) wrong++;
+    }
+    EXPECT_EQ(wrong, 0u);
+
+    const Value& kept = valueOf(table, "com.example:string/kept");
+    ASSERT_EQ(kept.kind(), ValueKind::String);
+    EXPECT_TRUE(p.strings[kept.index()] == styled.text);
+    const Value& turns = valueOf(table, "com.example:string/turns");
+    ASSERT_EQ(turns.kind(), ValueKind::StyledString);
+    EXPECT_EQ(p.styledStrings[turns.index()].spans.size(), depth);
+    std::ostringstream out;
+    dump(out, p);
+    EXPECT_NE(out.str().find(" b:0,0]"), std::string::npos);
+
+    // An error at the bottom.
+    const std::pair<std::string, std::string> cases[] = {
+        {deep("<b>", "</b>", "it's"), "unescaped apostrophe in string\n\"it's\""},
+        {deep("<b>", "</b>", "<xliff:g><xliff:g/></xliff:g>"), "illegal nested XLIFF 'g' tag"},
+    };
+    for (const auto& [string, message] : cases) {
+      TempDir bad;
+      ResourceTable none;
+      errors.clear();
+      EXPECT_FALSE(
+          load(none, bad,
+               {{"values/v.xml", head + "<string name='s'>" + string + "</string></resources>"}},
+               "com.example", 0x7f, &errors));
+      ASSERT_FALSE(errors.empty());
+      EXPECT_EQ(errors[0].message, message);
+    }
+  }
+}
+
 TEST(ResourceTable, FillsValuesAndPools) {
   TempDir dir;
   ResourceTable table;
@@ -547,6 +620,39 @@ TEST(ResourceTable, FailureLeavesTheTableAsItWas) {
   EXPECT_EQ(table.revision(), revision);
   EXPECT_TRUE(load(table, dir, {}, "com.e", 0x7f));
   EXPECT_NE(table.revision(), revision);
+}
+
+// The folder above the framework's res/ has none of its resources, nor any (#311).
+TEST(ResourceTable, FrameworkWithNoResourcesFails) {
+  TempDir dir;
+  dir.write("framework/NOTICE", "x");
+  dir.write("framework/res/values/v.xml",
+            "<resources><color name='white'>#fff</color>"
+            "<public type='color' name='white'/></resources>");
+  dir.write("nothing/values/v.xml", "<resources/>");
+  std::filesystem::create_directories(dir.path() / "empty");
+  ResourceTable table;
+  const uint64_t revision = table.revision();
+  for (const char* name : {"framework", "nothing", "empty"}) {
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(table.addFramework(dir.path() / name, &errors)) << name;
+    ASSERT_EQ(errors.size(), 1u) << name << errorsOf(errors);
+    EXPECT_EQ(errors[0].file, dir.path() / name);
+    EXPECT_EQ(errors[0].message, "no resources; expected the framework's res/ folder");
+    EXPECT_FALSE(table.addFramework(dir.path() / name)) << name;
+  }
+  EXPECT_TRUE(table.packages().empty());
+  EXPECT_EQ(table.revision(), revision);
+
+  // Which leaves the name and the id to the folder meant.
+  std::vector<Diagnostic> errors;
+  EXPECT_TRUE(table.addFramework(dir.path() / "framework" / "res", &errors)) << errorsOf(errors);
+  EXPECT_EQ(table.find("@android:color/white"), makeResId(kFrameworkPackageId, 1, 0));
+
+  // addPackage takes one with nothing in it, as aapt2 does, by the name android too.
+  ResourceTable other;
+  EXPECT_TRUE(other.addPackage(dir.path() / "framework", "android", kFrameworkPackageId));
+  EXPECT_EQ(other.packages().size(), 1u);
 }
 
 // The revision of a table changes with what it holds, and never comes back to one it had (#205).
@@ -1361,6 +1467,49 @@ TEST(ResourceTable, ReferenceOfATypeWithNoResTypeIsNotFound) {
   EXPECT_TRUE(table.find("@anim/a", "com.lib"));
 }
 
+// The errors of a style, in the order aapt2 37.0.0 gives them: of the references of its items, of
+// its parent, then of each item's attribute and other values, but for that of a reference, which
+// aapt2 gives a second time there (#330). The golden cases compare only the first.
+TEST(ResourceTable, StyleErrorsAreInTheOrderOfLink) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(load(table, dir,
+                    {{"values/v.xml",
+                      "<resources><attr name='a' format='integer'/><style name='S' parent='nope'>"
+                      "<item name='a'>x</item><item name='nosuch'>@string/m1</item>"
+                      "<item name='a'>?attr/m2</item></style></resources>"}},
+                    "com.example", 0x7f, &errors));
+  std::vector<std::string> messages;
+  for (const Diagnostic& d : errors) messages.push_back(d.message);
+  const std::vector<std::string> expected = {
+      "resource string/m1 not found", "resource attr/m2 not found", "resource style/nope not found",
+      "expected integer but got (raw string) x", "style attribute 'attr/nosuch' not found"};
+  EXPECT_EQ(messages, expected) << errorsOf(errors);
+}
+
+// Each attr a <declare-styleable> names and link does not find is an error of its own <attr>, as in
+// aapt2 37.0.0, not of the <declare-styleable> (#332). The golden cases do not compare lines.
+TEST(ResourceTable, MissingAttrOfAStyleableIsWhereItIsNamed) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(
+      load(table, dir,
+           {{"values/v.xml",
+             "<resources>\n<declare-styleable name='V'>\n<attr name='a' format='string'/>\n"
+             "<attr\n name='m'/>\n<attr name='n'/>\n</declare-styleable>\n</resources>"}},
+           "com.example", 0x7f, &errors));
+  std::vector<std::pair<int, std::string>> got;
+  for (const Diagnostic& d : errors) {
+    got.emplace_back(d.line, d.message);
+    EXPECT_EQ(d.file, dir.path() / "com.example" / "values" / "v.xml") << d;
+  }
+  const std::vector<std::pair<int, std::string>> expected = {{4, "resource attr/m not found"},
+                                                             {6, "resource attr/n not found"}};
+  EXPECT_EQ(got, expected) << errorsOf(errors);
+}
+
 // What another package does not make <public> only a private reference names: @*, * before a
 // style parent or an attribute's name, or a prefix of an .../apk/prv/res/ namespace. Any other
 // fails as private, in a values file and an XML file alike, as aapt2 37.0.0 links each case
@@ -2073,6 +2222,149 @@ TEST(ResourceTable, FeatureFlagsAreThoseGiven) {
   ASSERT_EQ(errors.size(), 1u) << errorsOf(errors);
   EXPECT_EQ(errors[0].line, 2);
   EXPECT_NE(errors[0].message.find("com.flag"), std::string::npos) << errors[0].message;
+}
+
+// Every error of the flags of the elements of an XML file is given, those of the children of an
+// element before those in them, each with its line, and none of its attributes, as aapt2 link
+// goes no further in that file (#298). It goes on with the next.
+TEST(ResourceTable, FeatureFlagsOfXmlFiles) {
+  TempDir dir;
+  const std::string head = "<a xmlns:android='http://schemas.android.com/apk/res/android'>\n";
+  dir.write("res/drawable/d.xml",
+            head +
+                "<b x='@string/m1'><c android:featureFlag='com.one'/></b>\n"
+                "<d android:featureFlag='!com.two'><e android:featureFlag='com.three'/></d>\n"
+                "<f android:featureFlag='com.flag'><g android:featureFlag='com.four'/></f></a>");
+  dir.write("res/drawable/e.xml", "<a x='@string/m2'/>");
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(table.addPackage(dir.path() / "res", "com.example", 0x7f,
+                                LoadOptions{{{"com.flag", false}}}, &errors));
+  const auto flag = [](const std::string& element, const std::string& name) {
+    return "element '" + element + "' has flag '" + name +
+           "' not found in flags from --feature_flags parameter";
+  };
+  ASSERT_EQ(errors.size(), 4u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message, flag("d", "com.two"));
+  EXPECT_EQ(errors[0].line, 3);
+  EXPECT_EQ(errors[1].message, flag("c", "com.one"));
+  EXPECT_EQ(errors[1].line, 2);
+  EXPECT_EQ(errors[2].message, flag("e", "com.three"));
+  EXPECT_EQ(errors[3].message, "resource string/m2 not found");
+  EXPECT_EQ(errors[3].file.filename(), "e.xml");
+}
+
+// aapt2 link takes a$b.xml for a file of a package a, whose resources it may name with no package,
+// <public> or not, where it is loaded (#301). The errors say so.
+TEST(ResourceTable, XmlFileWithDollarInItsName) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  const std::string values = "<resources><string name='s'>s</string></resources>";
+  const auto xml = [](const std::string& x) { return "<a x='" + x + "'/>"; };
+  EXPECT_FALSE(load(table, dir,
+                    {{"values/v.xml", values},
+                     {"drawable/a$b.xml", xml("@string/s")},
+                     {"drawable/a$c.xml", xml("@com.one:string/s")},
+                     {"drawable/d.xml", xml("@string/s")}},
+                    "com.one", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 2u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message,
+            "resource string/s not found: no package 'a' is loaded, which the file is taken for "
+            "one of by the '$' in its name");
+  EXPECT_EQ(errors[1].message,
+            "resource string/s is private to the file, taken for one of the package 'a' by the '$' "
+            "in its name");
+
+  ASSERT_TRUE(load(table, dir, {{"values/v.xml", values}, {"drawable/a$b.xml", xml("@string/s")}},
+                   "a", 0x7e));
+  EXPECT_TRUE(load(table, dir, {{"drawable/a$b.xml", xml("@string/s")}}, "com.two", 0x7d));
+  EXPECT_FALSE(load(table, dir, {{"drawable/d.xml", xml("@a:string/s")}}, "com.three", 0x7c));
+  // What a file taken for one of android names is not looked for with no package android, as what
+  // any names in it is not.
+  EXPECT_TRUE(load(table, dir, {{"drawable/android$b.xml", xml("@string/s")}}, "com.four", 0x7b));
+}
+
+// `depth` times `open` and then `close`, with `body` in the middle.
+std::string nested(int depth, const std::string& open, const std::string& close,
+                   const std::string& body = "") {
+  std::string out;
+  for (int i = 0; i < depth; i++) out += open;
+  out += body;
+  for (int i = 0; i < depth; i++) out += close;
+  return out;
+}
+
+// An XML file is an error past some depth, however deep it is: nothing runs out of stack, not even
+// of the 1 MB of a thread on Windows (#300).
+TEST(ResourceTable, DeepXmlFiles) {
+  const std::string head =
+      "<a xmlns:android='http://schemas.android.com/apk/res/android' "
+      "xmlns:aapt='http://schemas.android.com/aapt'>";
+  const std::string linked =
+      "failed to parse proto XML: elements, and the text and xmlns in them, are nested more than "
+      "50 deep";
+  const std::string file = "elements are nested more than 2000 deep";
+  const struct {
+    std::string xml;
+    std::string message;
+  } cases[] = {
+      {nested(51, "<a>", "</a>"), linked},
+      {nested(2000, "<a>", "</a>"), linked},
+      {nested(2000, "<a x='@+id/1b'>", "</a>"), "id 'id/1b' has an invalid entry name"},
+      {nested(2001, "<a>", "</a>"), file},
+      {nested(20000, "<a x='@+id/b'>", "</a>"), file},
+      {nested(200000, "<a>", "</a>", "text"), file},
+      {head + nested(1500, "<b>", "</b>", "<aapt:attr name='x'><b/></aapt:attr>") + "</a>", linked},
+      {head + nested(20000, "<b><aapt:attr name='x'>", "</aapt:attr></b>", "<b/>") + "</a>", file},
+      {head + nested(20000, "<b android:featureFlag='com.f'>", "</b>") + "</a>", file},
+  };
+  for (const auto& [xml, message] : cases) {
+    SCOPED_TRACE(xml.substr(0, 100) + " " + std::to_string(xml.size()));
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(load(table, dir, {{"drawable/d.xml", xml}}, "com.example", 0x7f, &errors));
+    ASSERT_FALSE(errors.empty());
+    EXPECT_EQ(errors[0].message, message);
+  }
+
+  // As many <aapt:attr>s in one another as aapt2 takes on Windows.
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(
+      load(table, dir,
+           {{"drawable/d.xml",
+             head + nested(695, "<b><aapt:attr name='x'>", "</aapt:attr></b>", "<b/>") + "</a>"}},
+           "com.example", 0x7f, &errors))
+      << errorsOf(errors);
+  EXPECT_EQ(table.package("com.example")->files.size(), 696u);
+}
+
+// Of the files of a type that are too deep, aapt2 link names the first by name, then by
+// configuration, and links no file of the type, nor any after them.
+TEST(ResourceTable, DeepXmlFileStopsTheLink) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  const std::string deep = nested(50, "<a>\n", "</a>");
+  const std::string missing = "<a x='@string/m'/>";
+  EXPECT_FALSE(load(table, dir,
+                    {{"anim/a.xml", missing},
+                     {"drawable/a.xml", missing},
+                     {"drawable/c.xml", deep},
+                     {"drawable-land/b.xml", deep},
+                     {"drawable-port/b.xml", deep},
+                     {"layout/a.xml", missing}},
+                    "com.example", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 2u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message, "resource string/m not found");
+  EXPECT_EQ(errors[0].file.parent_path().filename(), "anim");
+  EXPECT_NE(errors[1].message.find("failed to parse proto XML"), std::string::npos);
+  EXPECT_EQ(errors[1].file.filename(), "b.xml");
+  EXPECT_EQ(errors[1].file.parent_path().filename(), "drawable-port");
+  EXPECT_EQ(errors[1].line, 50);
 }
 
 // The dump writes numbers as printf does in the C locale, whatever the host app set.
