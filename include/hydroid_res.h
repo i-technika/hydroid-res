@@ -51,7 +51,7 @@ HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, cons
  * why in hydroid_res_table_error, as "a.b=yes" does, or a comma at the end. Three things are not as
  * in aapt2:
  *   - "a.b=true" is as "a.b:ro=true". aapt2 leaves a flag without :ro to the app as it runs, and
- *     keeps what names it.
+ *     keeps what names it, but fails where an item of a style or an array names it.
  *   - A flag with no value, "a.b", is as one not given: an error where the folder names it.
  *   - "@flags.txt", the flags in a file, fails. */
 HYDROID_RES_API int hydroid_res_table_add_package_with_flags(hydroid_res_table* table,

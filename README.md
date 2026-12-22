@@ -52,7 +52,8 @@ ABI version (its soname on Linux) is `major.minor` until 1.0, as a 0.x minor rel
 the ABI, and the major alone after. A library is compatible with the headers when its ABI
 version is the same and, from 1.0, its minor is no older; the patch may differ either way. On
 Windows the DLL name carries no version, so a consumer of the shared library should check this
-when it starts.
+when it starts. This holds between releases. The commits of `main` before a release already have
+its version, and may differ in ABI, so build the library and what uses it from the same commit.
 
 On Windows, Visual Studio 2026 needs a CMake that knows its generator (CMake 4.3 does); with an
 older CMake, configure with `-G Ninja` from a developer prompt.
@@ -274,7 +275,7 @@ hydroid-rc dump app/src/main/res --feature-flags a.b=true,c.d=false
 
 The text is read as aapt2 37.0.0 reads it, and what aapt2 refuses is an error, but for three
 things. A flag without `:ro` is on or off as `a.b:ro=true` is, where aapt2 leaves it to the app as
-it runs. A flag with no value (`a.b`) is an error where the folder names it, which in aapt2 one
+it runs, and refuses it on an item of a style or an array. A flag with no value (`a.b`) is an error where the folder names it, which in aapt2 one
 without `:ro` is not everywhere. And `@flags.txt`, which aapt2 reads the flags in a file for, is an
 error. `parseFeatureFlags` in `include/hydroid/res/ResourceTable.h` has the details.
 The framework is loaded with flags of its own.
