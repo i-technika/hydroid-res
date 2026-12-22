@@ -307,7 +307,9 @@ class ResourceTable {
 
   // The id of the resource `type`/`name` of `package` ("com.example", ResType::String,
   // "app_name"), or nullopt. An attr that is not found is looked for among those that are not
-  // public (ResType::AttrPrivate), as Android looks for it.
+  // public (ResType::AttrPrivate), as Android looks for it. A styleable has an id here, though a
+  // reference finds only one of its own package: an APK, which aapt2 reads another package from,
+  // has none.
   HYDROID_RES_API std::optional<ResId> find(std::string_view package, ResType type,
                                             std::string_view name) const;
   // The id of "package:type/name", "@package:type/name" or "@type/name" in `defaultPackage`.
@@ -353,10 +355,10 @@ class ResourceTable {
 // The table as `aapt2 dump resources` prints an APK, from its "Package name=" line on: what aapt2
 // knows of an APK's own resources, by name, and of others only their ids, so a reference into
 // another package of the table prints as its id. Styleables hold nothing at runtime, and are left
-// out, as from an APK. Numbers print the same in any locale. Where a type has more than one id, as
-// staged resources have, each after the first goes in a "Package name=" of its own, as aapt2 has
-// it, and an entry with a stagedId is there by that id too if it has more than one value, without
-// the first, which is what aapt2 makes of the APK.
+// out, as from an APK, so a reference to one prints as its id too. Numbers print the same in any
+// locale. Where a type has more than one id, as staged resources have, each after the first goes in
+// a "Package name=" of its own, as aapt2 has it, and an entry with a stagedId is there by that id
+// too if it has more than one value, without the first, which is what aapt2 makes of the APK.
 HYDROID_RES_API void dump(std::ostream& os, const ResourceTable& table);
 // One package of a table alone.
 HYDROID_RES_API void dump(std::ostream& os, const Package& package);

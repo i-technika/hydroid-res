@@ -493,7 +493,8 @@ void scanResFolder(const fs::path& res, const std::string& package, const LoadOp
         FileRef part = ref;
         part.path = folder + "/" + document.name + end;
         part.inlined = document.inlined;
-        out.xmlFiles.push_back({*type, resDir->config, part.path, collector.attributes(document)});
+        out.xmlFiles.push_back(
+            {*type, resDir->config, document.name, collector.attributes(document)});
         add(document.name, std::move(part));
       }
       continue;
