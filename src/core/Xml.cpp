@@ -229,19 +229,30 @@ std::optional<NamespacePackage> namespacePackage(std::string_view uri) {
   return std::nullopt;
 }
 
-void resolvePackage(pugi::xml_node node, ResName& name) {
-  if (name.package.empty()) return;
+std::optional<NamespacePackage> prefixPackage(pugi::xml_node node, std::string_view prefix,
+                                              pugi::xml_node inlineRoot) {
   // aapt2 keeps only the xmlns that name a package (PackageAwareVisitor, XmlPullParser), so one
   // of another namespace, as xmlns:p="urn:x", does not hide a package p further out (#140).
-  const std::string attr = "xmlns:" + name.package;
+  const std::string attr = "xmlns:" + std::string(prefix);
   for (; node; node = node.parent()) {
-    if (pugi::xml_attribute a = node.attribute(attr.c_str())) {
-      if (std::optional<NamespacePackage> package = namespacePackage(a.value())) {
-        name.package = std::move(package->package);
-        name.privateReference |= package->isPrivate;
-        return;
-      }
+    const bool last = inlineRoot && node == inlineRoot;
+    if (last) {
+      node = node.root().find_child(
+          [](const pugi::xml_node& child) { return child.type() == pugi::node_element; });
     }
+    if (pugi::xml_attribute a = node.attribute(attr.c_str())) {
+      if (std::optional<NamespacePackage> package = namespacePackage(a.value())) return package;
+    }
+    if (last) break;
+  }
+  return std::nullopt;
+}
+
+void resolvePackage(pugi::xml_node node, ResName& name, pugi::xml_node inlineRoot) {
+  if (name.package.empty()) return;
+  if (std::optional<NamespacePackage> package = prefixPackage(node, name.package, inlineRoot)) {
+    name.package = std::move(package->package);
+    name.privateReference |= package->isPrivate;
   }
 }
 

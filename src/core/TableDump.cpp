@@ -1,14 +1,19 @@
 // `aapt2 dump resources`, as aapt2's Debug::PrintTable and its value printers write it.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <iomanip>
+#include <iterator>
 #include <locale>
+#include <map>
 #include <ostream>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "core/Parsed.h"
 #include "hydroid/res/Complex.h"
@@ -320,26 +325,102 @@ std::string formatsToString(uint32_t formats) {
 
 }  // namespace detail
 
-void dump(std::ostream& os, const ResourceTable& table) {
+namespace {
+
+// A line "resource" of the dump: an entry, by its id or by the one it had while staged.
+struct EntryView {
+  const Entry* entry;
+  uint16_t id;
+  bool alias;
+};
+
+struct TypeView {
+  ResType type;
+  std::vector<EntryView> entries;
+};
+
+// The type ids of `types`, each group those of one "Package name=", in the order aapt2 writes them
+// and prints them (ResourceTable::GetPartitionedView): each type by its lowest id in the first, by
+// its second in the last, by its third in the one before that, and so on.
+std::vector<std::vector<uint8_t>> partition(const std::map<uint8_t, TypeView>& types) {
+  std::vector<std::vector<uint8_t>> groups(1);
+  std::map<ResType, size_t> seen;
+  for (const auto& [id, type] : types) {
+    const size_t group = seen[type.type]++;
+    if (group == groups.size()) groups.emplace_back();
+    groups[group].push_back(id);
+  }
+  std::reverse(groups.begin() + 1, groups.end());
+  return groups;
+}
+
+// What an APK of `package` holds, by type id. aapt2 writes an entry with a staged id by both, then,
+// as it reads the APK, takes the one by the staged id out: all of it if it has read it already, but
+// only its first value if it reads it after.
+std::map<uint8_t, TypeView> viewOf(const Package& package) {
+  std::map<uint8_t, TypeView> types;
+  const auto add = [&](uint8_t type, ResType of, const EntryView& entry) {
+    TypeView& view = types[type];
+    view.type = of;
+    view.entries.push_back(entry);
+  };
+  for (const TypeTable& type : package.types) {
+    if (type.type == ResType::Styleable) continue;  // not in an APK's resources.arsc
+    for (const Entry& e : type.entries) {
+      add(type.id, type.type, {&e, e.id, false});
+      if (e.stagedId != 0) add(typeId(e.stagedId), type.type, {&e, entryId(e.stagedId), true});
+    }
+  }
+  std::map<uint8_t, size_t> place;  // of the group each type id is in
+  const std::vector<std::vector<uint8_t>> groups = partition(types);
+  for (size_t i = 0; i < groups.size(); i++) {
+    for (const uint8_t type : groups[i]) place[type] = i;
+  }
+  std::map<const Entry*, size_t> own;  // that of each entry with a staged id, by its own
+  for (const auto& [id, type] : types) {
+    for (const EntryView& e : type.entries) {
+      if (!e.alias && e.entry->stagedId != 0) own[e.entry] = place[id];
+    }
+  }
+  for (auto it = types.begin(); it != types.end();) {
+    std::vector<EntryView>& entries = it->second.entries;
+    const size_t at = place[it->first];
+    const auto gone = [&](const EntryView& e) {
+      return e.alias && (e.entry->candidates.size() < 2 || at < own[e.entry]);
+    };
+    entries.erase(std::remove_if(entries.begin(), entries.end(), gone), entries.end());
+    std::sort(entries.begin(), entries.end(),
+              [](const EntryView& a, const EntryView& b) { return a.id < b.id; });
+    it = entries.empty() ? types.erase(it) : std::next(it);
+  }
+  return types;
+}
+
+}  // namespace
+
+void dump(std::ostream& os, const Package& package) {
   Printer p(os);
-  for (const Package& package : table.packages()) {
-    // aapt2 writes no package of which an APK holds nothing: none, or only styleables.
-    bool holdsAny = false;
-    for (const TypeTable& type : package.types) holdsAny |= type.type != ResType::Styleable;
-    if (!holdsAny) continue;
+  const std::map<uint8_t, TypeView> types = viewOf(package);
+  // aapt2 writes no package of which an APK holds nothing: none, or only styleables.
+  if (types.empty()) return;
+  for (const std::vector<uint8_t>& group : partition(types)) {
     p.println("Package name=" + package.name + " id=" + hex2(package.id));
     p.indent();
-    for (const TypeTable& type : package.types) {
-      if (type.type == ResType::Styleable) continue;  // not in an APK's resources.arsc
-      p.println("type " + std::string(toString(type.type)) + " id=" + hex2(type.id) +
+    for (const uint8_t typeOf : group) {
+      const TypeView& type = types.at(typeOf);
+      p.println("type " + std::string(toString(type.type)) + " id=" + hex2(typeOf) +
                 " entryCount=" + std::to_string(type.entries.size()));
       p.indent();
-      for (const Entry& entry : type.entries) {
-        const ResId id = makeResId(package.id, type.id, entry.id);
-        p.println("resource " + hex8(id) + " " + toString(type.type) + "/" + entry.name +
-                  (entry.isPublic ? " PUBLIC" : ""));
+      for (const EntryView& view : type.entries) {
+        const Entry& entry = *view.entry;
+        std::string line = "resource " + hex8(makeResId(package.id, typeOf, view.id)) + " " +
+                           toString(type.type) + "/" + entry.name;
+        if (entry.isPublic) line += entry.isStaged ? " PUBLIC STAGED" : " PUBLIC";
+        if (!view.alias && entry.stagedId != 0) line += " STAGED_ID=" + hex8(entry.stagedId);
+        p.println(line);
         p.indent();
-        for (const Candidate& c : entry.candidates) {
+        for (size_t i = view.alias ? 1 : 0; i < entry.candidates.size(); i++) {
+          const Candidate& c = entry.candidates[i];
           ValuePrinter values(p, package, type.type);
           p.print("(" + toString(c.config) + ") ");
           values.headline(c.value);
@@ -354,6 +435,10 @@ void dump(std::ostream& os, const ResourceTable& table) {
     }
     p.undent();
   }
+}
+
+void dump(std::ostream& os, const ResourceTable& table) {
+  for (const Package& package : table.packages()) dump(os, package);
 }
 
 std::string describe(const Package& package, ResType type, const Value& value) {

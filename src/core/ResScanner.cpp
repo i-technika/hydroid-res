@@ -163,57 +163,67 @@ void splitFileName(const std::string& file, std::string* name, std::string* exte
   }
 }
 
-// What the attributes of an XML file give the table builder: the ids that @+id/ in one makes, as
-// aapt2's XmlIdCollector collects them, and each attribute, for the table builder to link as
-// aapt2 link's XmlReferenceLinker does (#132), but one of tools:, which link leaves alone though
-// its ids are made. Text is not looked at.
+// What an XML file gives the table builder: the ids that @+id/ in one makes, as aapt2's
+// XmlIdCollector collects them; the XML each <aapt:attr> in it holds, which aapt2's
+// InlineXmlFormatParser makes a file of its own, named $l__0 for the first of the file l; and the
+// attributes of each of these files, for the table builder to link as aapt2 link's
+// XmlReferenceLinker does (#132), but those of tools:, which link leaves alone though their ids are
+// made. Text is not looked at.
 class XmlFileCollector {
  public:
-  XmlFileCollector(const XmlDocument& doc, const fs::path& file, const std::string& package,
-                   ParsedFolder& out, Diagnostics& diag)
-      : doc_(doc), file_(file), package_(package), out_(out), diag_(diag) {}
+  // The file itself, or one an <aapt:attr> in it holds.
+  struct Document {
+    pugi::xml_node root;
+    std::string name;               // of its resource
+    std::vector<uint32_t> inlined;  // FileRef::inlined
+  };
 
-  void visit(pugi::xml_node element) {
-    if (elementNamespace(element) == kAaptNamespace && localName(element.name()) == "attr") {
-      diag_.error({file_, doc_.line(element)}, "inline <aapt:attr> is not supported yet");
-      return;
-    }
-    for (pugi::xml_attribute a : element.attributes()) {
-      if (isNamespaceDeclaration(a)) continue;
-      const Source source{file_, doc_.line(element)};
-      const std::optional<ParsedReference> ref = parseReference(a.value());
-      if (ref && ref->create) collectId(ref->name, source);
-      const std::string ns = attributeNamespace(element, a);
-      if (ns == kToolsNamespace) continue;
-      ParsedXmlAttribute attribute;
-      if (std::optional<NamespacePackage> package = namespacePackage(ns)) {
-        attribute.attr =
-            ResName{std::move(package->package), ResType::Attr, std::string(localName(a.name()))};
-        attribute.attr->privateReference = package->isPrivate;
-      }
-      // ResourceUtils::TryParseItemForAttribute reads @null, @empty and references first, as
-      // any attribute takes them.
-      ParsedItem& value = attribute.value;
-      value.source = source;
-      const std::string_view text = trim(a.value());
-      if (text == "@null" || text == "@empty") {
-        value.literal = text == "@null" ? Value::null() : Value::empty();
-      } else if (ref) {
-        value.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
-        value.ref = ref->name;
-        resolvePackage(element, value.ref);
-      } else {
-        value.kind = ParsedItem::Kind::Raw;
-        value.text = a.value();
-      }
-      out_.xmlAttributes.push_back(std::move(attribute));
-    }
-    for (pugi::xml_node child : element.children()) {
-      if (child.type() == pugi::node_element) visit(child);
-    }
+  XmlFileCollector(const XmlDocument& doc, const fs::path& file, const std::string& package,
+                   ResType type, ParsedFolder& out, Diagnostics& diag)
+      : doc_(doc), file_(file), package_(package), type_(type), out_(out), diag_(diag) {}
+
+  // The documents of the file, named `name`: itself, then those in it. None on an error.
+  std::vector<Document> collect(const std::string& name) {
+    // aapt2 compile goes no further in a file with an error in its ids, nor past the first inline
+    // file it cannot make.
+    const size_t errors = diag_.errors().size();
+    collectIds(doc_.root());
+    if (diag_.errors().size() != errors || !extract({doc_.root(), name, {}})) return {};
+    std::rotate(documents_.begin(), documents_.end() - 1, documents_.end());
+    return std::move(documents_);
+  }
+
+  // The attributes of `document`, those that name the files taken out of it included.
+  std::vector<ParsedXmlAttribute> attributes(const Document& document) const {
+    std::vector<ParsedXmlAttribute> out;
+    addAttributes(document.root, document.inlined.empty() ? pugi::xml_node() : document.root, out);
+    return out;
   }
 
  private:
+  // An <aapt:attr>, and the attribute it stands for in the element it is in.
+  struct Inline {
+    pugi::xml_node element;
+    std::optional<ResName> attr;
+  };
+
+  static bool isInline(pugi::xml_node element) {
+    return localName(element.name()) == "attr" && elementNamespace(element) == kAaptNamespace;
+  }
+
+  Source at(pugi::xml_node node) const { return {file_, doc_.line(node)}; }
+
+  void collectIds(pugi::xml_node element) {
+    for (pugi::xml_attribute a : element.attributes()) {
+      if (isNamespaceDeclaration(a)) continue;
+      const std::optional<ParsedReference> ref = parseReference(a.value());
+      if (ref && ref->create) collectId(ref->name, at(element));
+    }
+    for (pugi::xml_node child : element.children()) {
+      if (child.type() == pugi::node_element) collectIds(child);
+    }
+  }
+
   void collectId(const ResName& name, const Source& source) {
     if (!isValidEntryName(name.entry)) {
       // The id as written, with no package where it is this one, as the table builder's errors
@@ -231,20 +241,142 @@ class XmlFileCollector {
     out_.resources.back().inXmlFile = true;
   }
 
+  // Each <aapt:attr> of `element` and under it, but for those in another, which are of the file it
+  // holds. False if any does not say what it stands for.
+  bool findInlines(pugi::xml_node element, pugi::xml_node inlineRoot, std::vector<Inline>& out) {
+    if (!isInline(element)) {
+      bool ok = true;
+      for (pugi::xml_node child : element.children()) {
+        if (child.type() == pugi::node_element) ok &= findInlines(child, inlineRoot, out);
+      }
+      return ok;
+    }
+    const pugi::xml_attribute name = element.attribute("name");
+    if (!name) {
+      diag_.error(at(element), "missing 'name' attribute");
+      return false;
+    }
+    Inline found{element, std::nullopt};
+    // With no package the attribute has no namespace, as one written with no prefix.
+    if (ResName attr = parseAttributeName(name.value()); !attr.package.empty()) {
+      const std::optional<NamespacePackage> package =
+          prefixPackage(element, attr.package, inlineRoot);
+      if (!package) {
+        diag_.error(at(element), "invalid namespace prefix '" + attr.package + "'");
+        return false;
+      }
+      attr.package = package->package;
+      attr.privateReference |= package->isPrivate;
+      found.attr = std::move(attr);
+    }
+    out.push_back(std::move(found));
+    return true;
+  }
+
+  // Puts `document` in documents_ after those its <aapt:attr>s hold, and the attribute each stands
+  // for in added_.
+  bool extract(Document document) {
+    std::vector<Inline> inlines;
+    const pugi::xml_node inlineRoot = document.inlined.empty() ? pugi::xml_node() : document.root;
+    if (!findInlines(document.root, inlineRoot, inlines)) return false;
+    for (uint32_t i = 0; i < inlines.size(); i++) {
+      const pugi::xml_node element = inlines[i].element;
+      Document held;
+      held.name = "$" + document.name + "__" + std::to_string(i);
+      held.inlined = document.inlined;
+      held.inlined.push_back(i);
+      for (pugi::xml_node child : element.children()) {
+        if (child.type() != pugi::node_element) {
+          if (trim(child.value()).empty()) continue;
+          diag_.error(at(child), "can't extract text into its own resource");
+          return false;
+        }
+        if (held.root) {
+          diag_.error(at(child), "inline XML resources must have a single root");
+          return false;
+        }
+        held.root = child;
+      }
+      // aapt2 has no words for this one, and crashes on it.
+      if (!held.root) {
+        diag_.error(at(element), "inline XML resource has no root");
+        return false;
+      }
+      if (element == document.root) {
+        diag_.error(at(element), "no suitable parent for inheriting attribute");
+        return false;
+      }
+      ParsedXmlAttribute attribute;
+      attribute.attr = std::move(inlines[i].attr);
+      attribute.value.kind = ParsedItem::Kind::Reference;
+      attribute.value.ref = {"", type_, held.name};
+      attribute.value.source = at(element.parent());
+      added_.emplace_back(element.parent(), std::move(attribute));
+      // aapt2 goes on past an error in an <aapt:attr> in this one, which leaves it where it is, for
+      // link and the app to come upon; it is an error here.
+      if (!extract(std::move(held))) return false;
+    }
+    documents_.push_back(std::move(document));
+    return true;
+  }
+
+  void addAttributes(pugi::xml_node element, pugi::xml_node inlineRoot,
+                     std::vector<ParsedXmlAttribute>& out) const {
+    for (pugi::xml_attribute a : element.attributes()) {
+      if (isNamespaceDeclaration(a)) continue;
+      const std::string ns = attributeNamespace(element, a);
+      if (ns == kToolsNamespace) continue;
+      ParsedXmlAttribute attribute;
+      if (std::optional<NamespacePackage> package = namespacePackage(ns)) {
+        attribute.attr =
+            ResName{std::move(package->package), ResType::Attr, std::string(localName(a.name()))};
+        attribute.attr->privateReference = package->isPrivate;
+      }
+      // ResourceUtils::TryParseItemForAttribute reads @null, @empty and references first, as
+      // any attribute takes them.
+      ParsedItem& value = attribute.value;
+      value.source = at(element);
+      const std::string_view text = trim(a.value());
+      if (text == "@null" || text == "@empty") {
+        value.literal = text == "@null" ? Value::null() : Value::empty();
+      } else if (const std::optional<ParsedReference> ref = parseReference(a.value())) {
+        value.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
+        value.ref = ref->name;
+        resolvePackage(element, value.ref, inlineRoot);
+      } else {
+        value.kind = ParsedItem::Kind::Raw;
+        value.text = a.value();
+      }
+      out.push_back(std::move(attribute));
+    }
+    for (const auto& [parent, attribute] : added_) {
+      if (parent == element) out.push_back(attribute);
+    }
+    for (pugi::xml_node child : element.children()) {
+      if (child.type() == pugi::node_element && !isInline(child)) {
+        addAttributes(child, inlineRoot, out);
+      }
+    }
+  }
+
   const XmlDocument& doc_;
   const fs::path& file_;
   const std::string& package_;
+  ResType type_;
   ParsedFolder& out_;
   Diagnostics& diag_;
   std::set<std::string> seen_;
+  std::vector<Document> documents_;
+  // The attribute that takes the place of each <aapt:attr>, and the element that gets it.
+  std::vector<std::pair<pugi::xml_node, ParsedXmlAttribute>> added_;
 };
 
 }  // namespace
 
 const char* readFile(const fs::path& path, std::string* text) { return read(path, text); }
 
-void scanResFolder(const fs::path& res, const std::string& package, ParsedFolder& out,
-                   Diagnostics& diag) {
+void scanResFolder(const fs::path& res, const std::string& package, const LoadOptions& options,
+                   ParsedFolder& out, Diagnostics& diag) {
   std::error_code ec;
   if (!fs::is_directory(res, ec)) {
     diag.error({res, 0}, "not a folder");
@@ -324,20 +456,29 @@ void scanResFolder(const fs::path& res, const std::string& package, ParsedFolder
       continue;
     }
     if (values) {
-      parseValues(text, file, resDir->config, out, diag);
+      parseValues(text, file, resDir->config, options, out, diag);
       continue;
     }
 
     // The path aapt2 link gives it: the name, then what follows the file name's first '.'.
+    std::string folder = "res/" + std::string(toString(*type));
+    if (resDir->config != Config{}) folder += "-" + toString(resDir->config);
+    const size_t dot = fileName.find('.');
+    const std::string end = dot != std::string::npos ? fileName.substr(dot) : std::string();
     FileRef ref;
-    ref.path = "res/" + std::string(toString(*type));
-    if (resDir->config != Config{}) ref.path += "-" + toString(resDir->config);
-    ref.path += "/" + name;
-    if (const size_t dot = fileName.find('.'); dot != std::string::npos) {
-      ref.path += fileName.substr(dot);
-    }
+    ref.path = folder + "/" + name + end;
     // Where it is in res/, as its folder and name were read: the same however res/ was named.
     ref.source = path;
+    const auto add = [&, type = *type, &source = file, &config = resDir->config](
+                         const std::string& resourceName, FileRef value) {
+      ParsedResource resource;
+      resource.type = type;
+      resource.name = resourceName;
+      resource.config = config;
+      resource.value = std::move(value);
+      resource.source = {source, 0};
+      out.resources.push_back(std::move(resource));
+    };
     if (xml) {
       ref.type = FileType::Xml;
       XmlDocument doc;
@@ -347,17 +488,18 @@ void scanResFolder(const fs::path& res, const std::string& package, ParsedFolder
         diag.error({file, line}, "xml parser error: " + why);
         continue;
       }
-      XmlFileCollector(doc, file, package, out, diag).visit(doc.root());
-    } else if (png) {
-      ref.type = FileType::Png;
+      XmlFileCollector collector(doc, file, package, *type, out, diag);
+      for (const XmlFileCollector::Document& document : collector.collect(name)) {
+        FileRef part = ref;
+        part.path = folder + "/" + document.name + end;
+        part.inlined = document.inlined;
+        out.xmlFiles.push_back({*type, resDir->config, part.path, collector.attributes(document)});
+        add(document.name, std::move(part));
+      }
+      continue;
     }
-    ParsedResource resource;
-    resource.type = *type;
-    resource.name = name;
-    resource.config = resDir->config;
-    resource.value = std::move(ref);
-    resource.source = {file, 0};
-    out.resources.push_back(std::move(resource));
+    if (png) ref.type = FileType::Png;
+    add(name, std::move(ref));
   }
 }
 

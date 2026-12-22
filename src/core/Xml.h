@@ -19,6 +19,7 @@ namespace hydroid::res::detail {
 inline constexpr std::string_view kXliffNamespace = "urn:oasis:names:tc:xliff:document:1.2";
 inline constexpr std::string_view kAaptNamespace = "http://schemas.android.com/aapt";
 inline constexpr std::string_view kToolsNamespace = "http://schemas.android.com/tools";
+inline constexpr std::string_view kAndroidNamespace = "http://schemas.android.com/apk/res/android";
 
 // How much of a file aapt2 reads: all of it (xml::Inflate, an XML file), or up to the end of its
 // root element (XmlPullParser, a values file), past which it looks for no error.
@@ -68,11 +69,18 @@ struct NamespacePackage {
 };
 std::optional<NamespacePackage> namespacePackage(std::string_view uri);
 
+// The package `prefix` stands for where `node` is: that of the nearest xmlns:`prefix`, on `node` or
+// an ancestor, that names a package (namespacePackage), past any that names another namespace, or
+// nullopt. Where `node` is in the XML an <aapt:attr> holds, whose root is `inlineRoot`, aapt2 has
+// made that a document of its own: it sees none of the xmlns outside it but those of the root of
+// the file, which the inline root has in place of its own.
+std::optional<NamespacePackage> prefixPackage(pugi::xml_node node, std::string_view prefix,
+                                              pugi::xml_node inlineRoot = {});
+
 // xml::ResolvePackage: the package of `name` as written (the "app" of @app:color/x or app:attr)
-// becomes the one it stands for where `node` is: that of the nearest xmlns of its prefix, on
-// `node` or an ancestor, that names a package (namespacePackage), past any that names another
-// namespace, and anything else is left as it is. A namespace .../apk/prv/res/ makes `name` a
-// private reference; a public one leaves @* private.
-void resolvePackage(pugi::xml_node node, ResName& name);
+// becomes the one it stands for where `node` is (prefixPackage), and one that stands for none is
+// left as it is. A namespace .../apk/prv/res/ makes `name` a private reference; a public one leaves
+// @* private.
+void resolvePackage(pugi::xml_node node, ResName& name, pugi::xml_node inlineRoot = {});
 
 }  // namespace hydroid::res::detail

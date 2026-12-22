@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <set>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -24,17 +27,18 @@ struct PendingValue {
   std::string product;
   ParsedValue value;
   Source source;
+  Flag flag;
 };
-
-// aapt2's Visibility::Level: <java-symbol> or <symbol> make a resource private, <public> public.
-enum class Visibility : uint8_t { Undefined, Private, Public };
 
 struct PendingEntry {
   std::vector<PendingValue> values;
   Visibility visibility = Visibility::Undefined;
-  Source visibilitySource;  // the first declaration that gave it that visibility
-  std::optional<ResId> id;  // the one a <public id=""> gives
-  Source idSource;          // that <public>
+  bool staged = false;            // of the declaration that gave it that visibility
+  Source visibilitySource;        // that declaration, the first
+  std::optional<ResId> id;        // the one a <public id=""> or a group of them gives
+  Source idSource;                // that <public>
+  std::optional<ResId> stagedId;  // the one a <staging-public-group-final> gives
+  Source stagedIdSource;
 };
 
 // The table aapt2 compile makes of a file: of each package as written ("" before any other),
@@ -91,6 +95,14 @@ Collision resolveCollision(const ParsedValue& existing, const ParsedValue& incom
   return Collision::Conflict;
 }
 
+// ResourceTable::ResolveFlagCollision: of two values, the one an enabled flag is on stays, then the
+// one with no flag, or neither, nullopt, where both are alike.
+std::optional<Collision> resolveFlags(FlagStatus existing, FlagStatus incoming) {
+  if (existing == incoming) return std::nullopt;
+  const bool takeNew = existing == FlagStatus::Disabled || incoming == FlagStatus::Enabled;
+  return takeNew ? Collision::TakeNew : Collision::KeepOriginal;
+}
+
 // Puts `incoming` among the `values` of one entry, as `stage` resolves its collision with the value
 // of its configuration and product. False on a conflict, `incoming` left as it was.
 bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stage) {
@@ -101,7 +113,8 @@ bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stag
     values.push_back(std::move(incoming));
     return true;
   }
-  switch (resolveCollision(same->value, incoming.value, stage)) {
+  const std::optional<Collision> byFlags = resolveFlags(same->flag.status, incoming.flag.status);
+  switch (byFlags ? *byFlags : resolveCollision(same->value, incoming.value, stage)) {
     case Collision::KeepOriginal: return true;
     case Collision::TakeNew: *same = std::move(incoming); return true;
     case Collision::Conflict: return false;
@@ -234,9 +247,9 @@ class Linker {
   bool own(const std::string& package) const { return package.empty() || package == package_.name; }
 
   // Whether what an XML file names in `package` is linked. aapt2 links every app against
-  // android.jar, which hydroid cannot read yet: what an XML file names in android, as the
-  // attribute android:text, is left alone while no package android is loaded. A reference of a
-  // values file is not, as it becomes a value of the table, which needs its id.
+  // android.jar, but a table may have no package android (ResourceTable::addFramework): what an XML
+  // file names in it, as the attribute android:text, is then left alone. A reference of a values
+  // file is not, as it becomes a value of the table, which needs its id.
   bool linksInto(const std::string& package) const {
     return own(package) || package != "android" || deps_.package(package);
   }
@@ -264,14 +277,22 @@ class Linker {
     return {};
   }
 
+  // The entry of this package `name` names, or ids_.end(). An attr moved to ^attr-private is found
+  // by its own type too, as ResourceTableSymbolSource looks for it there next.
+  std::map<Key, ResId>::const_iterator findOwn(const ResName& name) const {
+    const auto it = ids_.find({name.type, name.entry});
+    if (it != ids_.end() || name.type != ResType::Attr) return it;
+    return ids_.find({ResType::AttrPrivate, name.entry});
+  }
+
   // Whether aapt2's symbol table leaves out an attr of this package that it has an id for (#175).
   // ResourceTableSymbolSource has one with a value of the default configuration and no product
   // only for an <attr>, which is always of it: <item type='attr' name='r'> in values/ it does not
   // find, by any reference, where one in values-land/ only, or of product='default', which
   // ProductFilter keeps as it is, it finds, with no <attr>.
-  bool unfound(const ResName& name) const {
-    if (name.type != ResType::Attr) return false;
-    const std::vector<PendingValue>& values = entries_.at({ResType::Attr, name.entry});
+  bool unfound(const Key& key) const {
+    if (key.first != ResType::Attr && key.first != ResType::AttrPrivate) return false;
+    const std::vector<PendingValue>& values = entries_.at(key);
     return std::any_of(values.begin(), values.end(), [](const PendingValue& v) {
       return v.config == Config{} && v.product.empty() &&
              !std::holds_alternative<ParsedAttr>(v.value);
@@ -297,12 +318,11 @@ class Linker {
     }
     const std::string what = described(name, naming);
     // No package hydroid loads has a resource of a type no ResType stands for (#142), so that a
-    // reference of one is not looked for. android.jar has ^attr-private, which aapt2 finds: the
-    // table must keep that type before a reference finds it there (#98).
+    // reference of one is not looked for.
     const bool kept = name.otherType.empty();
     if (own(name.package)) {
-      const auto it = ids_.find({name.type, name.entry});
-      if (kept && it != ids_.end() && !unfound(name)) return it->second;
+      const auto it = kept ? findOwn(name) : ids_.end();
+      if (it != ids_.end() && !unfound(it->first)) return it->second;
     } else if (!deps_.package(name.package)) {
       diag_.error(source, what + " not found: no package '" + name.package + "' is loaded");
       return std::nullopt;
@@ -368,7 +388,7 @@ class Linker {
   std::optional<AttrInfo> readAttrInfo(const ResName& name, ResId id) const {
     AttrInfo info;
     if (own(name.package)) {
-      for (const PendingValue& v : entries_.at({ResType::Attr, name.entry})) {
+      for (const PendingValue& v : entries_.at(findOwn(name)->first)) {
         const auto* attr = std::get_if<ParsedAttr>(&v.value);
         if (!attr || v.config != Config{} || !v.product.empty()) continue;
         info.formats = attr->formats;
@@ -540,8 +560,15 @@ class Linker {
   std::optional<Value> linkArray(const ParsedArray& parsed) {
     Array out;
     bool ok = true;
-    for (const ParsedItem& i : parsed.items) {
-      std::optional<Value> v = linkItem(i);
+    for (const ParsedArray::Item& i : parsed.items) {
+      if (i.disabled) {
+        // Linked as the others, which only a reference can fail, and then left out.
+        const bool ref = i.value.kind == ParsedItem::Kind::Reference ||
+                         i.value.kind == ParsedItem::Kind::AttrRef;
+        ok &= !ref || resolve(i.value.ref, i.value.source).has_value();
+        continue;
+      }
+      std::optional<Value> v = linkItem(i.value);
       ok &= v.has_value();
       if (v) out.items.push_back(*v);
     }
@@ -600,6 +627,132 @@ class Linker {
   std::unordered_map<ResId, std::optional<AttrInfo>> attrInfos_;
 };
 
+// PrivateAttributeMover: the attrs of the framework that are not <public> go to a type of their
+// own, ^attr-private, if any is, which leaves the ids of attr to those that are. aapt2 stops on a
+// check of its own where the type has entries already, as <item type="^attr-private">, with no
+// error.
+bool movePrivateAttrs(std::map<Key, PendingEntry>& entries, Diagnostics& diag) {
+  const auto begin = entries.lower_bound({ResType::Attr, ""});
+  const auto end = entries.lower_bound({ResType::AttrPrivate, ""});
+  const auto isPublic = [](const auto& e) { return e.second.visibility == Visibility::Public; };
+  if (std::none_of(begin, end, isPublic) || std::all_of(begin, end, isPublic)) return true;
+  if (end != entries.end() && end->first.first == ResType::AttrPrivate) {
+    const PendingEntry& entry = end->second;
+    diag.error(entry.values.empty() ? entry.visibilitySource : entry.values.front().source,
+               "resource " + nameOf(end->first.first, end->first.second) +
+                   " is of the type that the attrs that are not public take");
+    return false;
+  }
+  for (auto it = begin; it != end;) {
+    const auto entry = it++;
+    if (isPublic(*entry)) continue;
+    auto node = entries.extract(entry);
+    node.key().first = ResType::AttrPrivate;
+    entries.insert(end, std::move(node));
+  }
+  return true;
+}
+
+// Ids, as aapt2's IdAssigner gives them (#154): first those the folder gives are reserved, in the
+// order of type and name, and then the other entries take what is left.
+class IdAssigner {
+ public:
+  IdAssigner(uint8_t package, Diagnostics& diag) : package_(package), diag_(diag) {}
+
+  // Takes `id` for `key`: it must be of this package, of a type id no other type has, and of no
+  // other entry. Entries that are not staged are all of one type id, which no staged entry after
+  // them may be of; staged ones, and the ids they had while staged, may be of any others. In
+  // aapt2's words, which has no file or line for them.
+  bool reserve(const Key& key, ResId id, bool staged, const Source& source) {
+    const uint8_t type = typeId(id);
+    const std::string cannot = "can't assign ID " + hex("0x%08x", id) + " to resource " +
+                               nameOf(key.first, key.second) + " because ";
+    // aapt2 names the package and type id of the id where it means those the package and type
+    // already have.
+    if (packageId(id) != package_) {
+      diag_.error(source, cannot + "package already has ID " + hex("%x", packageId(id)));
+      return false;
+    }
+    constexpr const char* kOverlap =
+        "Staged public resource type IDs have conflict with non staged public resources type IDs, "
+        "please restart staged resource type ID assignment at 0xff in public-staging.xml and also "
+        "delete all the overlapping groups in public-final.xml";
+    const auto owner = types_.emplace(type, key.first).first;
+    if (owner->second != key.first) {
+      const bool ownerStaged = !typeIds_.count(owner->second);
+      diag_.error(source, "can't assign type ID " + hex("0x%02x", type) + " to " +
+                              (staged ? "staged" : "non staged") + " type " + toString(key.first) +
+                              " because this type ID have been assigned to " +
+                              (ownerStaged ? "staged" : "non staged") + " type " +
+                              toString(owner->second));
+      if (staged || ownerStaged) diag_.error(source, kOverlap);
+      return false;
+    }
+    if (!staged) {
+      if (typeIds_.emplace(key.first, type).first->second != type) {
+        diag_.error(source, cannot + "type already has ID " + hex("%x", type));
+        return false;
+      }
+    } else if (const auto it = typeIds_.find(key.first);
+               it != typeIds_.end() && it->second == type) {
+      diag_.error(source, "can`t assign type ID " + hex("0x%02x", type) + " to staged type " +
+                              toString(key.first) + " because type ID " + hex("0x%02x", type) +
+                              " already has been assigned to a non staged resource type with the "
+                              "same type name");
+      diag_.error(source, kOverlap);
+      return false;
+    }
+    const Key& other = *taken_.emplace(id, &key).first->second;
+    if (other != key) {
+      diag_.error(source,
+                  cannot + "entry ID is already assigned to " + nameOf(other.first, other.second));
+      return false;
+    }
+    return true;
+  }
+
+  // The next id for `key`, once every other is reserved: of the type id of its type, or else the
+  // lowest left from 1, and the lowest entry id left in that from 0. 0xffff is an entry id as any
+  // other, here as in aapt2, which stops on a check of its own later, as it writes a binary table
+  // that has it (#190). `source` is for the error.
+  std::optional<ResId> next(const Key& key, const Source& source) {
+    auto type = typeIds_.find(key.first);
+    if (type == typeIds_.end()) {
+      while (nextType_ <= 0xff && types_.count(static_cast<uint8_t>(nextType_))) nextType_++;
+      if (nextType_ > 0xff) {
+        // aapt2 stops on a check of its own here.
+        diag_.error(source, "can't assign type ID to type " + std::string(toString(key.first)) +
+                                " because every one is taken");
+        return std::nullopt;
+      }
+      type = typeIds_.emplace(key.first, static_cast<uint8_t>(nextType_)).first;
+      types_.emplace(type->second, key.first);
+    }
+    uint32_t& next = nextEntry_[key.first];
+    const auto id = [&] { return makeResId(package_, type->second, static_cast<uint16_t>(next)); };
+    while (next <= 0xffff && taken_.count(id())) next++;
+    if (next > 0xffff) {
+      // In aapt2's words (#188), which gives it no file or line.
+      diag_.error(source, "can't assign resource ID to resource " + nameOf(key.first, key.second) +
+                              " because resource type ID has exceeded the maximum number of "
+                              "resource entries (65536)");
+      return std::nullopt;
+    }
+    const ResId given = id();
+    next++;
+    return given;
+  }
+
+ private:
+  uint8_t package_;
+  Diagnostics& diag_;
+  std::map<uint8_t, ResType> types_;    // the type each type id is of
+  std::map<ResType, uint8_t> typeIds_;  // the type id of the entries of each that are not staged
+  std::map<ResId, const Key*> taken_;
+  unsigned nextType_ = 1;
+  std::map<ResType, uint32_t> nextEntry_;
+};
+
 }  // namespace
 
 std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name, uint8_t id,
@@ -624,13 +777,20 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     }
   };
   std::vector<FileTable> files;
+  // What names a value of a disabled flag in the file being read, of which it can have one:
+  // package, type and name, configuration, product and flag.
+  using Disabled = std::tuple<std::string, Key, std::string, std::string, std::string>;
+  std::set<Disabled> disabled;
   const std::filesystem::path* file = nullptr;
   std::vector<ParsedResource>& resources = folder.resources;
   for (size_t i = 0, s = 0; i <= resources.size(); i++) {
     for (; s < folder.symbols.size() && folder.symbols[s].position <= i; s++) {
       readBefore(i, s);
       const SymbolDecl& symbol = folder.symbols[s];
-      if (!file || symbol.source.file != *file) files.emplace_back();
+      if (!file || symbol.source.file != *file) {
+        files.emplace_back();
+        disabled.clear();
+      }
       file = &symbol.source.file;
       // AddResourcesToTable adds it as it does a resource with a value, and fails on its name in
       // the same words (#162), once for a <public type="id">, the id of which goes in with it.
@@ -642,10 +802,14 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
         continue;
       }
       PendingEntry& entry = files.back()[{"", {symbol.type, symbol.name}}];
-      const Visibility visibility = symbol.isPublic ? Visibility::Public : Visibility::Private;
-      if (visibility > entry.visibility) {
-        entry.visibility = visibility;
+      if (symbol.visibility > entry.visibility) {
+        entry.visibility = symbol.visibility;
+        entry.staged = symbol.staged;
         entry.visibilitySource = symbol.source;
+      }
+      if (symbol.stagedId) {
+        entry.stagedId = symbol.stagedId;
+        entry.stagedIdSource = symbol.source;
       }
       if (!symbol.id) continue;
       if (entry.id && *entry.id != *symbol.id) {
@@ -660,7 +824,10 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     readBefore(i, s);
     if (i == resources.size()) break;
     ParsedResource& r = resources[i];
-    if (!file || r.source.file != *file) files.emplace_back();
+    if (!file || r.source.file != *file) {
+      files.emplace_back();
+      disabled.clear();
+    }
     file = &r.source.file;
     // AddResourcesToTable: a resource whose name is not valid, or that is a duplicate, fails, and
     // its children, which follow it, are left out with no errors of their own (#159). Its errors
@@ -679,7 +846,21 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     if (r.inXmlFile && !r.package.empty() && r.package != name && r.package != "android") {
       externalIds.emplace(std::pair(r.package, r.name), r.source);
     }
-    PendingValue value{r.config, r.product, std::move(r.value), r.source};
+    // aapt2 keeps every value of a disabled flag in a list of its own too, where no two may be of
+    // one configuration, product and flag, though the table takes another value over them both.
+    // Link merges these lists, and prints an error for two values that do not agree, but does not
+    // fail on it, and so hydroid says nothing of it.
+    if (r.flag.status == FlagStatus::Disabled &&
+        !disabled
+             .emplace(r.package, Key(r.type, r.name), toString(r.config), r.product, r.flag.name)
+             .second) {
+      diag.error(r.source, "duplicate flag disabled value for resource '" + resourceName +
+                               "' with config '" + toString(r.config) + "' and flag '" +
+                               r.flag.name + "'");
+      i += r.children;
+      continue;
+    }
+    PendingValue value{r.config, r.product, std::move(r.value), r.source, std::move(r.flag)};
     if (!merge(files.back()[{r.package, {r.type, r.name}}].values, value, Stage::Compile)) {
       diag.error(r.source, "duplicate value for resource '" + resourceName + "' with config '" +
                                toString(r.config) + "'");
@@ -714,6 +895,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
           entry.idSource = compiled.idSource;
         }
         entry.visibility = compiled.visibility;
+        entry.staged = compiled.staged;
         entry.visibilitySource = compiled.visibilitySource;
       } else if (compiled.visibility == Visibility::Public &&
                  entry.visibility == Visibility::Public && entry.id && compiled.id &&
@@ -721,6 +903,12 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
         diag.error(compiled.idSource,
                    "cannot merge entry '" + key.second + "': conflicting public IDs");
         continue;
+      }
+      // Of two files that give it, the last does. aapt2 prints "conflicting staged id declaration
+      // for resource" where they differ, but does not fail on it.
+      if (compiled.stagedId) {
+        entry.stagedId = compiled.stagedId;
+        entry.stagedIdSource = compiled.stagedIdSource;
       }
       for (PendingValue& value : compiled.values) {
         if (!merge(entry.values, value, Stage::Link)) {
@@ -745,6 +933,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                            "' for external package '" + package + "'");
   }
   if (!diag.empty()) return std::nullopt;
+  if (id == kFrameworkPackageId && !movePrivateAttrs(entries, diag)) return std::nullopt;
 
   // Every value of each entry, in the order of configuration, then product, that aapt2's
   // ResourceEntry keeps them in, and link and ProductFilter go through them in. An entry a
@@ -794,95 +983,58 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     }
   }
 
-  // Ids, as aapt2's IdAssigner gives them (#154). First those a <public id=""> gives, in the order
-  // of type and name: each must be of this package, of a type id no other type has and the one of
-  // its type, and of no other entry. Then the other types take the lowest type ids left from 1, in
-  // the order of ResType, and the other entries of each type the lowest entry ids left from 0, in
-  // the order of their names. 0xffff is an entry id as any other, here as in IdAssigner; aapt2
-  // stops on a check of its own later, as it writes a binary table that has it (#190).
   std::map<Key, ResId> ids;
-  std::map<ResType, uint8_t> typeIds;
-  std::map<uint8_t, ResType> typeOfId;
-  std::map<ResId, const Key*> given;
-  for (const auto& [key, values] : all) {
-    const PendingEntry& entry = entries[key];
-    if (!entry.id) continue;
-    const ResId resId = *entry.id;
-    const std::string cannot = "can't assign ID " + hex("0x%08x", resId) + " to resource " +
-                               nameOf(key.first, key.second) + " because ";
-    const auto owner = typeOfId.find(typeId(resId));
-    const auto has = typeIds.find(key.first);
-    const auto other = given.find(resId);
-    // aapt2 names the package and type id of the id where it means those the package and type
-    // already have.
-    if (packageId(resId) != id) {
-      diag.error(entry.idSource, cannot + "package already has ID " + hex("%x", packageId(resId)));
-    } else if (owner != typeOfId.end() && owner->second != key.first) {
-      diag.error(entry.idSource,
-                 "can't assign type ID " + hex("0x%02x", typeId(resId)) + " to non staged type " +
-                     toString(key.first) +
-                     " because this type ID have been assigned to non staged type " +
-                     toString(owner->second));
-    } else if (has != typeIds.end() && has->second != typeId(resId)) {
-      diag.error(entry.idSource, cannot + "type already has ID " + hex("%x", typeId(resId)));
-    } else if (other != given.end()) {
-      diag.error(entry.idSource, cannot + "entry ID is already assigned to " +
-                                     nameOf(other->second->first, other->second->second));
-    } else {
-      typeIds[key.first] = typeId(resId);
-      typeOfId[typeId(resId)] = key.first;
-      given[resId] = &key;
-      ids[key] = resId;
-      continue;
+  IdAssigner assigner(id, diag);
+  for (const auto& [key, entry] : entries) {
+    if (entry.id) {
+      if (!assigner.reserve(key, *entry.id, entry.staged, entry.idSource)) return std::nullopt;
+      ids[key] = *entry.id;
     }
-    return std::nullopt;
-  }
-  uint8_t nextType = 1;  // fewer types than 255 take less than all ids
-  for (const auto& [key, values] : all) {
-    if (typeIds.count(key.first)) continue;
-    while (typeOfId.count(nextType)) nextType++;
-    typeIds[key.first] = nextType;
-    typeOfId[nextType] = key.first;
-  }
-  std::map<ResType, uint32_t> nextEntry;
-  for (const auto& [key, values] : all) {
-    if (ids.count(key)) continue;
-    const uint8_t type = typeIds[key.first];
-    uint32_t& next = nextEntry[key.first];
-    while (next <= 0xffff && given.count(makeResId(id, type, static_cast<uint16_t>(next)))) next++;
-    if (next > 0xffff) {
-      // In aapt2's words (#188), which gives it no file or line: it is given where the entry is.
-      diag.error(values.empty() ? entries[key].visibilitySource : values.front().source,
-                 "can't assign resource ID to resource " + nameOf(key.first, key.second) +
-                     " because resource type ID has exceeded the maximum number of resource "
-                     "entries (65536)");
+    if (entry.stagedId &&
+        !assigner.reserve(key, *entry.stagedId, /*staged=*/true, entry.stagedIdSource)) {
       return std::nullopt;
     }
-    ids[key] = makeResId(id, type, static_cast<uint16_t>(next++));
+  }
+  for (const auto& [key, entry] : entries) {
+    if (entry.id) continue;
+    // Where the entry is written.
+    const std::vector<PendingValue>& values = all[key];
+    const std::optional<ResId> given =
+        assigner.next(key, !values.empty()  ? values.front().source
+                           : entry.stagedId ? entry.stagedIdSource
+                                            : entry.visibilitySource);
+    if (!given) return std::nullopt;
+    ids[key] = *given;
   }
 
   Package package;
   package.id = id;
   package.name = name;
-  for (const auto& [type, resType] : typeOfId) package.types.push_back({resType, type, {}});
+  // A type has a table for each type id of its entries, as staged ones are of others.
+  std::map<uint8_t, TypeTable> types;
   for (const auto& [key, resId] : ids) {
+    TypeTable& type = types[typeId(resId)];
+    type.type = key.first;
+    type.id = typeId(resId);
+    const PendingEntry& pending = entries[key];
     Entry entry;
     entry.id = entryId(resId);
     entry.name = key.second;
-    entry.isPublic = entries[key].visibility == Visibility::Public;
-    const auto type =
-        std::find_if(package.types.begin(), package.types.end(),
-                     [wanted = typeId(resId)](const TypeTable& t) { return t.id == wanted; });
-    type->entries.push_back(std::move(entry));
+    entry.isPublic = pending.visibility == Visibility::Public;
+    entry.isStaged = pending.staged;
+    entry.stagedId = pending.stagedId.value_or(0);
+    type.entries.push_back(std::move(entry));
   }
-  for (TypeTable& type : package.types) {
+  for (auto& [number, type] : types) {
     std::sort(type.entries.begin(), type.entries.end(),
               [](const Entry& a, const Entry& b) { return a.id < b.id; });
+    package.types.push_back(std::move(type));
   }
 
   Linker linker(package, all, ids, deps, diag);
-  // What ProductFilter leaves out is linked into a package of its own, for its errors only: aapt2
-  // flattens only what is kept, so none of it is in the table, nor its strings in the pool.
+  // What ProductFilter leaves out, and the values of disabled flags, are linked into a package of
+  // its own, for their errors only: aapt2 flattens only what is kept, so none of it is in the
+  // table, nor its strings in the pool.
   Package left;
   left.id = id;
   left.name = name;
@@ -901,7 +1053,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     const std::vector<bool>& kept = keep[key];
     for (size_t i = 0; i < values.size(); i++) {
       const PendingValue& v = values[i];
-      if (!kept[i]) {
+      if (!kept[i] || v.flag.status == FlagStatus::Disabled) {
         leftLinker.link(v.value, v.source);
       } else if (std::optional<Value> value = linker.link(v.value, v.source)) {
         entry.candidates.push_back({v.config, *value});
@@ -914,8 +1066,29 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   if (!diag.empty()) return std::nullopt;
   for (const Diagnostic& d : products.errors()) diag.error({d.file, d.line}, d.message);
   if (!diag.empty()) return std::nullopt;
-  for (const ParsedXmlAttribute& attribute : folder.xmlAttributes) {
-    linker.linkXmlAttribute(attribute);
+  // An entry left with no value, as every one it has is of a disabled flag, is not in the table,
+  // though its id is taken, and no XML file finds it.
+  for (TypeTable& type : package.types) {
+    const auto valueless =
+        std::remove_if(type.entries.begin(), type.entries.end(),
+                       [](const Entry& entry) { return entry.candidates.empty(); });
+    type.entries.erase(valueless, type.entries.end());
+  }
+  package.types.erase(std::remove_if(package.types.begin(), package.types.end(),
+                                     [](const TypeTable& t) { return t.entries.empty(); }),
+                      package.types.end());
+  for (auto it = ids.begin(); it != ids.end();) {
+    it = std::as_const(package).entry(it->second) ? std::next(it) : ids.erase(it);
+  }
+  // In the order aapt2 link writes them in: by type, configuration and path.
+  std::stable_sort(folder.xmlFiles.begin(), folder.xmlFiles.end(),
+                   [](const ParsedXmlFile& a, const ParsedXmlFile& b) {
+                     if (a.type != b.type) return a.type < b.type;
+                     const int c = compareConfigs(a.config, b.config);
+                     return c != 0 ? c < 0 : a.path < b.path;
+                   });
+  for (const ParsedXmlFile& xml : folder.xmlFiles) {
+    for (const ParsedXmlAttribute& attribute : xml.attributes) linker.linkXmlAttribute(attribute);
   }
   if (!diag.empty()) return std::nullopt;
   return package;

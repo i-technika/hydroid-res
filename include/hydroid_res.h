@@ -1,9 +1,9 @@
 /* Stable C API over hydroid-res, used by the Swift (UIKit) adapter.
  *
  * What v0.1 gives: a table loaded from res/ folders, the configuration of a device, and the value
- * of a resource for it, as the C++ API has them (hydroid/res/ResourceTable.h, Resources.h). A
- * value is given as it is in the table: a reference is not followed (step 6), nor are the items of
- * a style, array or plurals reachable yet. The API is not fixed before step 10, and may change.
+ * of a resource for it, with its references followed or as it is in the table, as the C++ API has
+ * them (hydroid/res/ResourceTable.h, Resources.h). The items of a style, array or plurals are not
+ * reachable yet. The API is not fixed before step 10, and may change.
  *
  * Text is UTF-8 everywhere, paths too. No function throws or stops the program on what it is
  * given: one that fails says so by what it returns. Every pointer argument must be valid, but
@@ -44,10 +44,15 @@ HYDROID_RES_API void hydroid_res_table_destroy(hydroid_res_table* table);
 HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, const char* res,
                                                   const char* name, uint8_t id);
 
-/* Why the last hydroid_res_table_add_package failed: one problem a line, each ended with '\n', as
- * "file:line: message", or "file: message" or "message" where it has no line or no file. "" if it
- * loaded, or none was called. The string is the table's, and stays until the next
+/* Loads the res/ folder of the Android framework at `res`, as ResourceTable::addFramework does: the
+ * package android with the id 1, which the packages loaded after it may name. In all else it is as
  * hydroid_res_table_add_package. */
+HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, const char* res);
+
+/* Why the last hydroid_res_table_add_package or hydroid_res_table_add_framework failed: one problem
+ * a line, each ended with '\n', as "file:line: message", or "file: message" or "message" where it
+ * has no line or no file. "" if it loaded, or none was called. The string is the table's, and stays
+ * until the next of these calls. */
 HYDROID_RES_API const char* hydroid_res_table_error(const hydroid_res_table* table);
 
 /* The id of the resource `name`, "com.example:string/app_name", "@com.example:string/app_name",
@@ -121,7 +126,7 @@ typedef enum hydroid_res_value_kind {
 } hydroid_res_value_kind;
 
 /* One value of a resource. By its kind:
- *   - REFERENCE, ATTR_REF: `data` is the id it names, which is not followed.
+ *   - REFERENCE, ATTR_REF: `data` is the id it names.
  *   - COLOR: `data` is 0xAARRGGBB, `format` how it was written: 28 #AARRGGBB, 29 #RRGGBB, 30 #ARGB,
  *     31 #RGB, as Android's TypedValue.TYPE_INT_COLOR_*.
  *   - INT: `data` is the bits of the int32_t, `format` 16 if it was written in decimal, 17 in hex.
@@ -196,6 +201,21 @@ HYDROID_RES_API int hydroid_res_resources_value_for_density(const hydroid_res_re
                                                             uint32_t id, uint16_t density,
                                                             hydroid_res_value* out,
                                                             uint32_t* generation);
+
+/* The value of the resource `id` for the configuration, with every reference followed, into `out`,
+ * as Resources::getValue: a string that is @string/b that is "text" is "text"; a reference to a
+ * style, array or plurals stays one, to the last of them; and ?attr/x is left as it is. `density`
+ * is as hydroid_res_resources_value_for_density has it, for the values of `id` alone.
+ * `resolved_id`, if not NULL, is set to the resource the value is of, the last that a reference led
+ * to. 1 if it has one; 0 if the table has no such resource, or one a reference leads to, none of
+ * its values matches, or `id` is itself a style, array, plurals or attribute, and `out` is a NULL
+ * value and `resolved_id` 0; -1 if there was no memory to look, and both are left as they were.
+ * `generation`, if not NULL, is set to the generation the answer is of, but on -1. */
+HYDROID_RES_API int hydroid_res_resources_resolved_value(const hydroid_res_resources* resources,
+                                                         uint32_t id, uint16_t density,
+                                                         hydroid_res_value* out,
+                                                         uint32_t* resolved_id,
+                                                         uint32_t* generation);
 
 #ifdef __cplusplus
 }

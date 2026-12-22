@@ -18,7 +18,7 @@ namespace hydroid::res::detail {
 // resources, the ids its @+id/ references make, the attributes its <declare-styleable>s define
 // and the ids of the names of their <enum>s and <flag>s. Problems go to `diag`.
 void parseValues(std::string_view xml, const std::filesystem::path& file, const Config& config,
-                 ParsedFolder& out, Diagnostics& diag);
+                 const LoadOptions& options, ParsedFolder& out, Diagnostics& diag);
 
 // A reference as aapt2's ResourceUtils reads one: @[+][*][package:]type/entry, or
 // ?[package:][attr/]entry, with whitespace around. The package is as written, not resolved. The
@@ -30,6 +30,12 @@ struct ParsedReference {
   bool create = false;  // @+id/, which also makes the id
 };
 std::optional<ParsedReference> parseReference(std::string_view text);
+
+// ResourceUtils::ParseXmlAttributeName: [*][package:]entry, an attr, where * only marks a private
+// reference. Without a package, or with nothing after its ':', the entry is the whole trimmed text,
+// * and all: aapt2 then looks for attr/*n or com.probe:attr/com.probe: (#84). The package is as
+// written, not resolved.
+ResName parseAttributeName(std::string_view text);
 
 // The text of a string as aapt2's StringBuilder makes it of `raw`, with no tags: whitespace runs
 // collapse to one space outside "quotes", which are dropped, and \-escapes are read. nullopt with

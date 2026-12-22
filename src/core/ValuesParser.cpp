@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/PathUtf8.h"
 #include "core/Utf8.h"
 #include "core/Whitespace.h"
 #include "core/Xml.h"
@@ -273,7 +274,7 @@ const struct {
 
 // The types of aapt2 that a reference may name and no ResType stands for (#142). aapt2 has
 // overlayable too, but does not read it in a reference: @overlayable/o is text.
-constexpr std::string_view kOtherRefTypes[] = {"^attr-private", "configVarying", "macro"};
+constexpr std::string_view kOtherRefTypes[] = {"configVarying", "macro"};
 
 // Elements aapt2 reads that this does not yet.
 constexpr std::string_view kUnsupported[] = {
@@ -281,16 +282,31 @@ constexpr std::string_view kUnsupported[] = {
     "configVarying",
     "macro",
     "overlayable",
-    "public-group",
-    "staging-public-group",
-    "staging-public-group-final",
+};
+
+// The elements that give the <public>s in them ids one after another, and what each makes them.
+const struct {
+  std::string_view element;
+  Visibility visibility;
+  bool staged;
+  bool alias;  // the id is that they had while staged, and not theirs
+} kPublicGroups[] = {
+    {"public-group", Visibility::Public, false, false},
+    {"staging-public-group", Visibility::Public, true, false},
+    {"staging-public-group-final", Visibility::Undefined, false, true},
 };
 
 class Parser {
  public:
   Parser(const XmlDocument& doc, const std::filesystem::path& file, const Config& config,
-         ParsedFolder& out, Diagnostics& diag)
-      : doc_(doc), file_(file), config_(config), out_(out), diag_(diag) {}
+         const LoadOptions& options, ParsedFolder& out, Diagnostics& diag)
+      : doc_(doc),
+        file_(file),
+        config_(config),
+        options_(options),
+        out_(out),
+        diag_(diag),
+        translatable_(utf8(file.filename()).rfind("donottranslate", 0) != 0) {}
 
   void parseResources(pugi::xml_node resources) {
     for (pugi::xml_node node : resources.children()) {
@@ -339,8 +355,38 @@ class Parser {
     add(std::move(id));
   }
 
+  // ParseFlag and GetFlagStatus: the android:featureFlag of `el`, or nullopt, with why in `why`, if
+  // the options give the flag no value.
+  std::optional<Flag> flagOf(pugi::xml_node el, std::string* why) const {
+    Flag flag;
+    for (pugi::xml_attribute a : el.attributes()) {
+      if (localName(a.name()) != "featureFlag" || attributeNamespace(el, a) != kAndroidNamespace) {
+        continue;
+      }
+      flag.name = std::string(trim(a.value()));
+      break;
+    }
+    if (flag.name.empty()) return flag;
+    const bool negated = flag.name[0] == '!';
+    const std::string name = flag.name.substr(negated ? 1 : 0);
+    const auto value = options_.featureFlags.find(name);
+    if (value == options_.featureFlags.end()) {
+      *why = "Resource flag value undefined: '" + name + "'";
+      return std::nullopt;
+    }
+    flag.status = value->second != negated ? FlagStatus::Enabled : FlagStatus::Disabled;
+    return flag;
+  }
+
   bool parseResource(pugi::xml_node el, ParsedResource& res) {
     const std::string_view element = el.name();
+    std::string why;
+    std::optional<Flag> flag = flagOf(el, &why);
+    if (!flag) {
+      error(el, why);
+      return false;
+    }
+    res.flag = std::move(*flag);
     std::string type(element);
     uint32_t formats = 0;
     bool canBeItem = true;
@@ -424,6 +470,9 @@ class Parser {
       if (type == "style") return needName() && parseStyle(el, res);
       if (type == "public") return needName() && parsePublic(el, res);
       if (type == "java-symbol" || type == "symbol") return needName() && parseSymbol(el, res);
+      for (const auto& group : kPublicGroups) {
+        if (type == group.element) return parsePublicGroup(el, group);
+      }
     }
     if (canBeItem) {
       // <item type="layout"> and the like can only be references.
@@ -457,7 +506,7 @@ class Parser {
 
   bool parseString(pugi::xml_node el, ParsedResource& res) {
     bool formatted = true;
-    bool translatable = true;
+    bool translatable = translatable_;
     if (std::optional<std::string_view> v = attribute(el, "formatted")) {
       std::optional<bool> b = boolOf(*v);
       if (!b) {
@@ -539,6 +588,12 @@ class Parser {
       if (ref->create) addId(ref->name.entry, item.source, ref->name.package);
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
       item.ref = std::move(ref->name);
+      // ParseAttributeReference takes the * of ?*android:attr/x for the package's, and the compiled
+      // file writes the name as "*android:attr/x", of which link reads the * as that of a private
+      // reference and drops it. An XML file keeps its text, so that there it stays in the package.
+      if (ref->attr && !item.ref.package.empty() && item.ref.package[0] == '*') {
+        item.ref.package.erase(0, 1);
+      }
       resolvePackage(el, item.ref);
       return true;
     }
@@ -689,7 +744,13 @@ class Parser {
         error(item, "could not parse array item");
         return false;
       }
-      array.items.push_back(std::move(*value));
+      std::string why;
+      const std::optional<Flag> flag = flagOf(item, &why);
+      if (!flag) {
+        error(item, why);
+        return false;
+      }
+      array.items.push_back({std::move(*value), flag->status == FlagStatus::Disabled});
       return true;
     });
     res.value = std::move(array);
@@ -755,6 +816,14 @@ class Parser {
         error(item, "could not parse style item");
         return false;
       }
+      std::string why;
+      const std::optional<Flag> flag = flagOf(item, &why);
+      if (!flag) {
+        error(item, why);
+        return false;
+      }
+      // Unlike that of an array, a disabled item is not so much as linked.
+      if (flag->status == FlagStatus::Disabled) return true;
       style.items.push_back({std::move(attr), std::move(*value)});
       return true;
     });
@@ -790,21 +859,9 @@ class Parser {
     return parent;
   }
 
-  // ResourceUtils::ParseXmlAttributeName: [*][package:]entry, an attr, where * only marks a
-  // private reference. Without a package, or with nothing after its ':', the entry is the whole
-  // trimmed text, * and all: aapt2 then looks for attr/*n or com.probe:attr/com.probe: (#84).
   static ResName attributeName(pugi::xml_node el, std::string_view s) {
-    const std::string_view trimmed = trim(s);
-    s = trimmed;
-    const bool priv = !s.empty() && s[0] == '*';
-    if (priv) s.remove_prefix(1);
-    ResName name{"", ResType::Attr, std::string(trimmed)};
-    name.privateReference = priv;
-    if (const size_t colon = s.find(':'); colon != std::string_view::npos) {
-      name.package = std::string(s.substr(0, colon));
-      resolvePackage(el, name);
-      if (colon + 1 < s.size()) name.entry = std::string(s.substr(colon + 1));
-    }
+    ResName name = parseAttributeName(s);
+    resolvePackage(el, name);
     return name;
   }
 
@@ -930,26 +987,115 @@ class Parser {
       error(el, "invalid resource type '" + std::string(*type) + "' in <public>");
       return false;
     }
-    // ResourceUtils::ParseResourceId: hex, as ResTable::stringToInt reads it, of a type other than
-    // 0. The package is checked when ids are given, as aapt2 link does (#154).
     std::optional<ResId> id;
     if (std::optional<std::string_view> text = nonEmptyAttribute(el, "id")) {
-      std::optional<Value> v = parseInteger(*text);
-      if (!v || v->intFormat() != IntFormat::Hex ||
-          typeId(static_cast<ResId>(v->intValue())) == 0) {
+      id = resourceIdOf(*text);
+      if (!id) {
         error(el, "invalid resource ID '" + std::string(*text) + "' in <public>");
         return false;
       }
-      id = static_cast<ResId>(v->intValue());
     }
-    out_.symbols.push_back(
-        {*t, res.name, /*isPublic=*/true, id, res.source, out_.resources.size()});
+    SymbolDecl symbol;
+    symbol.type = *t;
+    symbol.name = res.name;
+    symbol.visibility = Visibility::Public;
+    symbol.id = id;
+    addSymbol(std::move(symbol), res.source);
     // A public id is also its definition, which aapt2 keeps in the configuration of the folder,
     // as it does a value of any resource there, and only warns of the <public> (#82). It has the
     // product of the <public> (#136). aapt2 adds both as one resource, whose name the table
     // builder checks once, with the symbol (#162).
     if (*t == ResType::Id) {
       out_.resources.push_back(makeIdResource(res.name, res.source, config_, res.product));
+      out_.resources.back().flag = res.flag;
+    }
+    return false;  // nothing more to add
+  }
+
+  // ResourceUtils::ParseResourceId: hex, as ResTable::stringToInt reads it, of a type other than
+  // 0. The package is checked when ids are given, as aapt2 link does (#154).
+  static std::optional<ResId> resourceIdOf(std::string_view text) {
+    const std::optional<Value> v = parseInteger(text);
+    if (!v || v->intFormat() != IntFormat::Hex) return std::nullopt;
+    const auto id = static_cast<ResId>(v->intValue());
+    if (typeId(id) == 0) return std::nullopt;
+    return id;
+  }
+
+  void addSymbol(SymbolDecl symbol, const Source& source) {
+    symbol.source = source;
+    symbol.position = out_.resources.size();
+    out_.symbols.push_back(std::move(symbol));
+  }
+
+  // ParseGroupImpl: each <public name=""/> of the group takes the next id from first-id="" on, one
+  // named removed_ too, which is left out. A public of the type id is not its definition, as one
+  // outside a group is. Any problem in the group leaves all of it out.
+  template <typename Group>
+  bool parsePublicGroup(pugi::xml_node el, const Group& group) {
+    const std::string tag = "<" + std::string(group.element) + ">";
+    const std::optional<std::string_view> type = nonEmptyAttribute(el, "type");
+    if (!type) {
+      error(el, tag + " must have a 'type' attribute");
+      return false;
+    }
+    const std::optional<ResType> t = parseResType(*type);
+    if (!t) {
+      error(el, "invalid resource type '" + std::string(*type) + "' in " + tag);
+      return false;
+    }
+    const std::optional<std::string_view> first = nonEmptyAttribute(el, "first-id");
+    if (!first) {
+      error(el, tag + " must have a 'first-id' attribute");
+      return false;
+    }
+    std::optional<ResId> next = resourceIdOf(*first);
+    if (!next) {
+      error(el, "invalid resource ID '" + std::string(*first) + "' in " + tag);
+      return false;
+    }
+    std::vector<SymbolDecl> symbols;
+    bool ok = true;
+    for (pugi::xml_node child : el.children()) {
+      if (child.type() != pugi::node_element) continue;
+      const bool plain = elementNamespace(child).empty();
+      const std::string_view childName = child.name();
+      if (!plain || childName != "public") {
+        if (plain && (childName == "skip" || childName == "eat-comment")) continue;
+        error(child, "unknown tag <" + std::string(childName) + "> in " + tag);
+        ok = false;
+        continue;
+      }
+      const std::optional<std::string_view> name = nonEmptyAttribute(child, "name");
+      std::string why;
+      if (!name) {
+        why = "<public> must have a 'name' attribute";
+      } else if (nonEmptyAttribute(child, "id")) {
+        why = "'id' is ignored within " + tag;
+      } else if (nonEmptyAttribute(child, "type")) {
+        why = "'type' is ignored within " + tag;
+      }
+      if (!why.empty()) {
+        error(child, why);
+        ok = false;
+        continue;
+      }
+      const ResId id = (*next)++;
+      if (name->rfind("removed_", 0) == 0) continue;
+      SymbolDecl symbol;
+      symbol.type = *t;
+      symbol.name = std::string(*name);
+      symbol.visibility = group.visibility;
+      symbol.staged = group.staged;
+      (group.alias ? symbol.stagedId : symbol.id) = id;
+      symbol.source = at(child);
+      symbols.push_back(std::move(symbol));
+    }
+    if (ok) {
+      for (SymbolDecl& symbol : symbols) {
+        const Source source = symbol.source;
+        addSymbol(std::move(symbol), source);
+      }
     }
     return false;  // nothing more to add
   }
@@ -966,16 +1112,23 @@ class Parser {
       return false;
     }
     // It marks the resource private, which no table or dump shows, but it must exist.
-    out_.symbols.push_back(
-        {*t, res.name, /*isPublic=*/false, std::nullopt, res.source, out_.resources.size()});
+    SymbolDecl symbol;
+    symbol.type = *t;
+    symbol.name = res.name;
+    symbol.visibility = Visibility::Private;
+    addSymbol(std::move(symbol), res.source);
     return false;
   }
 
   const XmlDocument& doc_;
   const std::filesystem::path& file_;
   const Config& config_;
+  const LoadOptions& options_;
   ParsedFolder& out_;
   Diagnostics& diag_;
+  // Whether a string that does not say so is to be translated, and so to have a format that can be:
+  // not in a file whose name starts with "donottranslate", as aapt2 compile has it.
+  const bool translatable_;
   // aapt2's child_resources of the element being read, in the order AddResourcesToTable adds them
   // after the element's resource: the <attr>s of a <declare-styleable>, each followed by its own
   // children, and the ids of <enum>s and <flag>s. A resource's children go in only if it is read
@@ -1011,7 +1164,7 @@ ParsedResource makeIdResource(std::string name, const Source& source, const Conf
 }
 
 void parseValues(std::string_view xml, const std::filesystem::path& file, const Config& config,
-                 ParsedFolder& out, Diagnostics& diag) {
+                 const LoadOptions& options, ParsedFolder& out, Diagnostics& diag) {
   XmlDocument doc;
   std::string why;
   int line = 0;
@@ -1024,7 +1177,21 @@ void parseValues(std::string_view xml, const std::filesystem::path& file, const 
     diag.error({file, doc.line(root)}, "root element must be <resources>");
     return;
   }
-  Parser(doc, file, config, out, diag).parseResources(root);
+  Parser(doc, file, config, options, out, diag).parseResources(root);
+}
+
+ResName parseAttributeName(std::string_view text) {
+  const std::string_view trimmed = trim(text);
+  std::string_view s = trimmed;
+  const bool priv = !s.empty() && s[0] == '*';
+  if (priv) s.remove_prefix(1);
+  ResName name{"", ResType::Attr, std::string(trimmed)};
+  name.privateReference = priv;
+  if (const size_t colon = s.find(':'); colon != std::string_view::npos) {
+    name.package = std::string(s.substr(0, colon));
+    if (colon + 1 < s.size()) name.entry = std::string(s.substr(colon + 1));
+  }
+  return name;
 }
 
 std::optional<ParsedReference> parseReference(std::string_view text) {

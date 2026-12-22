@@ -67,9 +67,9 @@ struct ResName {
   std::string package;
   ResType type = ResType::Anim;
   std::string entry;
-  // In a reference, a type aapt2 reads that no ResType stands for, as configVarying, in place of
-  // `type`: no package hydroid loads has a resource of it, so that the reference is not found
-  // (#142). android.jar has ^attr-private, which hydroid cannot read yet (#98).
+  // In a reference, a type aapt2 reads that no ResType stands for, configVarying or macro, in place
+  // of `type`: no package hydroid loads has a resource of it, so that the reference is not found
+  // (#142).
   std::string_view otherType;
   // In a reference, aapt2's private_reference: @* or * before the name, or a package of an
   // http://schemas.android.com/apk/prv/res/ namespace. Such a reference may name a resource
@@ -79,6 +79,16 @@ struct ResName {
   std::string typeName() const {
     return otherType.empty() ? toString(type) : std::string(otherType);
   }
+};
+
+// android:featureFlag="name" or "!name" of a resource or an item in a values file, and what it
+// makes of it: a value of a Disabled one is linked, and then left out of the table. aapt2 also has
+// read-write flags, whose values it keeps with the flag in the table, which hydroid does not read
+// (LoadOptions::featureFlags).
+enum class FlagStatus : uint8_t { NoFlag, Enabled, Disabled };
+struct Flag {
+  FlagStatus status = FlagStatus::NoFlag;
+  std::string name;  // as written, with its '!'
 };
 
 // A value that fits one Res_value, before linking.
@@ -110,7 +120,11 @@ struct ParsedStyle {
 };
 
 struct ParsedArray {
-  std::vector<ParsedItem> items;
+  struct Item {
+    ParsedItem value;
+    bool disabled = false;  // by its flag: linked, but left out of the array
+  };
+  std::vector<Item> items;
 };
 
 struct ParsedPlurals {
@@ -145,6 +159,7 @@ struct ParsedResource {
   std::string name;
   Config config;
   std::string product;  // product="", which only the table builder looks at
+  Flag flag;
   // The package written before the name, resolved, of an <attr> a <declare-styleable> defines:
   // "" or the package being loaded defines it there, and another package's is left out. And the
   // package of an id @+pkg:id/ makes, as written: one a values file makes is left out in another
@@ -162,13 +177,19 @@ struct ParsedResource {
   Source source;
 };
 
-// <public type="" name=""/>, or <java-symbol> or <symbol>, which make it private: each of a
-// resource that must have a value.
+// aapt2's Visibility::Level: <java-symbol> or <symbol> make a resource private, <public> public.
+enum class Visibility : uint8_t { Undefined, Private, Public };
+
+// <public type="" name=""/>, <java-symbol>, <symbol>, or a <public name=""/> of a <public-group>,
+// <staging-public-group> or <staging-public-group-final>, which leaves the visibility Undefined:
+// each of a resource that must have a value, but for the last.
 struct SymbolDecl {
   ResType type = ResType::Anim;
   std::string name;
-  bool isPublic = false;
-  std::optional<ResId> id;  // <public id="">
+  Visibility visibility = Visibility::Undefined;
+  bool staged = false;            // of a <staging-public-group>
+  std::optional<ResId> id;        // <public id="">, or by its place in a group
+  std::optional<ResId> stagedId;  // by its place in a <staging-public-group-final>
   Source source;
   // How many resources of the folder were read before it, which places it among them, as aapt2
   // compile adds them to the table of a file in the order written (#154).
@@ -188,12 +209,21 @@ struct ParsedXmlAttribute {
   ParsedItem value;
 };
 
+// The attributes of an XML file, or of one that an <aapt:attr> in it holds, which aapt2 compile
+// makes a file of its own.
+struct ParsedXmlFile {
+  ResType type = ResType::Anim;
+  Config config;
+  std::string path;  // FileRef::path
+  std::vector<ParsedXmlAttribute> attributes;
+};
+
 // What a res/ folder holds, in the order read: the resources of a file together, which the table
 // builder merges as aapt2 compile does the file before link merges the files (#88).
 struct ParsedFolder {
   std::vector<ParsedResource> resources;
   std::vector<SymbolDecl> symbols;
-  std::vector<ParsedXmlAttribute> xmlAttributes;
+  std::vector<ParsedXmlFile> xmlFiles;
   // An error of each file that compiles to the .flat name of a file before it, as values/a.xml to
   // that of values-/a.xml (#122). aapt2 compiles both, and link, which only runs if compile gave
   // no error, fails on the archive that holds the name twice before anything else (#158).

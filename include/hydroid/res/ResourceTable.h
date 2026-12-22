@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <iosfwd>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,6 +43,13 @@
 //     <public id=""> can give it, and the 65536th entry of a type takes it. aapt2 gives it too,
 //     then stops on a check of its own as it writes the binary table, with no error (#190): it
 //     builds a folder that has one only with --proto-format, and with the same ids.
+//   - The <public>s of a <public-group> take the ids from its first-id="" on. So do those of a
+//     <staging-public-group>, which are staged: of an API that is not final, of other type ids than
+//     the rest of their type, so that a type can have more than one TypeTable. Those of a
+//     <staging-public-group-final> take the ids they had while staged, which stay theirs beside
+//     their own (Entry::stagedId).
+//   - In the framework, the package with the id 0x01, the attrs that are not <public> are of a type
+//     of their own, ResType::AttrPrivate, if any is.
 //   - <attr> and <declare-styleable> always go in the default configuration, as do the ids that
 //     @+id/ makes, in values or in the attributes of an XML file, and those of the names of
 //     <enum> and <flag>. The id a <public type="id"> defines goes in the configuration of its
@@ -57,7 +65,14 @@
 //     leaves alone: one of a package's namespace (android:text, or app:x of res-auto) must name
 //     an <attr> of the table, and its value be one that <attr> takes; any reference in one must
 //     name a resource of the table. What one names in android is left alone while no package
-//     android is loaded, as hydroid cannot read android.jar yet.
+//     android is loaded (ResourceTable::addFramework). The XML an <aapt:attr> holds is a file of
+//     its own, a resource named for the file and the place of the <aapt:attr> in it, "$icon__0",
+//     and the attribute it stands for names that (FileRef::inlined).
+//   - android:featureFlag="" on a resource of a values file, or an item of a style or an array,
+//     keeps it only where the flag is on, or off for "!name" (LoadOptions::featureFlags). Of two
+//     values of one configuration, that of a flag comes before one with none. On an element of an
+//     XML file it is an attribute as any other: aapt2 takes such an element out, or leaves it to
+//     the app to do so, which is for the XML trees to do.
 // It does not do what aapt2 link does by default beyond what the folder says, and what the golden
 // files are made without: add versions of styles and XML files for the attributes they use,
 // remove the values of a locale with no default, and remove values a more general configuration
@@ -72,17 +87,17 @@
 // raw-de/, and it fails on values-b+de+1901/ (#198). hydroid does not do that, and so can pick
 // another value from such a folder than that app does.
 //
-// Not read yet, and so an error: <public-group>, <staging-public-group>, <overlayable>, <macro>,
-// <add-resource>, <configVarying>, and inline XML resources (<aapt:attr>). The table keeps an XML
-// file as a file, and nothing of its contents; the XML trees are step 8.
+// Not read yet, and so an error: <overlayable>, <macro>, <add-resource> and <configVarying>. The
+// table keeps an XML file as a file, and nothing of its contents; the XML trees are step 8.
 
 namespace hydroid::res {
 
-// The resource types, in aapt2's order, which the type ids follow.
+// The resource types, in aapt2's order, which the type ids follow. AttrPrivate, "^attr-private",
+// holds the attrs of the framework that are not <public>.
 // clang-format off
 enum class ResType : uint8_t {
-  Anim, Animator, Array, Attr, Bool, Color, Dimen, Drawable, Font, Fraction, Id, Integer,
-  Interpolator, Layout, Menu, Mipmap, Navigation, Plurals, Raw, String, Style, Styleable,
+  Anim, Animator, Array, Attr, AttrPrivate, Bool, Color, Dimen, Drawable, Font, Fraction, Id,
+  Integer, Interpolator, Layout, Menu, Mipmap, Navigation, Plurals, Raw, String, Style, Styleable,
   Transition, Xml
 };
 // clang-format on
@@ -123,6 +138,11 @@ struct FileRef {
   std::string path;
   FileType type = FileType::Other;
   std::string source;  // UTF-8, its folder and name in res/ with '/': "drawable-hdpi/icon.png"
+  // Where in `source` it is, for the XML an <aapt:attr> holds, the one element in it: empty for the
+  // file itself, {1} for the second <aapt:attr> of it in document order, {1, 0} for the first in
+  // that one. Those in another are counted in that one, not in the file. Such a file sees, of the
+  // xmlns that name a package, only those of the root of the whole file, for its references.
+  std::vector<uint32_t> inlined;
 };
 
 // The value of a Style. Its items are in the order of their attribute ids; aapt2 keeps an
@@ -178,6 +198,10 @@ struct Entry {
   uint16_t id = 0;  // its entry id
   std::string name;
   bool isPublic = false;  // <public>
+  bool isStaged = false;  // in a <staging-public-group>
+  // The id it had while staged, as a <staging-public-group-final> gives it, or 0. The table does
+  // not find the entry by it.
+  ResId stagedId = 0;
   // In the order of compareConfigs, one for each configuration.
   std::vector<Candidate> candidates;
 };
@@ -206,6 +230,8 @@ struct Package {
   std::vector<AttrDecl> attrs;  // AttrDecl
   std::vector<StyleableDecl> styleables;
 
+  // The first of type `t`, that with the lowest id, or nullptr: a type with staged resources has
+  // more than one, each with an id of its own.
   const TypeTable* type(ResType t) const {
     for (const TypeTable& table : types) {
       if (table.type == t) return &table;
@@ -231,7 +257,7 @@ struct Package {
 // A problem that keeps a res/ folder from loading. There are no warnings: where aapt2 only warns
 // and goes on, as of an id @+android:id/ makes in an XML file or a <public> in a folder with
 // qualifiers, hydroid goes on too and says nothing (#130), where it reads what is warned of at
-// all: what it does not read yet, as <public-group> or <overlayable>, is an error in any folder.
+// all: what it does not read yet, as <overlayable>, is an error in any folder.
 struct Diagnostic {
   std::filesystem::path file;  // empty for none
   int line = 0;                // 0 for none
@@ -242,6 +268,14 @@ struct Diagnostic {
 // that is not Unicode text (a lone surrogate) has no UTF-8, and is written with U+FFFD for what it
 // lacks rather than throwing.
 HYDROID_RES_API std::ostream& operator<<(std::ostream& os, const Diagnostic& d);
+
+// How addPackage reads a folder, as options of aapt2 do.
+struct LoadOptions {
+  // The feature flags the folder may name in android:featureFlag="", and whether each is on, as
+  // aapt2's --feature-flags name:ro=true. A flag that is not here is an error, as in aapt2. aapt2
+  // also has flags that are read when the app runs, name:rw, which hydroid does not have.
+  std::map<std::string, bool> featureFlags;
+};
 
 class ResourceTable {
  public:
@@ -257,13 +291,23 @@ class ResourceTable {
   // read, is an error in `errors` too, where aapt2 on Windows leaves a folder it cannot open out.
   HYDROID_RES_API bool addPackage(const std::filesystem::path& res, std::string_view name,
                                   uint8_t id, std::vector<Diagnostic>* errors = nullptr);
+  HYDROID_RES_API bool addPackage(const std::filesystem::path& res, std::string_view name,
+                                  uint8_t id, const LoadOptions& options,
+                                  std::vector<Diagnostic>* errors = nullptr);
+  // Loads the res/ folder of the Android framework at `res`, the framework/res of this repository,
+  // as the package android with the id 0x01, with the feature flags it names as they are in its
+  // release, for the packages loaded after it to name in @android: and ?android:. It has the ids
+  // android.jar has.
+  HYDROID_RES_API bool addFramework(const std::filesystem::path& res,
+                                    std::vector<Diagnostic>* errors = nullptr);
 
   const std::vector<Package>& packages() const { return packages_; }
   HYDROID_RES_API const Package* package(uint8_t id) const;
   HYDROID_RES_API const Package* package(std::string_view name) const;
 
   // The id of the resource `type`/`name` of `package` ("com.example", ResType::String,
-  // "app_name"), or nullopt.
+  // "app_name"), or nullopt. An attr that is not found is looked for among those that are not
+  // public (ResType::AttrPrivate), as Android looks for it.
   HYDROID_RES_API std::optional<ResId> find(std::string_view package, ResType type,
                                             std::string_view name) const;
   // The id of "package:type/name", "@package:type/name" or "@type/name" in `defaultPackage`.
@@ -309,8 +353,13 @@ class ResourceTable {
 // The table as `aapt2 dump resources` prints an APK, from its "Package name=" line on: what aapt2
 // knows of an APK's own resources, by name, and of others only their ids, so a reference into
 // another package of the table prints as its id. Styleables hold nothing at runtime, and are left
-// out, as from an APK. Numbers print the same in any locale.
+// out, as from an APK. Numbers print the same in any locale. Where a type has more than one id, as
+// staged resources have, each after the first goes in a "Package name=" of its own, as aapt2 has
+// it, and an entry with a stagedId is there by that id too if it has more than one value, without
+// the first, which is what aapt2 makes of the APK.
 HYDROID_RES_API void dump(std::ostream& os, const ResourceTable& table);
+// One package of a table alone.
+HYDROID_RES_API void dump(std::ostream& os, const Package& package);
 
 // A value of `package` in an entry of `type`, as `dump` prints it after the configuration:
 // "#ff6200ee", "@string/app_name", "\"Hello\"", "(style) size=2 parent=style/Base (0x7f0e0000)",
