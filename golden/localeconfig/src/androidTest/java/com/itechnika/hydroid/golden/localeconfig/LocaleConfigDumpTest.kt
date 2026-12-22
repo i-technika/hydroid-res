@@ -115,6 +115,16 @@ class LocaleConfigDumpTest {
     fun dumpAll() {
         check(Build.VERSION.SDK_INT >= 36) { "needs API 36, which has SDK_INT_FULL" }
         val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = target.getSystemService(LocaleManager::class.java)
+        // A dump that was cut short leaves the app's languages set. pull_golden.py clears them before
+        // the app starts; here it is too late for this process, whose Resources were made of more
+        // than one language and so were given the LocaleConfig (#357).
+        val left = manager.applicationLocales
+        if (!left.isEmpty) {
+            manager.applicationLocales = LocaleList.getEmptyLocaleList()
+            error("the app still had the languages ${left.toLanguageTags()} of a dump that was cut short: " +
+                "they are cleared now, so run the dump again")
+        }
         val outDir = File(target.filesDir, "golden").apply {
             deleteRecursively()
             mkdirs()
@@ -126,7 +136,6 @@ class LocaleConfigDumpTest {
         // ContextImpl.setResources gave it no LocaleConfig; the app's languages then update it,
         // as the system gives them, before the device's.
         check(target.resources.configuration.locales.size() == 1) { "the device has more than one language" }
-        val manager = target.getSystemService(LocaleManager::class.java)
         try {
             for (tags in appLocales) {
                 val locales = LocaleList.forLanguageTags(tags)
