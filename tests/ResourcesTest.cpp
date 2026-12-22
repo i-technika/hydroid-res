@@ -567,6 +567,13 @@ void addReferences(ResourceTable& table, const TempDir& dir) {
             "<item type='style' name='T'>@style/S</item>"
             "<item type='string' name='to_style'>@style/S</item>"
             "<item type='string' name='to_to_style'>@string/to_style</item></resources>");
+  // s100, which is s101, and so on to s130, which is "end".
+  std::string chain = "<resources>";
+  for (int i = 100; i < 130; i++) {
+    chain +=
+        "<string name='s" + std::to_string(i) + "'>@string/s" + std::to_string(i + 1) + "</string>";
+  }
+  dir.write("app/values/chain.xml", chain + "<string name='s130'>end</string></resources>");
   dir.write("app/values-land/v.xml",
             "<resources><string name='text'>wide</string>"
             "<string name='land'>land</string></resources>");
@@ -654,6 +661,32 @@ TEST_F(ResourcesReferences, InACircleEndAtOne) {
   const std::optional<ResolvedValue> ping = resources.getValue(id("string/ping"));
   ASSERT_TRUE(ping);
   EXPECT_EQ(ping->value.kind(), ValueKind::Reference);
+  // The first step is to pong, and so is the last, twenty after it.
+  EXPECT_EQ(ping->value.ref(), id("string/ping"));
+  EXPECT_EQ(ping->id, id("string/pong"));
+}
+
+// AssetManager2::ResolveReference reads what a reference names and follows up to twenty more
+// (kMaxIterations): a chain that ends by then gives its end, and a longer one the reference it
+// stops at, of the resource that holds it (#305).
+TEST_F(ResourcesReferences, AreFollowedTwentyTimesPastTheFirst) {
+  const Package& app = *table.package("com.example");
+  EXPECT_EQ(value("string/s109"), "\"end\" of com.example:string/s130");
+  EXPECT_EQ(said(resources.resolve(app, Value::reference(id("string/s110")))),
+            "\"end\" of com.example:string/s130");
+
+  const auto expectStopped = [&](const std::optional<ResolvedValue>& v, const char* at,
+                                 const char* next) {
+    ASSERT_TRUE(v);
+    EXPECT_EQ(v->id, id(at));
+    EXPECT_EQ(v->candidate, resources.candidate(id(at)));
+    ASSERT_EQ(v->value.kind(), ValueKind::Reference);
+    EXPECT_EQ(v->value.ref(), id(next));
+  };
+  expectStopped(resources.getValue(id("string/s108")), "string/s129", "string/s130");
+  expectStopped(resources.getValue(id("string/s100")), "string/s121", "string/s122");
+  expectStopped(resources.resolve(app, Value::reference(id("string/s109"))), "string/s129",
+                "string/s130");
 }
 
 // A bag has no value of its own, but a reference to one is a value: the reference.
