@@ -72,6 +72,12 @@ def values(body, folder="values"):
     return {f"{folder}/v.xml": f"<resources {XLIFF}{android}>{body}</resources>\n"}
 
 
+def broken(body, end="</b>"):
+    """A case of one values file that `body` is in, whose XML breaks off at `end`."""
+    text = values(body)["values/v.xml"]
+    return {"values/v.xml": text[:text.rindex("</resources>")] + end}
+
+
 def inline(body):
     """The XML of a file whose root holds `body`, which may have an <aapt:attr>."""
     return f"<a {ANDROID} {AUTO} xmlns:aapt='http://schemas.android.com/aapt'>{body}</a>"
@@ -424,6 +430,94 @@ CASES = {
     "values-lt-in-attribute": values("<string name='q' x='a<b'>x</string>"),
     "values-space-in-namespace": {"values/v.xml": "<resources xmlns:a='urn:a b'>"
                                                   "<string name='q' a:x='1'>x</string></resources>"},
+    # XML that breaks off: aapt2 has given the errors of what is before that by then, and of the
+    # elements it breaks off in as if they ended there, but for a wrong root (#350).
+    "values-broken-after-error": broken("<dimen name='d'>x</dimen>"),
+    "values-broken-after-none": broken("<string name='s'>s</string>"),
+    "values-broken-eof-after-error": broken("<dimen name='d'>x</dimen>", ""),
+    "values-broken-tag-after-error": broken("<dimen name='d'>x</dimen>", "<dimen name='-e'"),
+    "values-broken-root-end": broken("<dimen name='d'>x</dimen>", "</resources"),
+    "values-broken-after-root": {
+        "values/v.xml": "<resources><dimen name='d'>x</dimen></resources></b>"},
+    "values-broken-wrong-root": {"values/v.xml": "<foo><dimen name='d'>x</b>"},
+    "values-broken-namespaced-root": {"values/v.xml": "<a:resources xmlns:a='urn:a'></b>"},
+    "values-broken-in-root-tag": {"values/v.xml": "<resources x='1' x='2'>text"},
+    "values-broken-before-root": {"values/v.xml": "<!DOCTYPE resources [<!ENTITY a>]><resources>text"},
+    "values-broken-after-text": broken("text"),
+    "values-broken-entity-after-text": broken("text ", "&nope;</resources>"),
+    "values-broken-after-space": broken("  "),
+    "values-broken-entity-after-error": broken("<dimen name='d'>x</dimen>",
+                                               "<string name='s'>&nope;</string></resources>"),
+    "values-broken-entity-in-value": broken("<dimen name='d'>x", "&nope;</dimen></resources>"),
+    "values-broken-entity-elements": {
+        "values/v.xml": "<!DOCTYPE resources [<!ENTITY s \"<dimen name='d'>x</dimen></b>\">]>"
+                        "<resources>&s;</resources>"},
+    "values-broken-attribute-after-error": broken("<dimen name='d'>x</dimen>",
+                                                  "<string name='s' name='t'>s</string></resources>"),
+    "values-broken-prefix-after-error": broken("<dimen name='d'>x</dimen>",
+                                               "<t:string name='s'>s</t:string></resources>"),
+    "values-broken-after-name": broken("<string name='-a'>s</string>"),
+    "values-broken-in-name": broken("<string name='-a'>s"),
+    "values-broken-after-new-id": broken("<string name='s'>@+id/-a</string>"),
+    "values-broken-in-new-id": broken("<string name='s'>@+id/-a"),
+    "values-broken-after-duplicate": broken("<string name='s'>s</string><string name='s'>t</string>"),
+    "values-broken-in-duplicate": broken("<string name='s'>s</string><string name='s'>t"),
+    "values-broken-in-no-name": broken("<string>s"),
+    "values-broken-in-unknown-element": broken("<foo name='q'>x"),
+    "values-broken-in-skip": broken("<skip><dimen name='d'>x"),
+    "values-broken-in-other-namespace": broken("<xliff:g><dimen name='d'>x"),
+    # The text since the last tag is of no string then, though it is of any other value.
+    "values-broken-in-dimen": broken("<dimen name='d'>x"),
+    "values-broken-in-empty-dimen": broken("<dimen name='d'>"),
+    "values-broken-in-cdata-dimen": broken("<dimen name='d'>", "<![CDATA[x"),
+    "values-broken-in-id": broken("<id name='i'>foo"),
+    "values-broken-in-item-id": broken("<item type='id' name='i'>foo"),
+    "values-broken-in-string-item-format": broken("<item type='string' name='s' format='integer'>x"),
+    "values-broken-after-apostrophe": broken("<string name='s'>it's</string>"),
+    "values-broken-in-apostrophe": broken("<string name='s'>it's"),
+    "values-broken-eof-in-apostrophe": broken("<string name='s'>it's", ""),
+    "values-broken-in-apostrophe-comment": broken("<string name='s'>it's<!-- c -->s"),
+    "values-broken-in-apostrophe-cdata": broken("<string name='s'>it's<![CDATA[s]]>"),
+    "values-broken-in-apostrophe-span": broken("<string name='s'>it's<i>i</i>s"),
+    "values-broken-in-span-apostrophe": broken("<string name='s'>s<i>i</i>it's"),
+    "values-broken-in-substitutions": broken("<string name='s'>%s %s"),
+    "values-broken-in-substitutions-xliff": broken("<string name='s'>%s %s<xliff:g>g</xliff:g>"),
+    "values-broken-in-nested-xliff": broken("<string name='s'>s<xliff:g>g<xliff:g>h"),
+    # In the items of a bag, and between them.
+    "values-broken-in-array-item": broken("<integer-array name='a'><item>1</item><item>x"),
+    "values-broken-after-array-item": broken("<integer-array name='a'><item>x</item>"),
+    "values-broken-in-array-apostrophe": broken("<string-array name='a'><item>it's"),
+    "values-broken-in-array-name": broken("<string-array name='-a'><item>s"),
+    "values-broken-in-plural-quantity": broken("<plurals name='p'><item quantity='some'>s"),
+    "values-broken-in-plural-twice": broken("<plurals name='p'><item quantity='one'>s</item>"
+                                            "<item quantity='one'>t"),
+    "values-broken-in-style-duplicate": broken("<style name='S'/><style name='S'><item name='a'>1"),
+    "values-broken-in-style-parent": broken("<style name='S' parent='@string/s'>"),
+    "values-broken-in-attr-format": broken("<attr name='a' format='foo'>"),
+    "values-broken-in-attr-enum": broken("<attr name='a'><enum name='e' value='x'>"),
+    "values-broken-in-attr-enum-name": broken("<attr name='a'><enum name='-e' value='1'>"),
+    "values-broken-in-styleable-attr-name": broken("<declare-styleable name='V'>"
+                                                   "<attr name='-a' format='string'>"),
+    "values-broken-in-styleable-unknown": broken("<declare-styleable name='V'><foo>"),
+    "values-broken-in-public-type": broken("<public type='foo' name='a'>"),
+    "values-broken-in-public-group": broken("<public-group type='string' first-id='0x7f010001'>"
+                                            "<public name='a'/><foo>"),
+    # An element of a flag that is off, of a flag with no value, and of another product.
+    "values-broken-in-flag-off": broken("<dimen name='d' android:featureFlag='com.probe.off'>x"),
+    "values-broken-in-flag-off-twice": broken(
+        "<string name='s' android:featureFlag='com.probe.off'>s</string>"
+        "<string name='s' android:featureFlag='com.probe.off'>s"),
+    "values-broken-in-flag-undefined": broken("<string name='s' android:featureFlag='com.probe.no'>s"),
+    "values-broken-in-product": broken("<dimen name='d' product='tablet'>x"),
+    "values-broken-in-product-twice": broken("<string name='s' product='tablet'>s</string>"
+                                             "<string name='s' product='tablet'>t"),
+    # What a broken file has is in no table of another file: compile fails, and link does not run.
+    "values-broken-other-file-value": {**values("<string name='s'>s</string>"),
+                                       "values/a.xml": "<resources><string name='s'>t</string></b>"},
+    "values-broken-other-file-error": {**values("<dimen name='d'>x</dimen>"),
+                                       "values/a.xml": "<resources><string name='s'>t</string></b>"},
+    "values-broken-other-file-reference": {**values("<string name='r'>@string/no</string>"),
+                                           "values/w.xml": "<resources><string name='s'>t</b>"},
     # A DTD, which expat reads as aapt2 gets it and pugixml would not (#104): its entities
     # expanded in text and attributes, one in another and one with elements, an entity no DTD
     # declares skipped past an external one, and the default attributes of an ATTLIST.

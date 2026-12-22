@@ -715,7 +715,9 @@ class Parser {
       open.push_back({node, span, xliffG});
       node = node.first_child();
     }
-    flush();
+    // Where the XML breaks off in `el`, FlattenXmlSubtree stops with the text since the last tag
+    // in `raw` alone: <string>it's</b> has no error of its own, and <dimen>x</b> has (#350).
+    if (!doc_.isUnclosed(el)) flush();
 
     // With no tags, the first piece of text loses its leading whitespace and the last its
     // trailing whitespace, as written: before \-escapes and "quotes" are read.
@@ -1226,16 +1228,18 @@ void parseValues(std::string_view xml, const std::filesystem::path& file, const 
   XmlDocument doc;
   std::string why;
   int line = 0;
-  if (!doc.load(xml, XmlExtent::RootElement, &why, &line)) {
-    diag.error({file, line}, "xml parser error: " + why);
-    return;
+  const bool wellFormed = doc.load(xml, XmlExtent::RootElement, &why, &line);
+  // aapt2 reads the elements as XmlPullParser gives them, and so gives the errors of those before
+  // the place where the XML breaks off, and of the ones it breaks off in as if they ended there,
+  // before the error of the XML itself. Of a wrong root, it reads no further (#350).
+  if (const pugi::xml_node root = doc.root()) {
+    if (!elementNamespace(root).empty() || std::string_view(root.name()) != "resources") {
+      diag.error({file, doc.line(root)}, "root element must be <resources>");
+      return;
+    }
+    Parser(doc, file, config, options, out, diag).parseResources(root);
   }
-  const pugi::xml_node root = doc.root();
-  if (!elementNamespace(root).empty() || std::string_view(root.name()) != "resources") {
-    diag.error({file, doc.line(root)}, "root element must be <resources>");
-    return;
-  }
-  Parser(doc, file, config, options, out, diag).parseResources(root);
+  if (!wellFormed) diag.error({file, line}, "xml parser error: " + why);
 }
 
 ResName parseAttributeName(std::string_view text) {
