@@ -297,7 +297,8 @@ class ResourceTable {
   // Loads the res/ folder of the Android framework at `res`, the framework/res of this repository,
   // as the package android with the id 0x01, with the feature flags it names as they are in its
   // release, for the packages loaded after it to name in @android: and ?android:. It has the ids
-  // android.jar has.
+  // android.jar has. A folder with no resources, as framework/ in place of framework/res, is an
+  // error, where addPackage loads it as a package with nothing in it, as aapt2 does.
   HYDROID_RES_API bool addFramework(const std::filesystem::path& res,
                                     std::vector<Diagnostic>* errors = nullptr);
 
@@ -323,6 +324,10 @@ class ResourceTable {
   uint64_t revision() const { return revision_.value; }
 
  private:
+  // What addPackage and addFramework do. Without `mayBeEmpty` a folder with no resources fails.
+  bool load(const std::filesystem::path& res, std::string_view name, uint8_t id,
+            const LoadOptions& options, bool mayBeEmpty, std::vector<Diagnostic>* errors);
+
   // Holds the revision through the table's implicit copies and moves: a table copied or moved
   // into takes the revision of the one it is made from, and one assigned to, or moved from, goes
   // to its next.
