@@ -129,29 +129,64 @@ class LocaleConfigDumpTest {
         val manager = target.getSystemService(LocaleManager::class.java)
         try {
             for (tags in appLocales) {
-                setAppLocales(target, manager, LocaleList.forLanguageTags(tags))
-                val given = target.resources.configuration.locales.toLanguageTags()
-                val steps = JSONArray().put(step("app locales", given, target.resources))
+                val locales = LocaleList.forLanguageTags(tags)
+                manager.applicationLocales = locales
+                val steps = JSONArray().put(appStep(target, locales))
                 File(outDir, "${fileName("app $tags")}.json").writeText(
                     JSONObject().put("name", "app $tags").put("localeConfig", false)
                         .put("steps", steps).toString(2))
             }
         } finally {
-            setAppLocales(target, manager, LocaleList.getEmptyLocaleList())
+            manager.applicationLocales = LocaleList.getEmptyLocaleList()
         }
     }
 
     private fun fileName(name: String) = name.replace(' ', '_').replace(',', '+')
 
-    /** Sets the app's own languages, and waits until its resources have them first. */
-    private fun setAppLocales(target: Context, manager: LocaleManager, locales: LocaleList) {
-        manager.applicationLocales = locales
+    /**
+     * The step of the app's own Resources, once Android has given them `locales`. An update sets
+     * their Configuration first, and the AssetManager that picks the strings last, and the
+     * Configuration can be read in between, with strings still of the locales before (#288). The
+     * main thread does all of an update in one message (ActivityThread.handleConfigurationChanged),
+     * so what runs there sees both before it or both after it.
+     */
+    private fun appStep(target: Context, locales: LocaleList): JSONObject {
         val deadline = SystemClock.uptimeMillis() + 10_000
-        while (!locales.isEmpty && target.resources.configuration.locales.get(0) != locales.get(0)) {
-            check(SystemClock.uptimeMillis() < deadline) { "the app was not given $locales" }
+        while (true) {
+            var given = LocaleList.getEmptyLocaleList()
+            var step: JSONObject? = null
+            var fresh: JSONObject? = null
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val config = Configuration(target.resources.configuration)
+                given = config.locales
+                if (given.startsWith(locales)) {
+                    val tags = given.toLanguageTags()
+                    step = step("app locales", tags, target.resources)
+                    fresh = step("made anew", tags, target.createConfigurationContext(config).resources)
+                }
+            }
+            // Outside runOnMainSync, where a failure would end the process with the locales still set.
+            step?.let {
+                // Resources made anew for the same Configuration choose their language as these do,
+                // without the LocaleConfig, but hold nothing of the locales before: a difference
+                // is a stale read, which must not be written.
+                val values = it.getJSONObject("values").toString()
+                val anew = fresh!!.getJSONObject("values").toString()
+                check(values == anew) {
+                    "the app has ${given.toLanguageTags()} but not its strings: $values, made anew $anew"
+                }
+                return it
+            }
+            check(SystemClock.uptimeMillis() < deadline) {
+                "the app was not given ${locales.toLanguageTags()}: it has ${given.toLanguageTags()}"
+            }
             Thread.sleep(50)
         }
     }
+
+    /** Whether these are `first` and then others, as Android puts the device's after the app's. */
+    private fun LocaleList.startsWith(first: LocaleList) =
+        size() >= first.size() && (0 until first.size()).all { get(it) == first.get(it) }
 
     private fun Configuration.set(step: Step, scale: Float) {
         densityDpi = 320
