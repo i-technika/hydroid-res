@@ -1420,7 +1420,14 @@ TEST(ResourceTable, TypeWithANameOfItsOwnIsNotReadYet) {
       {"<string name='r' android:featureFlag='off'>@+id.x/i</string><string name='r'>r</string>",
        "", newId},
       {"<id name='i'/>", "tools:x='@+id.x/i'", newId},
-      {"<id name='i'/>", "tools:x='@+foo:id.x/i'", newId},
+      {"<id name='i'/>", "tools:x='@+com.example:id.x/i'", newId},
+      // The package an XML file's id is in is known once its name is read again, as is the type.
+      {"<id name='i'/>", "tools:x='@+id.x/*com.example:i'", newId},
+      {"<id name='i'/>", "tools:x='@+id/id.x/com.example:i'", newId},
+      {"<id name='i'/>", "tools:x='@+id/configVarying/com.example:i'",
+       "@+configVarying/ is not supported yet"},
+      // After an id of the same name and another type.
+      {"<id name='i'/>", "tools:x='@+id/i' tools:y='@+id.x/i'", newId},
   };
   for (const auto& [values, attributes, message] : cases) {
     SCOPED_TRACE(values + attributes);

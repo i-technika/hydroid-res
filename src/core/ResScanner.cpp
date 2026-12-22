@@ -233,15 +233,12 @@ class XmlFileCollector {
                               name.entry + "' has an invalid entry name");
       return;
     }
-    if (!name.otherType.empty()) {
-      diag_.error(source, newIdNotSupported(name));
-      return;
-    }
     // The package as written, which the table builder checks (#83): aapt2 does not read it as an
     // XML namespace prefix here, though link reads the reference so.
-    if (!seen_.insert(name.package + ":" + name.entry).second) return;
+    if (!seen_.insert(name.package + ":" + name.typeName() + "/" + name.entry).second) return;
     out_.resources.push_back(makeIdResource(name.entry, source));
     out_.resources.back().package = name.package;
+    out_.resources.back().otherType = name.otherType;
     out_.resources.back().inXmlFile = true;
   }
 

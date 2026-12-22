@@ -378,9 +378,11 @@ class Parser {
   // An id that @+[package:]id/ makes, its name checked as any resource's. aapt2's ParseXml adds it
   // to the table as soon as it reads it, before the resource it is in, and whether that one is
   // read or not.
-  void addId(const std::string& name, const Source& source, const std::string& package = "") {
+  void addId(const std::string& name, const Source& source, const std::string& package = "",
+             const std::string& otherType = "") {
     ParsedResource id = makeIdResource(name, source);
     id.package = package;
+    id.otherType = otherType;
     add(std::move(id));
   }
 
@@ -613,10 +615,8 @@ class Parser {
       // The id is in the package as written, not resolved as the reference is, as
       // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
       // (#131).
-      if (ref->create && !ref->name.otherType.empty()) {
-        diag_.error(item.source, newIdNotSupported(ref->name));
-      } else if (ref->create) {
-        addId(ref->name.entry, item.source, ref->name.package);
+      if (ref->create) {
+        addId(ref->name.entry, item.source, ref->name.package, ref->name.otherType);
       }
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
       item.ref = std::move(ref->name);
@@ -1235,33 +1235,40 @@ ResName parseAttributeName(std::string_view text) {
   return name;
 }
 
+std::optional<ResName> parseResourceName(std::string_view text) {
+  ResName name;
+  name.privateReference = !text.empty() && text[0] == '*';
+  if (name.privateReference) text.remove_prefix(1);
+  std::string_view package;
+  std::string_view type;
+  std::string_view entry;
+  if (!extractResourceName(text, &package, &type, &entry)) return std::nullopt;
+  if (!parseRefType(type, &name.type, &name.otherType) || entry.empty()) return std::nullopt;
+  name.package = std::string(package);
+  name.entry = std::string(entry);
+  return name;
+}
+
 std::optional<ParsedReference> parseReference(std::string_view text) {
   const std::string_view t = trim(text);
   if (t.empty()) return std::nullopt;
   ParsedReference ref;
-  std::string_view package;
-  std::string_view type;
-  std::string_view entry;
   if (t[0] == '@') {
     std::string_view rest = t.substr(1);
     if (!rest.empty() && rest[0] == '+') {
       ref.create = true;
       rest.remove_prefix(1);
     }
-    if (rest.empty()) return std::nullopt;
-    const bool priv = rest[0] == '*';
-    if (priv) rest.remove_prefix(1);
-    if (!extractResourceName(rest, &package, &type, &entry)) return std::nullopt;
-    if (!parseRefType(type, &ref.name.type, &ref.name.otherType) || entry.empty()) {
-      return std::nullopt;
-    }
-    if (ref.create && (priv || ref.name.type != ResType::Id)) return std::nullopt;
-    ref.name.package = std::string(package);
-    ref.name.entry = std::string(entry);
-    ref.name.privateReference = priv;
+    std::optional<ResName> name = parseResourceName(rest);
+    if (!name) return std::nullopt;
+    if (ref.create && (name->privateReference || name->type != ResType::Id)) return std::nullopt;
+    ref.name = std::move(*name);
     return ref;
   }
   if (t[0] == '?') {
+    std::string_view package;
+    std::string_view type;
+    std::string_view entry;
     if (!extractResourceName(t.substr(1), &package, &type, &entry)) return std::nullopt;
     if ((!type.empty() && type != "attr") || entry.empty()) return std::nullopt;
     ref.attr = true;
@@ -1269,10 +1276,6 @@ std::optional<ParsedReference> parseReference(std::string_view text) {
     return ref;
   }
   return std::nullopt;
-}
-
-std::string newIdNotSupported(const ResName& name) {
-  return "@+" + name.typeName() + "/ is not supported yet";
 }
 
 std::optional<std::string> buildString(std::string_view raw, std::string* error) {

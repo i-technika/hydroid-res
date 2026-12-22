@@ -163,6 +163,8 @@ struct ParsedResource {
   // package of an id @+pkg:id/ makes, as written: one a values file makes is left out in another
   // package as well (#131), and one an XML file makes fails there, but in android (#83).
   std::string package;
+  // Of an id @+id.x/ makes, "id.x" (ResName::otherType), which the table builder has no type for.
+  std::string otherType;
   bool inXmlFile = false;  // an id an XML file makes, for the check of its package
   // A resource of a values file, whose name the table builder checks as AddResourcesToTable does,
   // when it adds it: the scanner checks those of the ids it makes, with words of its own, and the
