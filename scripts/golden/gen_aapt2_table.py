@@ -306,6 +306,32 @@ CASES = {
                              "</attr>"),
     "xml-link-flags-unknown": layout('app:foo="x|z"', "<attr name='foo'><flag name='x' value='1'/></attr>"),
 
+    # Link takes a file with a '$' in its name, past its start, for one of the package before it
+    # (#301).
+    "xml-dollar-reference": {"drawable/a$b.xml": "<a x='@string/s'/>", **values("<string name='s'>s</string>")},
+    "xml-dollar-attr-reference": {"drawable/a$b.xml": "<a x='?y'/>", **values("<attr name='y'/>")},
+    "xml-dollar-attribute": {"drawable/a$b.xml": f"<a {AUTO} app:y='1'/>", **values("<attr name='y'/>")},
+    "xml-dollar-id": {"drawable/a$b.xml": "<a x='@+id/i'/>"},
+    "xml-dollar-inline": {"drawable/a$b.xml": inline("<aapt:attr name='x'><b/></aapt:attr>")},
+    "xml-dollar-last": {"drawable/a$.xml": "<a x='@string/s'/>", **values("<string name='s'>s</string>")},
+    "xml-dollar-no-names": {"drawable/a$b.xml": f"<a {TOOLS} x='1' y='@null' tools:z='@string/missing'/>"},
+    "xml-dollar-first": {"drawable/$a$b.xml": inline("<b x='@string/s' app:y='1'><aapt:attr name='x'><c/></aapt:attr></b>"),
+                         **values("<string name='s'>s</string><attr name='y'/>")},
+    # The package's own name then names one that is another.
+    "xml-dollar-own-package": {"drawable/a$b.xml": "<a x='@com.probe:string/s'/>",
+                               **values("<string name='s'>s</string>")},
+    "xml-dollar-own-package-attribute": {
+        "drawable/a$b.xml": "<a xmlns:p='http://schemas.android.com/apk/res/com.probe' p:y='1'/>",
+        **values("<attr name='y'/>")},
+    "xml-dollar-own-package-missing": {"drawable/a$b.xml": "<a x='@com.probe:string/s'/>"},
+    "xml-dollar-own-package-public": {
+        "drawable/a$b.xml": "<a xmlns:p='http://schemas.android.com/apk/res/com.probe' p:y='@p:string/s'/>",
+        **values("<string name='s'>s</string><public type='string' name='s'/>"
+                 "<attr name='y'/><public type='attr' name='y'/>")},
+    "xml-dollar-own-package-private": {
+        "drawable/a$b.xml": "<a xmlns:p='http://schemas.android.com/apk/prv/res/com.probe' p:y='@*com.probe:string/s'/>",
+        **values("<string name='s'>s</string><attr name='y'/>")},
+
     # Link reads no XML file of more than 50 elements in one another, nor of 50 with text or an
     # xmlns in the last (#300). It is an error of link, which reads all the files of a type before
     # it links any, and stops there.
@@ -1574,6 +1600,10 @@ CASES = {
                               "android:gravity='center_vertical|start' android:inputType='text'"),
     "framework-missing": layout("x='@android:string/nosuch'"),
     "framework-attr-ref-missing": layout("x='?android:attr/nosuch'"),
+    # A file taken for one of android (#301).
+    "framework-xml-dollar": {"drawable/android$b.xml": f"<a {AUTO} app:text='@string/ok' x='@string/whichApplication'/>"},
+    "framework-xml-dollar-missing": {"drawable/android$b.xml": "<a x='@string/s'/>",
+                                     **values("<string name='s'>s</string>")},
     "framework-missing-flag-off": {"layout/l.xml": inline("<b android:featureFlag='com.probe.off' x='@android:string/nosuch'"
                                                           " android:nosuch='1'/>")},
     "framework-private": layout("x='@android:string/whichApplication'"),

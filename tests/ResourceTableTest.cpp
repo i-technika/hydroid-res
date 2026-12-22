@@ -2094,6 +2094,34 @@ TEST(ResourceTable, FeatureFlagsOfXmlFiles) {
   EXPECT_EQ(errors[3].file.filename(), "e.xml");
 }
 
+// aapt2 link takes a$b.xml for a file of a package a, whose resources it may name with no package,
+// <public> or not, where it is loaded (#301). The errors say so.
+TEST(ResourceTable, XmlFileWithDollarInItsName) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  const std::string values = "<resources><string name='s'>s</string></resources>";
+  const auto xml = [](const std::string& x) { return "<a x='" + x + "'/>"; };
+  EXPECT_FALSE(load(table, dir,
+                    {{"values/v.xml", values},
+                     {"drawable/a$b.xml", xml("@string/s")},
+                     {"drawable/a$c.xml", xml("@com.one:string/s")},
+                     {"drawable/d.xml", xml("@string/s")}},
+                    "com.one", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 2u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].message,
+            "resource string/s not found: no package 'a' is loaded, which the file is taken for "
+            "one of by the '$' in its name");
+  EXPECT_EQ(errors[1].message,
+            "resource string/s is private to the file, taken for one of the package 'a' by the '$' "
+            "in its name");
+
+  ASSERT_TRUE(load(table, dir, {{"values/v.xml", values}, {"drawable/a$b.xml", xml("@string/s")}},
+                   "a", 0x7e));
+  EXPECT_TRUE(load(table, dir, {{"drawable/a$b.xml", xml("@string/s")}}, "com.two", 0x7d));
+  EXPECT_FALSE(load(table, dir, {{"drawable/d.xml", xml("@a:string/s")}}, "com.three", 0x7c));
+}
+
 // `depth` times `open` and then `close`, with `body` in the middle.
 std::string nested(int depth, const std::string& open, const std::string& close,
                    const std::string& body = "") {

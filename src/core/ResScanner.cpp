@@ -269,6 +269,18 @@ class XmlFileCollector {
       return;
     }
     addLinked(document.root, document.inlined.empty() ? pugi::xml_node() : document.root, out);
+    // XmlReferenceLinker reads the name as NameMangler writes that of a resource of a static
+    // library, package$name (#301). A '$' at the start, as the name of the XML an <aapt:attr> holds
+    // has, gives no package.
+    const size_t dollar = document.name.find('$');
+    if (dollar == std::string::npos || dollar == 0) return;
+    if (document.name.compare(0, dollar, package_) == 0) return;
+    out.package = document.name.substr(0, dollar);
+    for (ParsedXmlAttribute& attribute : out.attributes) {
+      if (attribute.attr && attribute.attr->package.empty()) attribute.attr->package = out.package;
+      ResName& ref = attribute.value.ref;
+      if (ref.package.empty()) ref.package = out.package;
+    }
   }
 
  private:

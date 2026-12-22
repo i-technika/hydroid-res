@@ -68,6 +68,9 @@
 //     android is loaded (ResourceTable::addFramework). The XML an <aapt:attr> holds is a file of
 //     its own, a resource named for the file and the place of the <aapt:attr> in it, "$icon__0",
 //     and the attribute it stands for names that (FileRef::inlined).
+//   - aapt2 link takes an XML file with a '$' in its name, past its start, for one of the package
+//     before that: what drawable/a$b.xml names with no package must be in a package named a, and
+//     what it names of its own by the package's name must be <public>.
 //   - No XML file, less the XML its <aapt:attr>s hold, may have elements more than 50 deep, and
 //     one 50 deep may have no text, whitespace too, and no xmlns: aapt2 link cannot read what
 //     compile makes of it.

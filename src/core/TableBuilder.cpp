@@ -232,6 +232,7 @@ class Linker {
   void linkXmlFile(const ParsedXmlFile& file) {
     for (const Diagnostic& d : file.flagErrors) diag_.error({d.file, d.line}, d.message);
     if (!file.flagErrors.empty()) return;
+    callSite_ = file.package;
     for (const ParsedXmlAttribute& attribute : file.attributes) linkXmlAttribute(attribute);
   }
 
@@ -290,17 +291,22 @@ class Linker {
     StyleAttribute,  // "style attribute 'attr/foo'", quoted
   };
 
-  // `name` as an error names it, with no package if it is this one's.
+  // The package of `name` as an error gives it, with its ':': none if it is this one, or the one
+  // whose file an XML file is taken for.
+  std::string writtenPackage(const ResName& name) const {
+    return own(name.package) || name.package == callSite_ ? "" : name.package + ":";
+  }
+
+  // `name` as an error names it.
   std::string written(const ResName& name) const {
-    return (own(name.package) ? "" : name.package + ":") + name.typeName() + "/" + name.entry;
+    return writtenPackage(name) + name.typeName() + "/" + name.entry;
   }
 
   // What `naming` makes of `name` in "... not found".
   std::string described(const ResName& name, Naming naming) const {
     switch (naming) {
       case Naming::Resource: return "resource " + written(name);
-      case Naming::XmlAttribute:
-        return "attribute " + (own(name.package) ? "" : name.package + ":") + name.entry;
+      case Naming::XmlAttribute: return "attribute " + writtenPackage(name) + name.entry;
       case Naming::StyleAttribute: return "style attribute '" + written(name) + "'";
     }
     return {};
@@ -351,9 +357,19 @@ class Linker {
     const bool kept = name.otherType.empty();
     if (own(name.package)) {
       const auto it = kept ? findOwn(name) : ids_.end();
-      if (it != ids_.end() && !unfound(it->first)) return it->second;
+      if (it != ids_.end() && !unfound(it->first)) {
+        if (callSite_.empty() || name.privateReference || package_.entry(it->second)->isPublic) {
+          return it->second;
+        }
+        diag_.error(source, what + " is private to the file, taken for one of the package '" +
+                                callSite_ + "' by the '$' in its name");
+        return std::nullopt;
+      }
     } else if (!deps_.package(name.package)) {
-      diag_.error(source, what + " not found: no package '" + name.package + "' is loaded");
+      diag_.error(source, what + " not found: no package '" + name.package + "' is loaded" +
+                              (name.package == callSite_
+                                   ? ", which the file is taken for one of by the '$' in its name"
+                                   : ""));
       return std::nullopt;
     } else if (kept) {
       if (std::optional<ResId> id = deps_.find(name.package, name.type, name.entry)) {
@@ -366,7 +382,9 @@ class Linker {
         }
         // ReferenceLinker::IsSymbolVisible: what another package does not make <public> only a
         // private reference may name (#141).
-        if (name.privateReference || deps_.entry(*id)->isPublic) return id;
+        if (name.privateReference || name.package == callSite_ || deps_.entry(*id)->isPublic) {
+          return id;
+        }
         diag_.error(source, what + " is private");
         return std::nullopt;
       }
@@ -654,6 +672,9 @@ class Linker {
   std::unordered_map<std::string, uint32_t> stringIndex_;
   // What attrInfo() has read of each <attr>, by its id: nullopt for an id that is not one.
   std::unordered_map<ResId, std::optional<AttrInfo>> attrInfos_;
+  // aapt2's CallSite: the package the XML file being linked is taken for one of, or "" for this one
+  // (ParsedXmlFile::package).
+  std::string callSite_;
 };
 
 // PrivateAttributeMover: the attrs of the framework that are not <public> go to a type of their
