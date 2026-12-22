@@ -247,6 +247,9 @@ const std::map<std::string, OtherWords, std::less<>> kOtherWords = {
     {"style-styled-to-integer",
      {"expected integer but got (styled string) \"1\" b:0,0",
       "style attribute attr/a: expected integer"}},
+    {"style-formats-styled",
+     {"expected color integer but got (styled string) \"ab\" b:1,1",
+      "style attribute attr/a: expected color integer"}},
 };
 
 // Small res/ folders, many of which aapt2 rejects: hydroid must reject the same, for the same
