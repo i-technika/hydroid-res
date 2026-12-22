@@ -362,6 +362,24 @@ CASES = {
                                 "<integer name='a-b'>1</integer><integer name='a.b'>1</integer>"
                                 "<integer name='é'>1</integer>"),
     "values-name-digit": values("<integer name='1a'>1</integer>"),
+    # '-' and '.' only after the first character (#336), wherever aapt2 checks a name: not that of
+    # a file, nor that of a reference, which it only does not find.
+    "values-name-dash-first": values("<integer name='-a'>1</integer>"),
+    "values-name-dot-first": values("<integer name='.a'>1</integer>"),
+    "values-name-dash-only": values("<item type='id' name='-'/>"),
+    "values-name-dot-only": values("<item type='id' name='.'/>"),
+    "values-name-dash-last": values("<integer name='a-'>1</integer><integer name='a.'>1</integer>"),
+    "values-name-dash-first-enum": values("<attr name='a'><enum name='-x' value='1'/></attr>"),
+    "values-name-dash-first-public": values("<public type='string' name='-a'/>"),
+    "values-name-dot-first-java-symbol": values("<java-symbol type='string' name='.a'/>"),
+    "values-name-dash-first-reference": values("<string name='s'>@string/-a</string>"),
+    # The text as it is, as text can be there.
+    "values-name-dash-first-id-plus-text": values("<string name='s'>@+id/-a</string>"
+                                                  "<array name='a'><item>@+id/-</item>"
+                                                  "<item>@+id/.a</item><item>@+id/a-.</item></array>"),
+    "xml-id-dash-first": layout("android:id='@+id/-a'"),
+    "xml-id-dot-first": layout("android:id='@+id/.a'"),
+    "file-name-dash-first": {"raw/-a.txt": "x", "layout/-.xml": "<a/>"},
     "values-name-space": values("<integer name='a b'>1</integer>"),
     "values-name-dollar": values("<integer name='a$b'>1</integer>"),
     "values-duplicate": values("<string name='q'>x</string><string name='q'>y</string>"),
