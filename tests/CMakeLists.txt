@@ -302,3 +302,10 @@ elseif(HYDROID_RES_REQUIRE_NDK_TESTS)
 else()
   message(STATUS "AConfiguration.MatchesNdk: no NDK or no Python, left out")
 endif()
+
+# Package.swift names the XCFramework of the release of this version.
+add_test(NAME CMake.SwiftPackageVersion
+  COMMAND ${CMAKE_COMMAND}
+    -DPROJECT_VERSION=${PROJECT_VERSION}
+    -DPACKAGE=${PROJECT_SOURCE_DIR}/Package.swift
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckSwiftPackage.cmake)

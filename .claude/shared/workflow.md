@@ -28,15 +28,18 @@
 | 범위 | 언제 | job |
 | --- | --- | --- |
 | quick (5) | `main`이 아닌 브랜치로 가는 PR (서브이슈 PR) | `core (ubuntu-24.04)`, `core (ubuntu-24.04, shared)`, `core (ubuntu-24.04, release)`, `core (Clang, ASan and UBSan)`, `clang-format` |
-| full (16) | `main`으로 가는 PR, `main` push, `gh workflow run ci.yml -f scope=full` | 아래 전부 |
+| full (20) | `main`으로 가는 PR, `main` push, `gh workflow run ci.yml -f scope=full` | 아래 전부 |
 
-full의 16개: 기존 11개 — `core (ubuntu-24.04 / macos-15 / windows-2022)`, 같은 세 OS의 `, shared`,
+full의 20개: 기존 11개 — `core (ubuntu-24.04 / macos-15 / windows-2022)`, 같은 세 OS의 `, shared`,
 `core (CMake 3.24)`, `core (installed dependencies)`, `core (Clang, ASan and UBSan)`, `clang-format`,
 `golden app builds` — 에 더해 `core (ubuntu-24.04, release)`, `core (windows-2022, release)`(최적화가 내는
 경고와 NDEBUG), `core (ubuntu-24.04-arm)`(char가 unsigned인 유일한 러너), `core (Clang, TSan)`(데이터 경합),
 `locale tables`(`scripts/gen_locale_data.py`로 `src/core/LocaleDataTables.inc`를, `scripts/gen_xid_tables.py`로
 `src/core/XidTables.inc`를, `scripts/gen_plural_rules.py`로 `src/core/PluralRulesTables.inc`를,
-`scripts/get_framework.py`로 `framework/`를 다시 만들어 비교. android.googlesource.com에서 내려받으므로 네트워크 문제로 실패할 수 있다).
+`scripts/get_framework.py`로 `framework/`를 다시 만들어 비교. android.googlesource.com에서 내려받으므로 네트워크 문제로 실패할 수 있다),
+그리고 `.github/workflows/packages.yml`의 4개 — `packages / package (linux-x64 / linux-arm64 / windows-x64)`,
+`packages / package (macos-universal, XCFramework)`(릴리스에 올리는 패키지를 만들고, 그것만으로 `tests/consumer`와
+`tests/swift`를 빌드해 돌린다).
 
 quick 범위는 Linux뿐이라 MSVC와 macOS를 보지 않는다. 그래서 서브이슈 PR도 머지하기 전에 HEAD에서 full을 한 번
 돌린다(아래 **빌드와 테스트**). MSVC 최적화 빌드에서만 나는 경고(#258, #267)도 여기서 드러난다.
@@ -58,7 +61,7 @@ CI는 오래 걸리므로 `gh pr checks <M> --watch` 또는 `gh run watch <run i
 | 언제 | 무엇을 |
 | --- | --- |
 | 작업 중 | 커밋을 push하고 `gh workflow run ci.yml -f scope=quick --ref <브랜치>`. PR을 연 뒤에는 push마다 quick이 저절로 돈다. Windows나 macOS에서만 나는 문제를 볼 때는 `scope=full` |
-| 서브이슈 PR 머지 전 | 마지막 HEAD에서 `gh workflow run ci.yml -f scope=full --ref <브랜치>`, 16개 통과 |
+| 서브이슈 PR 머지 전 | 마지막 HEAD에서 `gh workflow run ci.yml -f scope=full --ref <브랜치>`, 20개 통과 |
 | 단계 PR | base가 `main`이라 push마다 full이 저절로 돈다 |
 
 - 실행 id는 `gh run list --workflow ci.yml --branch <브랜치> --event workflow_dispatch --limit 1 --json databaseId,headSha,status`로

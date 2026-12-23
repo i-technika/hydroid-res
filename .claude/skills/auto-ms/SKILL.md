@@ -176,7 +176,7 @@ disable-model-invocation: true
 
 ## 5. 닫기
 
-1. `/close-ms` 2·3단계를 표대로 한다(단계 브랜치 HEAD에서 full CI 16개).
+1. `/close-ms` 2·3단계를 표대로 한다(단계 브랜치 HEAD에서 full CI 20개).
 2. 모두 맞으면 PushNotification으로 알리고 **main 머지를 묻는다.** 질문 앞에 요약을 보여 준다: 완료 기준마다
    근거 한 줄, 닫은 서브이슈 수, `## 판단한 것` 가운데 개발자가 알아야 할 것, 남은 위험, full CI 링크.
    - `머지 (권장)`: `/close-ms` 4단계를 한다(메인 이슈와 마일스톤 닫기까지).

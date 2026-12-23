@@ -30,6 +30,14 @@ foreach(program IN ITEMS consumer-cpp consumer-c)
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:hydroid::res>")
 endforeach()
 
+# A shared library that holds a static hydroid-res, which links only where that is made for it, as the
+# packages are.
+option(CONSUMER_MODULE "Also link hydroid::res into a shared library" OFF)
+if(CONSUMER_MODULE)
+  add_library(consumer-module MODULE main.c)
+  target_link_libraries(consumer-module PRIVATE hydroid::res)
+endif()
+
 # Each header compiles by itself, in C++17 and C++20, and on Windows after a <windows.h> with its
 # min and max macros, as WinUI's own come.
 get_target_property(include_dir hydroid::res INTERFACE_INCLUDE_DIRECTORIES)
