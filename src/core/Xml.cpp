@@ -15,14 +15,23 @@
 namespace hydroid::res::detail {
 namespace {
 
+constexpr std::string_view kXmlNamespace = "http://www.w3.org/XML/1998/namespace";
+
 // The URI that xmlns:`prefix` (xmlns="" for an empty one) declares on `node` or an ancestor.
 std::optional<std::string> namespaceOf(pugi::xml_node node, std::string_view prefix) {
-  if (prefix == "xml") return std::string("http://www.w3.org/XML/1998/namespace");
+  if (prefix == "xml") return std::string(kXmlNamespace);
   const std::string attr = prefix.empty() ? "xmlns" : "xmlns:" + std::string(prefix);
   for (; node; node = node.parent()) {
     if (pugi::xml_attribute a = node.attribute(attr.c_str())) return std::string(a.value());
   }
   return std::nullopt;
+}
+
+// The "p" of xmlns:p="", and "" of xmlns="".
+std::string_view declaredPrefix(pugi::xml_attribute declaration) {
+  const std::string_view name = declaration.name();
+  const size_t colon = name.find(':');
+  return colon == std::string_view::npos ? std::string_view() : name.substr(colon + 1);
 }
 
 // The separator aapt2's kXmlNamespaceSep gives expat, which fails on a namespace URI that has it.
@@ -156,6 +165,7 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
                        int* errorLine) {
   doc_.reset();
   lines_.clear();
+  unclosed_.clear();
   const std::unique_ptr<XML_ParserStruct, decltype(&XML_ParserFree)> parser(
       XML_ParserCreateNS(nullptr, kNamespaceSeparator), XML_ParserFree);
   if (!parser) {
@@ -181,6 +191,9 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
       if (XML_GetErrorCode(parser.get()) == XML_ERROR_ABORTED) return true;
       *error = XML_ErrorString(XML_GetErrorCode(parser.get()));
       *errorLine = static_cast<int>(XML_GetCurrentLineNumber(parser.get()));
+      for (pugi::xml_node n = builder.node; n.type() == pugi::node_element; n = n.parent()) {
+        unclosed_.insert(n.internal_object());
+      }
       return false;
     }
     if (last) return true;
@@ -191,6 +204,10 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
 int XmlDocument::line(pugi::xml_node node) const {
   const auto it = lines_.find(node.internal_object());
   return it == lines_.end() ? 0 : it->second;
+}
+
+bool XmlDocument::isUnclosed(pugi::xml_node element) const {
+  return unclosed_.count(element.internal_object()) != 0;
 }
 
 std::string_view localName(const char* name) {
@@ -212,6 +229,42 @@ std::string attributeNamespace(pugi::xml_node element, pugi::xml_attribute attr)
   return namespaceOf(element, name.substr(0, colon)).value_or("");
 }
 
+NamespaceScope::NamespaceScope(pugi::xml_node element) {
+  std::vector<pugi::xml_node> ancestors;
+  for (; element; element = element.parent()) ancestors.push_back(element);
+  for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) enter(*it);
+}
+
+void NamespaceScope::enter(pugi::xml_node child) {
+  for (pugi::xml_attribute a : child.attributes()) {
+    if (isNamespaceDeclaration(a)) uris_[declaredPrefix(a)].push_back(a.value());
+  }
+}
+
+void NamespaceScope::leave(pugi::xml_node child) {
+  for (pugi::xml_attribute a : child.attributes()) {
+    if (isNamespaceDeclaration(a)) uris_[declaredPrefix(a)].pop_back();
+  }
+}
+
+std::string_view NamespaceScope::ofElement(pugi::xml_node element) const {
+  const std::string_view name = element.name();
+  const size_t colon = name.find(':');
+  return of(colon == std::string_view::npos ? std::string_view() : name.substr(0, colon));
+}
+
+std::string_view NamespaceScope::ofAttribute(pugi::xml_attribute attr) const {
+  const std::string_view name = attr.name();
+  const size_t colon = name.find(':');
+  return colon == std::string_view::npos ? std::string_view() : of(name.substr(0, colon));
+}
+
+std::string_view NamespaceScope::of(std::string_view prefix) const {
+  if (prefix == "xml") return kXmlNamespace;
+  const auto it = uris_.find(prefix);
+  return it == uris_.end() || it->second.empty() ? std::string_view() : it->second.back();
+}
+
 bool isNamespaceDeclaration(pugi::xml_attribute attr) {
   const std::string_view name = attr.name();
   return name == "xmlns" || name.rfind("xmlns:", 0) == 0;
@@ -229,19 +282,30 @@ std::optional<NamespacePackage> namespacePackage(std::string_view uri) {
   return std::nullopt;
 }
 
-void resolvePackage(pugi::xml_node node, ResName& name) {
-  if (name.package.empty()) return;
+std::optional<NamespacePackage> prefixPackage(pugi::xml_node node, std::string_view prefix,
+                                              pugi::xml_node inlineRoot) {
   // aapt2 keeps only the xmlns that name a package (PackageAwareVisitor, XmlPullParser), so one
   // of another namespace, as xmlns:p="urn:x", does not hide a package p further out (#140).
-  const std::string attr = "xmlns:" + name.package;
+  const std::string attr = "xmlns:" + std::string(prefix);
   for (; node; node = node.parent()) {
-    if (pugi::xml_attribute a = node.attribute(attr.c_str())) {
-      if (std::optional<NamespacePackage> package = namespacePackage(a.value())) {
-        name.package = std::move(package->package);
-        name.privateReference |= package->isPrivate;
-        return;
-      }
+    const bool last = inlineRoot && node == inlineRoot;
+    if (last) {
+      node = node.root().find_child(
+          [](const pugi::xml_node& child) { return child.type() == pugi::node_element; });
     }
+    if (pugi::xml_attribute a = node.attribute(attr.c_str())) {
+      if (std::optional<NamespacePackage> package = namespacePackage(a.value())) return package;
+    }
+    if (last) break;
+  }
+  return std::nullopt;
+}
+
+void resolvePackage(pugi::xml_node node, ResName& name, pugi::xml_node inlineRoot) {
+  if (name.package.empty()) return;
+  if (std::optional<NamespacePackage> package = prefixPackage(node, name.package, inlineRoot)) {
+    name.package = std::move(package->package);
+    name.privateReference |= package->isPrivate;
   }
 }
 

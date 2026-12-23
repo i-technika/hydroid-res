@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The build of Android makes the framework's strings of the pseudo-locales, which its res/ has
+     not, so the app has one of its own. -->
+<resources>
+    <string name="fw_cancel">en-rXA</string>
+</resources>

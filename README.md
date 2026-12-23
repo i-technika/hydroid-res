@@ -12,6 +12,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `include/hydroid_res.h` | Stable C API, used by the Swift adapter |
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
+| `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `res/` → `.hrt` binary table compiler; for now `hydroid-rc dump <res>` and `hydroid-rc pick <res> <qualifiers>` |
 | `tests/` | GoogleTest unit and golden tests |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
@@ -23,6 +24,8 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/aosp/` | The folder names of AOSP's framework `res/`, which must all parse |
 | `scripts/golden/` | Runs the dump on a device and pulls the JSON; runs aapt2 for `golden/aapt2/` |
 | `scripts/gen_locale_data.py` | Makes `src/core/LocaleDataTables.inc`, the locale tables matching goes by, from AOSP's `libs/androidfw/LocaleDataLookup.cpp` ([Locale tables](#locale-tables)) |
+| `scripts/gen_xid_tables.py` | Makes `src/core/XidTables.inc`, the characters a resource name can have, from aapt2's `text/Unicode_data.cpp` ([Characters of resource names](#characters-of-resource-names)) |
+| `scripts/get_framework.py` | Downloads `framework/` from AOSP |
 | `docs/` | The design and roadmap, [design-and-roadmap.md](docs/design-and-roadmap.md), and its diagram |
 
 ## Build and test
@@ -49,7 +52,8 @@ ABI version (its soname on Linux) is `major.minor` until 1.0, as a 0.x minor rel
 the ABI, and the major alone after. A library is compatible with the headers when its ABI
 version is the same and, from 1.0, its minor is no older; the patch may differ either way. On
 Windows the DLL name carries no version, so a consumer of the shared library should check this
-when it starts.
+when it starts. This holds between releases. The commits of `main` before a release already have
+its version, and may differ in ABI, so build the library and what uses it from the same commit.
 
 On Windows, Visual Studio 2026 needs a CMake that knows its generator (CMake 4.3 does); with an
 older CMake, configure with `-G Ninja` from a developer prompt.
@@ -87,13 +91,25 @@ git ls-files -z -- '*.h' '*.cpp' | xargs -0 clang-format -i
 All of it comes from one API level, `kEmulatedSdkVersion` in `include/hydroid/res/Version.h`
 (37): the emulator, the golden app's `compileSdk` and `targetSdk`, the build-tools and platform
 the aapt2 scripts pin, the AOSP release and commit `golden/aosp` lists the framework folders of,
-and the same release and commit `scripts/gen_locale_data.py` pins for the matching code and the
-locale tables. `SdkBaseline` tests fail when one of them moves without the rest,
-or when the aapt2 files were not made with the build-tools, platform and OS (`GOLDEN_HOST`,
-Windows) that `scripts/golden/gen_aapt2_values.py` pins, or when this README names others.
+and the same release and commit `scripts/gen_locale_data.py` pins for the matching code, the
+locale tables, the table of the characters of resource names (`scripts/gen_xid_tables.py`) and
+`framework/`. `SdkBaseline` tests fail when one of them moves without the rest, or when the aapt2
+files were not made with the build-tools, platform and OS (`GOLDEN_HOST`, Windows) that
+`scripts/golden/gen_aapt2_values.py` pins, or when this README names others.
 
 The dump needs an API 37.0 emulator or device, the Android SDK and JDK 17+ (Android Studio's
 bundled JDK works).
+
+Use an AVD of the Medium Phone profile with `hw.keyboard=no` in its `config.ini`. With `yes` the
+emulator has a keyboard with a d-pad, and its configuration is `navexposed-dpad` instead of
+`navhidden-nonav` (#289). The tests set the navigation of every configuration they make, but
+`golden/localeconfig` dumps the app's own `Resources` too, which have the device's, so
+`pull_golden.py --app localeconfig` first checks the device and stops if it has a d-pad. What
+else a condition does not set is the emulator's: the keyboard, the touchscreen and the mcc in all
+but the few that change them, and the display's 1080x2400 pixels in every one. The mcc
+and mnc come from the SIM, which an emulator reads only some seconds after it has booted, so
+`pull_golden.py` waits for them, up to a minute, before any dump (#322).
+
 Open `golden/` in Android Studio, or build it with `golden/gradlew`. Then:
 
 ```sh
@@ -115,10 +131,13 @@ To see by hand what hydroid picks for one device,
 `hydroid-rc pick <res> <qualifiers> [--locales <tag,...>] [<package>]` takes the device as the
 qualifiers of a folder name and its languages as BCP 47 tags, and prints the locale it chose and
 the value of each resource, with the configuration it comes from (an app's LocaleConfig and the
-devices after the first it takes too, as below):
+devices after the first it takes too, as below). `--framework framework/res` loads the framework
+first, for a folder that names what is in it, `--feature-flags` gives the
+[feature flags](#feature-flags) the folder names, and `--resolve` prints after each reference the
+value it leads to on the device:
 
 ```sh
-hydroid-rc pick golden/app/src/main/res ko-rKR-land-night-xhdpi --locales ko-KR com.itechnika.hydroid.golden
+hydroid-rc pick golden/app/src/main/res ko-rKR-land-night-xhdpi --locales ko-KR com.itechnika.hydroid.golden --framework framework/res --resolve
 ```
 
 A device whose qualifiers name no version is of `kEmulatedSdkVersion`, not the one `parseConfig`
@@ -137,6 +156,28 @@ and no script. A variant with a script the plugin keeps, so `values-b+sr+Latn+RS
 first, only because its variant matches. `sr-Latn-RS` and `sr-Latn-RS-ijekavsk` take the
 second, which they would take anyway as the first of two equal folders in the table, so that a
 device with no variant prefers a folder with none only `ConfigMatchTest` checks.
+
+The resources of its `values*/framework.xml` are references: `fw_` ones to the framework's
+resources, directly, through an alias of an alias, to another one by night, or to one that is a
+reference itself, and `attr_` ones to attributes. `GoldenMatchTest` loads `framework/` for them
+and follows each as Android did; a drawable is compared by the path of its file. An attribute
+takes a theme to follow, which hydroid does not have yet (#41), so the app reads them without one,
+and what is compared is that both leave the reference and name the same attribute.
+
+The emulator does not have all of the framework as AOSP's `res/` has it, so these are left out:
+
+- The strings of the pseudo-locales en-XA and ar-XB, which the Android build makes and `res/` does
+  not have. The app has an `fw_cancel` of its own for them. Those of `values-en/` and `values-ar/`,
+  which lead to the framework as that of `values/` does, are not needed: AOSP's locale tables give
+  en-XA and ar-XB scripts of their own, so no other device of en or ar takes their folders.
+- What a runtime resource overlay of the emulator replaces, such as
+  `bool/config_sendPackageName`, false in AOSP and true there. `adb shell cmd overlay lookup
+  --verbose android android:<type>/<name>` says where a value comes from: that of a resource the
+  app leads to, and of each one that leads to in turn, must be
+  `/system/framework/framework-res.apk`.
+- `system_accent1_500` and the other dynamic colors, which lead to colors overlaid with those of
+  the wallpaper. No other public color has another value by night, so `fw_night` leads to a private
+  one, with `@*android:`, whose id and values are the same on the emulator.
 
 An app whose LocaleConfig (`android:localeConfig`) has a default locale (`android:defaultLocale`,
 Android 15) may have its resources read in more than one locale, each resource taking the first
@@ -208,20 +249,70 @@ they must be made on Windows: aapt2 writes some rows otherwise on Linux and macO
 python scripts/golden/gen_aapt2_values.py    # golden/aapt2/values.tsv
 python scripts/golden/gen_aapt2_configs.py   # golden/aapt2/configs.tsv
 python scripts/golden/gen_aapt2_strings.py   # golden/aapt2/strings.json
-python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table.txt, app_table.txt, table_cases.json
+python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table.txt, app_table.txt, table_cases.json, framework.tsv
 ```
 
 The table files are what `aapt2 dump resources` prints of `golden/table/res`, of the golden app's
-`res/` and of some 300 small folders, linked with `--no-auto-version`, `--no-version-vectors`,
+`res/`, of the small folders of `table_cases.json` and of `framework/res`, linked with
+`--no-auto-version`, `--no-version-vectors`,
 `--no-version-transitions`, `--no-resource-removal` and `--no-resource-deduping`, which keep
-aapt2 from adding or dropping values the folder does not say. `hydroid-rc dump <res> [<package>]`
-prints a folder the same way, from hydroid's `ResourceTable`, to compare by hand.
+aapt2 from adding or dropping values the folder does not say. The dump of `framework/res` is
+20 MB, so `framework.tsv` has its packages, types and resources line by line, and of the values of
+each resource only a hash. `hydroid-rc dump <res> [--framework <res>] [<package>]` prints a folder
+the same way, from hydroid's `ResourceTable`, to compare by hand; the package `android` it loads as
+the framework. `--feature-flags` is as for `pick`.
 
 On another OS the scripts stop. With `--any-host` they run anyway and write
 `build/aapt2-<os>-<cpu>/` instead of `golden/aapt2/`, to compare with the golden files.
 
 A folder added to the golden app goes into `configs.tsv` and `app_table.txt` too, so both
 scripts run again after it.
+
+## The framework
+
+What an app names as `@android:color/white` or `?android:attr/textColor` is in the framework's own
+resources. `framework/res` is all of them, AOSP's `frameworks/base/core/res/res` at the commit of
+`android17-release` that `scripts/gen_locale_data.py` pins, translations and images too:
+
+```cpp
+hydroid::res::ResourceTable table;
+table.addFramework("framework/res");
+table.addPackage("app/src/main/res", "com.example", hydroid::res::kAppPackageId);
+```
+
+The table gives them the ids they have in `android.jar`; `framework/README.md` names the four
+private resources that only one of the two has. An app that names nothing of `android` outside its
+XML files needs none of it. It is under the Apache License 2.0: an app that ships it,
+or a part of it, ships `framework/NOTICE` too.
+
+```sh
+python scripts/get_framework.py
+```
+
+downloads it again, after the pinned commit has moved. The `locale tables` job of the full CI does
+too, and fails when it is not what the repository has.
+
+## Feature flags
+
+A folder that names a flag in `android:featureFlag` loads only with the value of that flag, as with
+aapt2's `--feature-flags`. C++ takes the flags as `LoadOptions::featureFlags`, which
+`parseFeatureFlags` reads from aapt2's text; the C API and `hydroid-rc` take that text:
+
+```c
+hydroid_res_table_add_package_with_flags(table, "app/src/main/res", "com.example", 0x7f, "a.b=true,c.d=false");
+```
+
+```sh
+hydroid-rc dump app/src/main/res --feature-flags a.b=true,c.d=false
+```
+
+The text is read as aapt2 37.0.0 reads it, and what aapt2 refuses is an error, but for three things.
+A flag without `:ro` is on or off as `a.b:ro=true` is, where aapt2 leaves it to the app as it runs,
+and refuses it on an item of a style or an array. A flag with no value (`a.b`) is an error where the
+folder names it, which in aapt2 one without `:ro` is not everywhere. And `@flags.txt`, which aapt2
+reads the flags in a file for, is an error. `parseFeatureFlags` in
+`include/hydroid/res/ResourceTable.h` has the details.
+The framework is loaded with flags of its own.
 
 ## Locale tables
 
@@ -239,3 +330,16 @@ It downloads that file from android.googlesource.com, so no test makes the table
 The `locale tables` job of the full CI makes them again and fails when they are not the file in
 the repository (#228): tables edited by hand, or a header moved to another commit without
 them.
+
+## Characters of resource names
+
+aapt2 takes a resource name past ASCII by Unicode's XID_Start and XID_Continue: `é`, `가` and `a٣`,
+but not `a€`, nor anything past U+FFFF, where its table ends. `src/core/XidTables.inc` holds the
+same table, made from AOSP's `tools/aapt2/text/Unicode_data.cpp` at the commit
+`scripts/gen_locale_data.py` pins:
+
+```sh
+python scripts/gen_xid_tables.py
+```
+
+It is checked as the locale tables are, by `SdkBaseline` and by the `locale tables` job.

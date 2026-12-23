@@ -241,6 +241,19 @@ std::optional<Config> defaultLocaleOf(const LocaleConfig& config) {
   return locale;
 }
 
+// Whether a value is one that Android keeps as a map of values, a bag, and gives by its own calls.
+bool isBag(const Value& value) {
+  switch (value.kind()) {
+    case ValueKind::Style:
+    case ValueKind::Array:
+    case ValueKind::Plurals:
+    case ValueKind::AttrDecl: return true;
+    default: return false;
+  }
+}
+
+bool isReference(const Value& value) { return value.kind() == ValueKind::Reference; }
+
 }  // namespace
 
 const Candidate* bestCandidate(const Entry& entry, const Config& device) {
@@ -432,6 +445,32 @@ struct Resources::Impl {
     return best;
   }
 
+  // AssetManager2::GetResource, with may_be_bag: a bag is given as a reference to itself. A
+  // styleable, which aapt2 gives an id, is no resource to Android whatever its value, a
+  // <declare-styleable> or a reference: aapt2 leaves the type out of the APK.
+  std::optional<ResolvedValue> get(ResId id, uint16_t density) {
+    const Package* package = table.package(packageId(id));
+    const TypeTable* type = package != nullptr ? package->typeWithId(typeId(id)) : nullptr;
+    if (type == nullptr || type->type == ResType::Styleable) return std::nullopt;
+    const Candidate* picked = pick(id, density);
+    if (picked == nullptr) return std::nullopt;
+    return ResolvedValue{isBag(picked->value) ? Value::reference(id) : picked->value, package, id,
+                         picked};
+  }
+
+  // AssetManager2::ResolveReference: what `value`, a reference, leads to.
+  std::optional<ResolvedValue> follow(const Value& value) {
+    constexpr int kMaxIterations = 20;
+    ResId id = value.ref();
+    for (int i = 0;; i++) {
+      std::optional<ResolvedValue> found = get(id, 0);
+      if (!found || !isReference(found->value) || found->value.ref() == id || i == kMaxIterations) {
+        return found;
+      }
+      id = found->value.ref();
+    }
+  }
+
   const ResourceTable& table;
   std::mutex mutex;             // guards all that follows
   uint64_t tableRevision;       // of the table as the choice, `configs` and `cache` were made of it
@@ -526,6 +565,26 @@ const Candidate* Resources::candidateForDensity(ResId id, uint16_t density,
   impl_->syncWithTable();
   if (generation != nullptr) *generation = impl_->generation;
   return impl_->pick(id, density);
+}
+
+std::optional<ResolvedValue> Resources::getValue(ResId id, uint16_t density, uint32_t* generation,
+                                                 References references) const {
+  const std::lock_guard<std::mutex> lock(impl_->mutex);
+  impl_->syncWithTable();
+  if (generation != nullptr) *generation = impl_->generation;
+  std::optional<ResolvedValue> found = impl_->get(id, density);
+  if (!found || isBag(found->candidate->value)) return std::nullopt;
+  if (references == References::Keep || !isReference(found->value)) return found;
+  return impl_->follow(found->value);
+}
+
+std::optional<ResolvedValue> Resources::resolve(const Package& package, const Value& value,
+                                                uint32_t* generation) const {
+  const std::lock_guard<std::mutex> lock(impl_->mutex);
+  impl_->syncWithTable();
+  if (generation != nullptr) *generation = impl_->generation;
+  if (!isReference(value)) return ResolvedValue{value, &package, 0, nullptr};
+  return impl_->follow(value);
 }
 
 }  // namespace hydroid::res

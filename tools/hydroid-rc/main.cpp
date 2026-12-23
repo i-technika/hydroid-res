@@ -26,12 +26,15 @@ namespace res = hydroid::res;
 int usage() {
   std::fprintf(stderr,
                "usage: hydroid-rc --version\n"
-               "       hydroid-rc dump <res-folder> [<package>]\n"
+               "       hydroid-rc dump <res-folder> [--framework <res-folder>]\n"
+               "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
                "       hydroid-rc pick <res-folder> <qualifiers> [--locales <tag,...>]\n"
-               "                       [--locale-config <file>]\n"
+               "                       [--locale-config <file>] [--framework <res-folder>]\n"
+               "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
                "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
                "  dump  loads the folder as <package> (com.example by default), id 7f, and prints\n"
-               "        it as `aapt2 dump resources` prints an APK\n"
+               "        it as `aapt2 dump resources` prints an APK. The package android is the\n"
+               "        framework, which is loaded with the id 01 and its feature flags\n"
                "  pick  loads it so too, and prints the value each resource has on the device\n"
                "        that <qualifiers> describe as a folder name does (ko-rKR-land-xhdpi; \"\"\n"
                "        for none), and whose languages, the most wanted first, are the BCP 47\n"
@@ -43,6 +46,15 @@ int usage() {
                "        the resources are given after the first device, as Android gives it, if\n"
                "        that has more than one language: with a default locale, the devices\n"
                "        after it may read them in more than one\n"
+               "    --framework  the res/ folder of the Android framework (framework/res), whose\n"
+               "        resources <res-folder> may name as @android:\n"
+               "    --feature-flags  the feature flags <res-folder> may name in\n"
+               "        android:featureFlag, and whether each is on, as aapt2 takes them\n"
+               "        (a.b=true,c.d:ro=false), but that one without :ro is as one with it, and\n"
+               "        @<file> is not read. Of a flag given twice the last counts. Not for the\n"
+               "        package android, which has its own\n"
+               "    --resolve  after a value that is a reference, \" -> \" and the value it leads\n"
+               "        to on the device\n"
                "    --then  a device the same resources are then set to, of the languages of\n"
                "        the one before, its --locales and the locale of its qualifiers, unless\n"
                "        it names others: a language in its qualifiers, which drops the --locales\n"
@@ -58,20 +70,57 @@ std::string utf8(const fs::path& p) {
   return std::string(s.begin(), s.end());
 }
 
-std::optional<res::ResourceTable> load(const fs::path& folder, const std::string& package) {
+// What to load: the folder of the package `package`, with the feature flags of `options`, and that
+// of the framework, if any.
+struct Input {
+  fs::path folder;
+  std::optional<fs::path> framework;
+  std::string package = "com.example";
+  res::LoadOptions options;
+};
+
+// Gives `input`, whose package is known, the flags of each --feature-flags in turn, as aapt2 reads
+// them. False, said on stderr, for what is none.
+bool addFeatureFlags(Input& input, const std::vector<fs::path>& args) {
+  if (!args.empty() && input.package == "android") {
+    std::cerr << "error: the package android is loaded with its own feature flags\n";
+    return false;
+  }
+  for (const fs::path& arg : args) {
+    std::string why;
+    try {
+      if (res::parseFeatureFlags(utf8(arg), input.options.featureFlags, &why)) continue;
+    } catch (const std::system_error&) {
+      why = "the feature flags are not Unicode text";
+    }
+    std::cerr << "error: " << why << '\n';
+    return false;
+  }
+  return true;
+}
+
+// The table of `input`, whose last package is that of its folder.
+std::optional<res::ResourceTable> load(const Input& input) {
   res::ResourceTable table;
   std::vector<res::Diagnostic> errors;
-  if (!table.addPackage(folder, package, res::kAppPackageId, &errors)) {
+  bool loaded = !input.framework || table.addFramework(*input.framework, &errors);
+  if (loaded) {
+    loaded = input.package == "android"
+                 ? table.addFramework(input.folder, &errors)
+                 : table.addPackage(input.folder, input.package, res::kAppPackageId, input.options,
+                                    &errors);
+  }
+  if (!loaded) {
     for (const res::Diagnostic& e : errors) std::cerr << "error: " << e << '\n';
     return std::nullopt;
   }
   return table;
 }
 
-int dump(const fs::path& folder, const std::string& package) {
-  const std::optional<res::ResourceTable> table = load(folder, package);
+int dump(const Input& input) {
+  const std::optional<res::ResourceTable> table = load(input);
   if (!table) return 1;
-  res::dump(std::cout, *table);
+  res::dump(std::cout, table->packages().back());
   return 0;
 }
 
@@ -132,11 +181,20 @@ struct Device {
   std::vector<res::Config> locales;
 };
 
-// Prints what `resources` pick of `table`: the locale they chose, as "locale (ko-rKR)", then for
-// each resource of the folder its line of `dump`, PUBLIC and all, followed by the configuration
-// and the value it picked, or by "no value" if none matches. The lines that follow a style,
-// array, plurals or attribute are indented under it.
-void print(const res::ResourceTable& table, const res::Resources& resources) {
+// `value` of `package` as `dump` prints it, the lines after its first indented under its resource.
+void printValue(const res::Package& package, res::ResType type, const res::Value& value) {
+  for (const char c : res::describe(package, type, value)) {
+    std::cout << c;
+    if (c == '\n') std::cout << "  ";
+  }
+}
+
+// Prints what `resources` pick of the package `p`: the locale they chose, as "locale (ko-rKR)",
+// then for each resource of the folder its line of `dump`, PUBLIC and all, followed by the
+// configuration and the value it picked, or by "no value" if none matches. The lines that follow a
+// style, array, plurals or attribute are indented under it. With `resolve`, a reference is followed
+// by the configuration and the value it leads to, or by "not found".
+void print(const res::Package& p, const res::Resources& resources, bool resolve) {
   const res::Config configuration = resources.configuration();
   res::Config locale;
   locale.lang = configuration.lang;
@@ -144,27 +202,30 @@ void print(const res::ResourceTable& table, const res::Resources& resources) {
   locale.script = configuration.script;
   locale.variant = configuration.variant;
   std::cout << "locale (" << res::toString(locale) << ")\n";
-  for (const res::Package& p : table.packages()) {
-    for (const res::TypeTable& type : p.types) {
-      if (type.type == res::ResType::Styleable) continue;  // left out of dump too
-      for (const res::Entry& entry : type.entries) {
-        const res::ResId id = res::makeResId(p.id, type.id, entry.id);
-        char hex[16];
-        std::snprintf(hex, sizeof hex, "0x%08x", static_cast<unsigned>(id));
-        std::cout << "resource " << hex << ' ' << res::toString(type.type) << '/' << entry.name
-                  << (entry.isPublic ? " PUBLIC" : "");
-        const res::Candidate* candidate = resources.candidate(id);
-        if (candidate == nullptr) {
-          std::cout << " no value\n";
-          continue;
-        }
-        std::cout << " (" << res::toString(candidate->config) << ") ";
-        for (const char c : res::describe(p, type.type, candidate->value)) {
-          std::cout << c;
-          if (c == '\n') std::cout << "  ";
-        }
-        std::cout << '\n';
+  for (const res::TypeTable& type : p.types) {
+    if (type.type == res::ResType::Styleable) continue;  // left out of dump too
+    for (const res::Entry& entry : type.entries) {
+      const res::ResId id = res::makeResId(p.id, type.id, entry.id);
+      char hex[16];
+      std::snprintf(hex, sizeof hex, "0x%08x", static_cast<unsigned>(id));
+      std::cout << "resource " << hex << ' ' << res::toString(type.type) << '/' << entry.name
+                << (entry.isPublic ? " PUBLIC" : "");
+      const res::Candidate* candidate = resources.candidate(id);
+      if (candidate == nullptr) {
+        std::cout << " no value\n";
+        continue;
       }
+      std::cout << " (" << res::toString(candidate->config) << ") ";
+      printValue(p, type.type, candidate->value);
+      if (resolve && candidate->value.kind() == res::ValueKind::Reference) {
+        if (const std::optional<res::ResolvedValue> v = resources.getValue(id)) {
+          std::cout << " -> (" << res::toString(v->candidate->config) << ") ";
+          printValue(*v->package, v->package->typeWithId(res::typeId(v->id))->type, v->value);
+        } else {
+          std::cout << " -> not found";
+        }
+      }
+      std::cout << '\n';
     }
   }
 }
@@ -173,9 +234,9 @@ void print(const res::ResourceTable& table, const res::Resources& resources) {
 // each. As ContextImpl.setResources does, it is given `localeConfig`, if any, after the first,
 // and only if that has more than one locale: an app first shown in one language never reads its
 // resources in more, whatever the user adds later (golden/localeconfig's "fr then fr+es").
-int pick(const fs::path& folder, const std::string& package, const std::vector<Device>& devices,
-         const std::optional<res::LocaleConfig>& localeConfig) {
-  const std::optional<res::ResourceTable> table = load(folder, package);
+int pick(const Input& input, const std::vector<Device>& devices,
+         const std::optional<res::LocaleConfig>& localeConfig, bool resolve) {
+  const std::optional<res::ResourceTable> table = load(input);
   if (!table) return 1;
   res::Resources resources(*table);
   for (size_t i = 0; i < devices.size(); i++) {
@@ -183,7 +244,7 @@ int pick(const fs::path& folder, const std::string& package, const std::vector<D
     if (i == 0 && localeConfig && devices[i].locales.size() > 1) {
       resources.setLocaleConfig(*localeConfig);
     }
-    print(*table, resources);
+    print(table->packages().back(), resources, resolve);
   }
   return 0;
 }
@@ -198,23 +259,39 @@ int run(const std::vector<fs::path>& args) {
     std::printf("hydroid-rc %s\n", res::version());
     return 0;
   }
-  if ((args.size() == 3 || args.size() == 4) && args[1] == "dump") {
-    std::string package = "com.example";
-    if (args.size() == 4) {
+  if (args.size() >= 3 && args[1] == "dump") {
+    Input input;
+    input.folder = args[2];
+    std::optional<std::string> package;
+    std::vector<fs::path> featureFlags;
+    for (size_t i = 3; i < args.size(); i++) {
+      if (args[i] == "--framework") {
+        if (input.framework || i + 1 == args.size()) return usage();
+        input.framework = args[++i];
+        continue;
+      }
+      if (args[i] == "--feature-flags") {
+        if (i + 1 == args.size()) return usage();
+        featureFlags.push_back(args[++i]);
+        continue;
+      }
+      if (package) return usage();
       try {
-        package = utf8(args[3]);
+        package = utf8(args[i]);
       } catch (const std::system_error&) {
         std::cerr << "error: the package name is not Unicode text\n";
         return 1;
       }
     }
+    if (package) input.package = *package;
+    if (!addFeatureFlags(input, featureFlags)) return 1;
     // addPackage throws nothing about the folder, which it reports among its errors (#85).
-    return dump(args[2], package);
+    return dump(input);
   }
   if (args.size() >= 4 && args[1] == "pick") {
-    // The qualifiers, then --locales, --locale-config and the package in any order, then each
-    // --then with its qualifiers and the --locales of those. The file of --locale-config stays a
-    // path, as the folder does.
+    // The qualifiers, then --locales, --locale-config, --framework, --feature-flags, --resolve and
+    // the package in any order, then each --then with its qualifiers and the --locales of those.
+    // The file of --locale-config and the folder of --framework stay paths, as the folder does.
     struct Step {
       std::string qualifiers;
       std::optional<std::string> tags;
@@ -222,6 +299,9 @@ int run(const std::vector<fs::path>& args) {
     std::vector<Step> steps;
     std::optional<fs::path> localeConfigFile;
     std::optional<std::string> package;
+    std::optional<fs::path> framework;
+    std::vector<fs::path> featureFlags;
+    bool resolve = false;
     try {
       steps.push_back({utf8(args[3]), std::nullopt});
       for (size_t i = 4; i < args.size(); i++) {
@@ -229,6 +309,20 @@ int run(const std::vector<fs::path>& args) {
         if (args[i] == "--locale-config") {
           if (localeConfigFile || last) return usage();
           localeConfigFile = args[++i];
+          continue;
+        }
+        if (args[i] == "--framework") {
+          if (framework || last) return usage();
+          framework = args[++i];
+          continue;
+        }
+        if (args[i] == "--feature-flags") {
+          if (last) return usage();
+          featureFlags.push_back(args[++i]);
+          continue;
+        }
+        if (args[i] == "--resolve") {
+          resolve = true;
           continue;
         }
         const std::string arg = utf8(args[i]);
@@ -281,7 +375,12 @@ int run(const std::vector<fs::path>& args) {
         return 1;
       }
     }
-    return pick(args[2], package.value_or("com.example"), devices, localeConfig);
+    Input input;
+    input.folder = args[2];
+    input.framework = framework;
+    if (package) input.package = *package;
+    if (!addFeatureFlags(input, featureFlags)) return 1;
+    return pick(input, devices, localeConfig, resolve);
   }
   return usage();
 }

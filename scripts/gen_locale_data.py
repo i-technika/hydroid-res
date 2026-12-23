@@ -16,9 +16,11 @@ Without a file it downloads the one of COMMIT from android.googlesource.com. BRA
 android<N>-release the matching code in src/core/ConfigMatch.cpp and LocaleData.cpp was ported
 from, and COMMIT the commit of it golden/aosp/framework_res_dirs.txt lists. Raise both with
 kEmulatedSdkVersion (include/hydroid/res/Version.h), port the matching code again and make the
-tables again: SdkBaselineTest wants the header of the tables, and the files that name the release
-they were ported from, to say these. The locale tables job of the full CI (.github/workflows/ci.yml)
-runs this and fails when the tables it makes are not the ones in the repository.
+tables again, and with scripts/gen_xid_tables.py, which reads COMMIT from here, the table of the
+characters of resource names (src/core/XidTables.inc): SdkBaselineTest wants the headers of the
+tables, and the files that name the release they were ported from, to say these. The locale tables
+job of the full CI (.github/workflows/ci.yml) runs both and fails when the tables they make are not
+the ones in the repository.
 """
 
 import base64

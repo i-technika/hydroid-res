@@ -2,3 +2,6 @@
 *.bat text eol=crlf
 *.png binary
 *.jar binary
+# As AOSP has it, line ends and all (scripts/get_framework.py). Text keeps its diffs.
+framework/NOTICE -text
+framework/res/** -text linguist-vendored

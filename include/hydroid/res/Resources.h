@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 #include "hydroid/res/Config.h"
@@ -47,12 +48,28 @@ struct LocaleConfig {
 HYDROID_RES_API std::optional<LocaleConfig> parseLocaleConfig(
     const std::filesystem::path& file, std::vector<Diagnostic>* errors = nullptr);
 
+// What Resources::getValue does with a value that is a reference: follows it to what it leads to,
+// or keeps it as it is, as Android's Resources.getValue with a resolveRefs of true or false.
+enum class References : uint8_t { Follow, Keep };
+
+// A value with its references followed, as Android's TypedValue has it.
+struct ResolvedValue {
+  Value value;
+  // The package whose pools hold what `value` points into (Value::index).
+  const Package* package = nullptr;
+  // The resource `value` is of: the last that a reference led to, or 0 for a value given to
+  // Resources::resolve that needed none followed. As Android's TypedValue.resourceId.
+  ResId id = 0;
+  // Of its values the one picked, for its configuration. nullptr where `id` is 0.
+  const Candidate* candidate = nullptr;
+};
+
 // A table and the configuration of the device it is read for.
 //
 // Every member may be called from any thread at any time, but not while the table changes. A
-// candidate it returns is of the table: it stays what it is as the configuration changes, and
-// goes as the table's own entries do, when the table changes: when it adds a package, or is
-// assigned or moved from (its revision, ResourceTable.h).
+// candidate it returns, or a ResolvedValue points to, is of the table: it stays what it is as the
+// configuration changes, and goes as the table's own entries do, when the table changes: when it
+// adds a package, or is assigned or moved from (its revision, ResourceTable.h).
 class Resources {
  public:
   // For `table`, which must outlive this, and the default configuration, which takes the values
@@ -151,6 +168,40 @@ class Resources {
   // configuration changes, nor does the generation; the answers are kept as those of `candidate`
   // are, for each density.
   HYDROID_RES_API const Candidate* candidateForDensity(ResId id, uint16_t density,
+                                                       uint32_t* generation = nullptr) const;
+
+  // The value of the resource `id` for the configuration, with every reference followed, as
+  // Resources.getValue has it: @string/a that is @string/b that is "text" is "text". nullopt if
+  // there is none, where Android throws NotFoundException: the table has no such resource, or one
+  // a reference leads to, none of its values matches, or it is a bag, a style, array, plurals or
+  // <attr>, which candidate() gives. Nor is there one for a styleable, though candidate() gives
+  // it: aapt2 writes none to an APK, so to Android @styleable/x leads to nothing.
+  //   - A reference to a bag stays a reference, to the bag itself, as Android leaves it: @style/A
+  //     that is @style/B gives @style/B, and `id` the id of B.
+  //   - A reference to an attribute, ?attr/x, is left as it is. It takes a theme (step 7).
+  //   - @null and @empty are values as any other.
+  //   - A resource that names itself gives the reference to itself. Resources that name each other,
+  //     and references that go on after the first and twenty more, give the reference Android stops
+  //     at, and `id` the resource that holds it.
+  // `density`, as candidateForDensity takes it, picks among the values of `id` alone, not of those
+  // its references lead to. `generation`, if given, is set to the generation the answer is of.
+  // With References::Keep no reference is followed.
+  HYDROID_RES_API std::optional<ResolvedValue> getValue(
+      ResId id, uint16_t density = 0, uint32_t* generation = nullptr,
+      References references = References::Follow) const;
+  // A bool, as Android's resolveRefs, would convert silently: getValue(id, false) would be a
+  // density of 0, with the references followed.
+  template <typename B, std::enable_if_t<std::is_same_v<B, bool>, int> = 0>
+  std::optional<ResolvedValue> getValue(ResId, B, uint32_t* = nullptr,
+                                        References = References::Follow) const = delete;
+
+  // `value`, of an item of a style, array or plurals of `package`, which is of the table, with
+  // every reference followed as getValue follows them. nullopt if one leads to nothing, the
+  // first or a later one. Android differs there for an item of a style and an attribute of an XML
+  // file: it takes the last reference it read as the value (ResolveAttrs, ApplyStyle and
+  // RetrieveAttributes in AttributeResolution.cpp). What the items of a style need is decided with
+  // themes (step 7, #99).
+  HYDROID_RES_API std::optional<ResolvedValue> resolve(const Package& package, const Value& value,
                                                        uint32_t* generation = nullptr) const;
 
  private:

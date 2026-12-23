@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- References: to what is in the framework, whose own values differ by the device or are references
+     again, through other references of the app, and to attributes, which are followed only with a
+     theme. README.md, Golden data, says which of the framework's resources are left out and why. -->
+<resources>
+    <attr name="golden_attr" format="reference|color" />
+
+    <color name="fw_white">@android:color/white</color>
+    <color name="fw_alias">@color/fw_white</color>
+    <color name="fw_alias_alias">@color/fw_alias</color>
+    <color name="fw_app_night">@android:color/holo_blue_light</color>
+    <color name="fw_night">@*android:color/call_notification_answer_color</color>
+    <color name="fw_state_list">@android:color/primary_text_dark</color>
+    <color name="accent_alias_alias">@color/accent_alias</color>
+    <color name="attr_android">?android:attr/colorAccent</color>
+    <color name="attr_app">?attr/golden_attr</color>
+    <color name="attr_alias">@color/attr_app</color>
+
+    <dimen name="fw_width">@android:dimen/thumbnail_width</dimen>
+    <dimen name="fw_reference">@android:dimen/config_restrictedIconSize</dimen>
+    <fraction name="fw_size">@android:dimen/dialog_min_width_major</fraction>
+    <integer name="fw_integer">@android:integer/config_mediumAnimTime</integer>
+    <bool name="fw_bool">@android:bool/config_showDefaultAssistant</bool>
+
+    <!-- The framework's translations. -->
+    <string name="fw_cancel">@android:string/cancel</string>
+
+    <!-- One file for each density. -->
+    <drawable name="fw_density">@android:drawable/btn_star_big_on</drawable>
+    <drawable name="fw_density_reference">@android:drawable/alert_dark_frame</drawable>
+</resources>

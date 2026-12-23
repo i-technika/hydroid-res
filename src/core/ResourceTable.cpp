@@ -17,10 +17,11 @@ namespace {
 
 // By ResType, aapt2's names of the types.
 constexpr std::string_view kTypeNames[] = {
-    "anim",         "animator", "array", "attr",      "bool",       "color",
-    "dimen",        "drawable", "font",  "fraction",  "id",         "integer",
-    "interpolator", "layout",   "menu",  "mipmap",    "navigation", "plurals",
-    "raw",          "string",   "style", "styleable", "transition", "xml",
+    "anim",     "animator", "array",      "attr",         "^attr-private",
+    "bool",     "color",    "dimen",      "drawable",     "font",
+    "fraction", "id",       "integer",    "interpolator", "layout",
+    "menu",     "mipmap",   "navigation", "plurals",      "raw",
+    "string",   "style",    "styleable",  "transition",   "xml",
 };
 static_assert(std::size(kTypeNames) == static_cast<size_t>(ResType::Xml) + 1,
               "every ResType has a name, and the last is Xml");
@@ -57,6 +58,29 @@ std::ostream& operator<<(std::ostream& os, const Diagnostic& d) {
 
 bool ResourceTable::addPackage(const std::filesystem::path& res, std::string_view name, uint8_t id,
                                std::vector<Diagnostic>* errors) {
+  return addPackage(res, name, id, LoadOptions(), errors);
+}
+
+bool ResourceTable::addFramework(const std::filesystem::path& res,
+                                 std::vector<Diagnostic>* errors) {
+  // The flags framework/res names, as they are in its release: android.jar has what they keep,
+  // which gen_aapt2_table.py checks as it makes framework.tsv.
+  LoadOptions options;
+  options.featureFlags = {
+      {"android.app.api_notification_action_custom", true},
+      {"android.appwidget.flags.use_smaller_app_widget_system_radius", true},
+  };
+  return load(res, "android", kFrameworkPackageId, options, false, errors);
+}
+
+bool ResourceTable::addPackage(const std::filesystem::path& res, std::string_view name, uint8_t id,
+                               const LoadOptions& options, std::vector<Diagnostic>* errors) {
+  return load(res, name, id, options, true, errors);
+}
+
+bool ResourceTable::load(const std::filesystem::path& res, std::string_view name, uint8_t id,
+                         const LoadOptions& options, bool mayBeEmpty,
+                         std::vector<Diagnostic>* errors) {
   detail::Diagnostics diag;
   if (name.empty() || id == 0) {
     diag.error({}, "a package needs a name and an id other than 0");
@@ -65,15 +89,19 @@ bool ResourceTable::addPackage(const std::filesystem::path& res, std::string_vie
                        std::to_string(id) + " is already loaded");
   }
   std::optional<Package> loaded;
-  if (diag.empty()) {
+  if (!diag.failed()) {
     detail::ParsedFolder folder;
     // Compile goes on past an error of reading, which it gives among those of each file's table,
     // where it was read (#156).
     diag.track(&folder);
     const std::string packageName(name);
-    detail::scanResFolder(res, packageName, folder, diag);
+    detail::scanResFolder(res, packageName, options, folder, diag);
     diag.track(nullptr);
     loaded = detail::buildPackage(std::move(folder), packageName, id, *this, diag);
+    if (loaded && loaded->types.empty() && !mayBeEmpty) {
+      diag.error({res, 0}, "no resources; expected the framework's res/ folder");
+      loaded.reset();
+    }
   }
   if (!loaded) {
     if (errors) errors->insert(errors->end(), diag.errors().begin(), diag.errors().end());
@@ -119,8 +147,10 @@ const Package* ResourceTable::package(std::string_view name) const {
 std::optional<ResId> ResourceTable::find(std::string_view package, ResType type,
                                          std::string_view name) const {
   const auto it = byName_.find(key(package, type, name));
-  if (it == byName_.end()) return std::nullopt;
-  return it->second;
+  if (it != byName_.end()) return it->second;
+  // AssetManager2::GetResourceId, and aapt2's symbol table.
+  if (type == ResType::Attr) return find(package, ResType::AttrPrivate, name);
+  return std::nullopt;
 }
 
 std::optional<ResId> ResourceTable::find(std::string_view name,

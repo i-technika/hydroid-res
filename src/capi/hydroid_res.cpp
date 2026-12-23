@@ -24,7 +24,7 @@ namespace res = hydroid::res;
 
 struct hydroid_res_table {
   res::ResourceTable table;
-  std::string error;  // of the last addPackage
+  std::string error;  // of the last addTo
 };
 
 struct hydroid_res_resources {
@@ -191,6 +191,10 @@ hydroid_res_value toC(const res::ResourceTable& table, res::ResId id, const res:
         out.format = static_cast<uint8_t>(file.type);
         out.source = file.source.c_str();
         out.source_length = file.source.size();
+        if (!file.inlined.empty()) {
+          out.inlined = file.inlined.data();
+          out.inlined_count = file.inlined.size();
+        }
       }
       break;
     case ValueKind::Null:
@@ -214,6 +218,35 @@ std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
   return out.str();
 }
 
+// Loads the res/ folder at `folder` into `table` by `add`, which is given its path and where its
+// errors go: 1 if it loads, and 0, with why in `table->error`, if not.
+template <typename F>
+int addTo(hydroid_res_table* table, const char* folder, F&& add) {
+  table->error.clear();
+  try {
+    // A path that is not UTF-8 names no folder: u8path throws on it on Windows, and elsewhere
+    // takes its bytes as they are, which is a folder of its own.
+    std::filesystem::path path;
+    try {
+      path = std::filesystem::u8path(folder);
+    } catch (const std::system_error&) {
+      table->error = "the path of the res/ folder is not UTF-8\n";
+      return 0;
+    }
+    std::vector<res::Diagnostic> errors;
+    if (add(path, &errors)) return 1;
+    table->error = describeErrors(errors);
+    return 0;
+  } catch (...) {
+    // Out of memory, so the error may not fit either; one that does says so.
+    try {
+      table->error = "out of memory\n";
+    } catch (...) {
+    }
+    return 0;
+  }
+}
+
 }  // namespace
 
 extern "C" {
@@ -232,29 +265,26 @@ void hydroid_res_table_destroy(hydroid_res_table* table) { delete table; }
 
 int hydroid_res_table_add_package(hydroid_res_table* table, const char* folder, const char* name,
                                   uint8_t id) {
-  table->error.clear();
-  try {
-    // A path that is not UTF-8 names no folder: u8path throws on it on Windows, and elsewhere
-    // takes its bytes as they are, which is a folder of its own.
-    std::filesystem::path path;
-    try {
-      path = std::filesystem::u8path(folder);
-    } catch (const std::system_error&) {
-      table->error = "the path of the res/ folder is not UTF-8\n";
-      return 0;
+  return hydroid_res_table_add_package_with_flags(table, folder, name, id, nullptr);
+}
+
+int hydroid_res_table_add_package_with_flags(hydroid_res_table* table, const char* folder,
+                                             const char* name, uint8_t id, const char* flags) {
+  return addTo(table, folder, [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+    res::LoadOptions options;
+    std::string why;
+    if (flags && !res::parseFeatureFlags(flags, options.featureFlags, &why)) {
+      errors->push_back({{}, 0, why});
+      return false;
     }
-    std::vector<res::Diagnostic> errors;
-    if (table->table.addPackage(path, name, id, &errors)) return 1;
-    table->error = describeErrors(errors);
-    return 0;
-  } catch (...) {
-    // Out of memory, so the error may not fit either; one that does says so.
-    try {
-      table->error = "out of memory\n";
-    } catch (...) {
-    }
-    return 0;
-  }
+    return table->table.addPackage(path, name, id, options, errors);
+  });
+}
+
+int hydroid_res_table_add_framework(hydroid_res_table* table, const char* folder) {
+  return addTo(table, folder, [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+    return table->table.addFramework(path, errors);
+  });
 }
 
 const char* hydroid_res_table_error(const hydroid_res_table* table) { return table->error.c_str(); }
@@ -340,6 +370,22 @@ int hydroid_res_resources_value_for_density(const hydroid_res_resources* resourc
   }
   *out = toC(resources->table, id, candidate->value);
   return 1;
+}
+
+int hydroid_res_resources_resolved_value(const hydroid_res_resources* resources, uint32_t id,
+                                         uint16_t density, hydroid_res_value* out,
+                                         uint32_t* resolved_id, uint32_t* generation) {
+  std::optional<res::ResolvedValue> found;
+  uint32_t of = 0;
+  try {
+    found = resources->resources.getValue(id, density, &of);
+  } catch (...) {
+    return -1;
+  }
+  if (generation) *generation = of;
+  if (resolved_id) *resolved_id = found ? found->id : 0;
+  *out = found ? toC(resources->table, found->id, found->value) : hydroid_res_value{};
+  return found ? 1 : 0;
 }
 
 }  // extern "C"

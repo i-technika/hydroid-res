@@ -41,452 +41,532 @@
   },
   "values": {
     "string\/app_name": {
-      "id": "0x7f060000",
+      "id": "0x7f080000",
       "type": 3,
       "data": 1,
       "string": "Hydroid Golden"
     },
     "string\/density_bucket": {
-      "id": "0x7f060001",
+      "id": "0x7f080001",
       "type": 3,
       "data": 70,
       "string": "xhdpi"
     },
+    "string\/fw_cancel": {
+      "id": "0x7f080002",
+      "type": 3,
+      "data": 186771,
+      "string": "Cancel"
+    },
     "string\/greeting": {
-      "id": "0x7f060002",
+      "id": "0x7f080003",
       "type": 3,
       "data": 0,
       "string": "Hello"
     },
     "string\/pick_ar": {
-      "id": "0x7f060003",
+      "id": "0x7f080004",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_de": {
-      "id": "0x7f060004",
+      "id": "0x7f080005",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_density": {
-      "id": "0x7f060005",
+      "id": "0x7f080006",
       "type": 3,
       "data": 70,
       "string": "xhdpi"
     },
     "string\/pick_density_any": {
-      "id": "0x7f060006",
+      "id": "0x7f080007",
       "type": 3,
       "data": 74,
       "string": "anydpi"
     },
     "string\/pick_density_none": {
-      "id": "0x7f060007",
+      "id": "0x7f080008",
       "type": 3,
       "data": 75,
       "string": "nodpi"
     },
     "string\/pick_density_sparse": {
-      "id": "0x7f060008",
+      "id": "0x7f080009",
       "type": 3,
       "data": 70,
       "string": "xhdpi"
     },
     "string\/pick_en": {
-      "id": "0x7f060009",
+      "id": "0x7f08000a",
       "type": 3,
       "data": 98,
       "string": "en-rGB"
     },
     "string\/pick_en_lang": {
-      "id": "0x7f06000a",
+      "id": "0x7f08000b",
       "type": 3,
       "data": 84,
       "string": "en"
     },
     "string\/pick_en_pseudo": {
-      "id": "0x7f06000b",
+      "id": "0x7f08000c",
       "type": 3,
       "data": 84,
       "string": "en"
     },
     "string\/pick_en_us": {
-      "id": "0x7f06000c",
+      "id": "0x7f08000d",
       "type": 3,
-      "data": 113,
+      "data": 114,
       "string": "en-rUS"
     },
     "string\/pick_es": {
-      "id": "0x7f06000d",
+      "id": "0x7f08000e",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_es_mx": {
-      "id": "0x7f06000e",
+      "id": "0x7f08000f",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_fil": {
-      "id": "0x7f06000f",
+      "id": "0x7f080010",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_fr": {
-      "id": "0x7f060010",
+      "id": "0x7f080011",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_gamut": {
-      "id": "0x7f060011",
+      "id": "0x7f080012",
       "type": 3,
       "data": 36,
       "string": "nowidecg"
     },
     "string\/pick_gender": {
-      "id": "0x7f060012",
+      "id": "0x7f080013",
       "type": 3,
       "data": 29,
       "string": "ldltr"
     },
     "string\/pick_hdr": {
-      "id": "0x7f060013",
+      "id": "0x7f080014",
       "type": 3,
       "data": 38,
       "string": "lowdr"
     },
     "string\/pick_he": {
-      "id": "0x7f060014",
+      "id": "0x7f080015",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_height": {
-      "id": "0x7f060015",
+      "id": "0x7f080016",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_id": {
-      "id": "0x7f060016",
+      "id": "0x7f080017",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_in": {
-      "id": "0x7f060017",
+      "id": "0x7f080018",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_iw": {
-      "id": "0x7f060018",
+      "id": "0x7f080019",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_keyboard": {
-      "id": "0x7f060019",
+      "id": "0x7f08001a",
       "type": 3,
       "data": 50,
       "string": "qwerty"
     },
     "string\/pick_keys_exposed": {
-      "id": "0x7f06001a",
+      "id": "0x7f08001b",
       "type": 3,
       "data": 56,
       "string": "keysexposed"
     },
     "string\/pick_keys_hidden": {
-      "id": "0x7f06001b",
+      "id": "0x7f08001c",
       "type": 3,
       "data": 56,
       "string": "keysexposed"
     },
     "string\/pick_layout_dir": {
-      "id": "0x7f06001c",
+      "id": "0x7f08001d",
       "type": 3,
       "data": 29,
       "string": "ldltr"
     },
     "string\/pick_locale_or_width": {
-      "id": "0x7f06001d",
+      "id": "0x7f08001e",
       "type": 3,
       "data": 98,
       "string": "en-rGB"
     },
     "string\/pick_long": {
-      "id": "0x7f06001e",
+      "id": "0x7f08001f",
       "type": 3,
       "data": 9,
       "string": "long"
     },
     "string\/pick_mcc": {
-      "id": "0x7f06001f",
+      "id": "0x7f080020",
       "type": 3,
-      "data": 120,
+      "data": 121,
       "string": "mcc310-mnc260"
     },
     "string\/pick_minor_version": {
-      "id": "0x7f060020",
+      "id": "0x7f080021",
       "type": 3,
       "data": 42,
       "string": "v36.1"
     },
     "string\/pick_nav_hidden": {
-      "id": "0x7f060021",
+      "id": "0x7f080022",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_navigation": {
-      "id": "0x7f060022",
+      "id": "0x7f080023",
       "type": 3,
       "data": 52,
       "string": "nonav"
     },
     "string\/pick_night": {
-      "id": "0x7f060023",
+      "id": "0x7f080024",
       "type": 3,
       "data": 12,
       "string": "notnight"
     },
     "string\/pick_orientation": {
-      "id": "0x7f060024",
+      "id": "0x7f080025",
       "type": 3,
       "data": 61,
       "string": "port"
     },
     "string\/pick_pixels": {
-      "id": "0x7f060025",
+      "id": "0x7f080026",
       "type": 3,
       "data": 47,
       "string": "1920x1080"
     },
     "string\/pick_precedence": {
-      "id": "0x7f060026",
+      "id": "0x7f080027",
       "type": 3,
       "data": 70,
       "string": "xhdpi"
     },
     "string\/pick_pt": {
-      "id": "0x7f060027",
+      "id": "0x7f080028",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_qaa": {
-      "id": "0x7f060028",
+      "id": "0x7f080029",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_round": {
-      "id": "0x7f060029",
+      "id": "0x7f08002a",
       "type": 3,
       "data": 33,
       "string": "notround"
     },
     "string\/pick_size": {
-      "id": "0x7f06002a",
+      "id": "0x7f08002b",
       "type": 3,
       "data": 5,
       "string": "normal"
     },
     "string\/pick_size_small": {
-      "id": "0x7f06002b",
+      "id": "0x7f08002c",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_sr": {
-      "id": "0x7f06002c",
+      "id": "0x7f08002d",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_sw": {
-      "id": "0x7f06002d",
+      "id": "0x7f08002e",
       "type": 3,
       "data": 23,
       "string": "sw320dp"
     },
     "string\/pick_tl": {
-      "id": "0x7f06002e",
+      "id": "0x7f08002f",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_tl_fil": {
-      "id": "0x7f06002f",
+      "id": "0x7f080030",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_touch": {
-      "id": "0x7f060030",
+      "id": "0x7f080031",
       "type": 3,
       "data": 65,
       "string": "finger"
     },
     "string\/pick_ui_mode": {
-      "id": "0x7f060031",
+      "id": "0x7f080032",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_version": {
-      "id": "0x7f060032",
+      "id": "0x7f080033",
       "type": 3,
       "data": 43,
       "string": "v37"
     },
     "string\/pick_width": {
-      "id": "0x7f060033",
+      "id": "0x7f080034",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/pick_width_height": {
-      "id": "0x7f060034",
+      "id": "0x7f080035",
       "type": 3,
       "data": 19,
       "string": "h500dp"
     },
     "string\/pick_zh": {
-      "id": "0x7f060035",
+      "id": "0x7f080036",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "string\/qualifier_hint": {
-      "id": "0x7f060036",
+      "id": "0x7f080037",
       "type": 3,
       "data": 2,
       "string": "default"
     },
     "color\/accent": {
-      "id": "0x7f020000",
+      "id": "0x7f030000",
       "type": 29,
       "data": -10354450,
       "string": "#ff6200ee"
     },
     "color\/accent_alias": {
-      "id": "0x7f020001",
+      "id": "0x7f030001",
       "type": 29,
       "data": -10354450,
       "string": "#ff6200ee"
     },
+    "color\/accent_alias_alias": {
+      "id": "0x7f030002",
+      "type": 29,
+      "data": -10354450,
+      "string": "#ff6200ee"
+    },
+    "color\/attr_alias": {
+      "id": "0x7f030003",
+      "type": 2,
+      "data": 2130771968,
+      "string": "?2130771968"
+    },
+    "color\/attr_android": {
+      "id": "0x7f030004",
+      "type": 2,
+      "data": 16843829,
+      "string": "?16843829"
+    },
+    "color\/attr_app": {
+      "id": "0x7f030005",
+      "type": 2,
+      "data": 2130771968,
+      "string": "?2130771968"
+    },
+    "color\/fw_alias": {
+      "id": "0x7f030006",
+      "type": 28,
+      "data": -1,
+      "string": "#ffffffff"
+    },
+    "color\/fw_alias_alias": {
+      "id": "0x7f030007",
+      "type": 28,
+      "data": -1,
+      "string": "#ffffffff"
+    },
+    "color\/fw_app_night": {
+      "id": "0x7f030008",
+      "type": 28,
+      "data": -13388315,
+      "string": "#ff33b5e5"
+    },
+    "color\/fw_night": {
+      "id": "0x7f030009",
+      "type": 29,
+      "data": -14842053,
+      "string": "#ff1d873b"
+    },
+    "color\/fw_state_list": {
+      "id": "0x7f03000a",
+      "type": 3,
+      "data": 3308,
+      "string": "res\/color\/primary_text_dark.xml"
+    },
+    "color\/fw_white": {
+      "id": "0x7f03000b",
+      "type": 28,
+      "data": -1,
+      "string": "#ffffffff"
+    },
     "color\/on_surface": {
-      "id": "0x7f020002",
+      "id": "0x7f03000c",
       "type": 28,
       "data": -14935265,
       "string": "#ff1c1b1f"
     },
     "color\/surface": {
-      "id": "0x7f020003",
+      "id": "0x7f03000d",
       "type": 28,
       "data": -1,
       "string": "#ffffffff"
     },
     "dimen\/complex_fraction_dropped": {
-      "id": "0x7f030000",
+      "id": "0x7f040000",
       "type": 5,
       "data": 76800001,
       "string": "300000.0dip",
       "px": 600000
     },
     "dimen\/complex_in": {
-      "id": "0x7f030001",
+      "id": "0x7f040001",
       "type": 5,
       "data": 644245300,
       "string": "0.30000007in",
       "px": 126.00003051757812
     },
     "dimen\/complex_mixed": {
-      "id": "0x7f030002",
+      "id": "0x7f040002",
       "type": 5,
       "data": 40454161,
       "string": "1234.5625dip",
       "px": 2469.125
     },
     "dimen\/complex_mm": {
-      "id": "0x7f030003",
+      "id": "0x7f040003",
       "type": 5,
       "data": 14260517,
       "string": "1.6999817mm",
       "px": 28.109933853149414
     },
     "dimen\/complex_negative": {
-      "id": "0x7f030004",
+      "id": "0x7f040004",
       "type": 5,
       "data": -12582879,
       "string": "-1.5dip",
       "px": -3
     },
     "dimen\/complex_pt": {
-      "id": "0x7f030005",
+      "id": "0x7f040005",
       "type": 5,
       "data": 104857635,
       "string": "12.5pt",
       "px": 72.91666412353516
     },
     "dimen\/complex_px": {
-      "id": "0x7f030006",
+      "id": "0x7f040006",
       "type": 5,
       "data": 1073741872,
       "string": "0.5px",
       "px": 0.5
     },
     "dimen\/complex_sp": {
-      "id": "0x7f030007",
+      "id": "0x7f040007",
       "type": 5,
       "data": 114923810,
       "string": "13.699982sp",
       "px": 27.39996337890625
     },
     "dimen\/complex_tenth": {
-      "id": "0x7f030008",
+      "id": "0x7f040008",
       "type": 5,
       "data": 214748465,
       "string": "0.100000024dip",
       "px": 0.20000004768371582
     },
     "dimen\/complex_wrap": {
-      "id": "0x7f030009",
+      "id": "0x7f040009",
       "type": 5,
       "data": -1990967295,
       "string": "-7777216.0dip",
       "px": -15554432
     },
+    "dimen\/fw_reference": {
+      "id": "0x7f04000a",
+      "type": 5,
+      "data": 4097,
+      "string": "16.0dip",
+      "px": 32
+    },
+    "dimen\/fw_width": {
+      "id": "0x7f04000b",
+      "type": 5,
+      "data": 49153,
+      "string": "192.0dip",
+      "px": 384
+    },
     "dimen\/hairline": {
-      "id": "0x7f03000a",
+      "id": "0x7f04000c",
       "type": 5,
       "data": 256,
       "string": "1.0px",
       "px": 1
     },
     "dimen\/margin": {
-      "id": "0x7f03000b",
+      "id": "0x7f04000d",
       "type": 5,
       "data": 4097,
       "string": "16.0dip",
       "px": 32
     },
     "dimen\/text_body": {
-      "id": "0x7f03000c",
+      "id": "0x7f04000e",
       "type": 5,
       "data": 3586,
       "string": "14.0sp",
       "px": 28
     },
     "fraction\/complex_percent": {
-      "id": "0x7f040000",
+      "id": "0x7f060000",
       "type": 6,
       "data": 644245040,
       "string": "29.999996%",
@@ -495,7 +575,7 @@
       "fraction": 107.99998474121094
     },
     "fraction\/complex_percent_large": {
-      "id": "0x7f040001",
+      "id": "0x7f060001",
       "type": 6,
       "data": 20971553,
       "string": "250.0%p",
@@ -504,7 +584,7 @@
       "fraction": 3085
     },
     "fraction\/complex_percent_negative": {
-      "id": "0x7f040002",
+      "id": "0x7f060002",
       "type": 6,
       "data": -268435408,
       "string": "-12.5%",
@@ -513,7 +593,7 @@
       "fraction": -45
     },
     "fraction\/complex_percent_parent": {
-      "id": "0x7f040003",
+      "id": "0x7f060003",
       "type": 6,
       "data": 386546993,
       "string": "17.999994%p",
@@ -521,17 +601,50 @@
       "parentBase": 1234,
       "fraction": 222.11993408203125
     },
+    "fraction\/fw_size": {
+      "id": "0x7f060004",
+      "type": 6,
+      "data": 1395864368,
+      "string": "65.0%",
+      "base": 360,
+      "parentBase": 1234,
+      "fraction": 233.99998474121094
+    },
     "integer\/columns": {
-      "id": "0x7f050000",
+      "id": "0x7f070000",
       "type": 16,
       "data": 1,
       "string": "1"
     },
+    "integer\/fw_integer": {
+      "id": "0x7f070001",
+      "type": 16,
+      "data": 400,
+      "string": "400"
+    },
+    "bool\/fw_bool": {
+      "id": "0x7f020000",
+      "type": 18,
+      "data": -1,
+      "string": "true"
+    },
     "bool\/is_tablet": {
-      "id": "0x7f010000",
+      "id": "0x7f020001",
       "type": 18,
       "data": 0,
       "string": "false"
+    },
+    "drawable\/fw_density": {
+      "id": "0x7f050000",
+      "type": 3,
+      "data": 7471,
+      "string": "res\/drawable-xhdpi-v4\/btn_star_big_on.png"
+    },
+    "drawable\/fw_density_reference": {
+      "id": "0x7f050001",
+      "type": 3,
+      "data": 8320,
+      "string": "res\/drawable-xhdpi-v4\/popup_full_dark.9.png"
     }
   }
 }

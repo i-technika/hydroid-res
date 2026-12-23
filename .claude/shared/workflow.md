@@ -34,8 +34,8 @@ full의 16개: 기존 11개 — `core (ubuntu-24.04 / macos-15 / windows-2022)`,
 `core (CMake 3.24)`, `core (installed dependencies)`, `core (Clang, ASan and UBSan)`, `clang-format`,
 `golden app builds` — 에 더해 `core (ubuntu-24.04, release)`, `core (windows-2022, release)`(최적화가 내는
 경고와 NDEBUG), `core (ubuntu-24.04-arm)`(char가 unsigned인 유일한 러너), `core (Clang, TSan)`(데이터 경합),
-`locale tables`(`scripts/gen_locale_data.py`로 `src/core/LocaleDataTables.inc`를 다시 만들어 비교.
-android.googlesource.com에서 내려받으므로 네트워크 문제로 실패할 수 있다).
+`locale tables`(`scripts/gen_locale_data.py`로 `src/core/LocaleDataTables.inc`를, `scripts/gen_xid_tables.py`로
+`src/core/XidTables.inc`를, `scripts/get_framework.py`로 `framework/`를 다시 만들어 비교. android.googlesource.com에서 내려받으므로 네트워크 문제로 실패할 수 있다).
 
 quick 범위는 Linux뿐이라 MSVC와 macOS를 보지 않는다. 그래서 서브이슈 PR도 머지하기 전에 HEAD에서 full을 한 번
 돌린다(아래 **빌드와 테스트**). MSVC 최적화 빌드에서만 나는 경고(#258, #267)도 여기서 드러난다.

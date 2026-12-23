@@ -13,14 +13,12 @@
 namespace hydroid::res {
 namespace {
 
-constexpr std::string_view kAndroidNamespace = "http://schemas.android.com/apk/res/android";
-
 // The value of the attribute android:`name` of `element`, if it has one.
 const char* androidAttribute(pugi::xml_node element, std::string_view name) {
   for (pugi::xml_attribute a : element.attributes()) {
     if (detail::isNamespaceDeclaration(a)) continue;
     if (detail::localName(a.name()) == name &&
-        detail::attributeNamespace(element, a) == kAndroidNamespace) {
+        detail::attributeNamespace(element, a) == detail::kAndroidNamespace) {
       return a.value();
     }
   }
