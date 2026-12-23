@@ -25,14 +25,16 @@ namespace hydroid::res {
 //
 // A style has the items of its parents too, its own before those of its parent. The parent of a
 // style, the configuration and each value are those of the Resources the theme is of: when that
-// one's generation changes, the next call makes the theme again of the same styles, in their order,
-// as Android's Theme.rebase does.
+// one's generation changes, or another Resources is assigned to it, the next call makes the theme
+// again of the same styles, in their order, as Android's Theme.rebase does.
 //
 // A const member may be called from any thread at any time, as those of Resources may, but not
-// while the theme itself changes (applyStyle, clear, an assignment) or the table does.
+// while the theme itself changes (applyStyle, clear, an assignment), the table does, or another
+// Resources is assigned to its own.
 class Theme {
  public:
-  // Of `resources`, which must outlive this and stay where it is, with no style.
+  // Of `resources`, which must outlive this and stay where it is, with no style. The table of one
+  // that is assigned another need not outlive the assignment.
   HYDROID_RES_API explicit Theme(const Resources& resources);
   HYDROID_RES_API ~Theme();
   // The same styles, of the same Resources: Theme.setTo.
@@ -46,6 +48,9 @@ class Theme {
   // false if there is nothing to add: `style` is no style, the table has none of that id for the
   // configuration, or has not one of its parents. It is still kept, as Android keeps it, and
   // applied when the theme is made again for a configuration that has it.
+  // One applied before with the same `force` is kept once, in its new place, as Android keeps it.
+  // So the values can change as the theme is made again, though those of the styles do not: of A, B
+  // and A again, all without `force`, A's come first until then, and B's from then on.
   HYDROID_RES_API bool applyStyle(ResId style, bool force);
 
   // Theme.clear, with the styles forgotten.
@@ -104,9 +109,10 @@ class TypedArray {
   struct Item {
     // Null if there is none, or it is @null. A Reference is one to a style or an array, as in
     // Resources::getValue, or one that leads to nothing, which Android leaves so: the last that was
-    // read, with `id` the resource that is not there, and `candidate` what it was read from. An
-    // AttrRef is one the theme has no value of, or whose value there leads to nothing: the one that
-    // is written, with an `id` of 0; or what a reference led to (Theme::attr).
+    // read, with `id` the resource that is not there, and `candidate` what it was read from, or
+    // nullptr if it is the one written in the style, the theme or the AttributeSet. An AttrRef is
+    // one the theme has no value of, or whose value there leads to nothing: the one that is
+    // written, with an `id` of 0; or what a reference led to (Theme::attr).
     // `package` is nullptr for a value of the AttributeSet itself. Its text, if it is a String, is
     // kept here, and getString gives it as that of any other.
     ResolvedValue value;
@@ -139,7 +145,8 @@ class TypedArray {
   // getFloat: a Float, what getInteger gives, or a text that is a decimal number.
   HYDROID_RES_API std::optional<float> getFloat(size_t index) const;
   // getColor: 0xAARRGGBB, of what getInteger reads. A color that is a file, a <selector> of
-  // colors, is nullopt until step 8 (#100) reads those.
+  // colors, is nullopt: to read one takes the theme, and a TypedArray keeps values only. Step 8
+  // (#100) adds a getColor that is given the theme and reads those; this one stays as it is.
   HYDROID_RES_API std::optional<uint32_t> getColor(size_t index) const;
   // getDimension, getDimensionPixelOffset, which cuts the fraction off, and getDimensionPixelSize,
   // which rounds, and is 1 or -1 for a size that is not 0 and would round to it.
