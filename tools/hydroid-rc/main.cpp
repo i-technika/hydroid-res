@@ -231,10 +231,20 @@ std::FILE* openFile(const fs::path& path) {
 #endif
 }
 
+// Removes a file. Not by fs::remove, which with the msvcrt.dll that a MinGW may build for finds
+// none at a path as extended() gives it.
+void removeFile(const fs::path& path) {
+#ifdef _WIN32
+  _wremove(path.c_str());
+#else
+  std::remove(path.c_str());
+#endif
+}
+
 // Makes a file to write, or fails with EEXIST if there is one, or anything else, of that name.
 std::FILE* createFile(const fs::path& path) {
 #ifdef _WIN32
-  // Not by the mode x, which the msvcrt.dll that a MinGW may build for does not know.
+  // Not by the mode x, which that msvcrt.dll does not know.
   int file = -1;
   const int flags = _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT;
   if (const int why = _wsopen_s(&file, path.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE)) {
@@ -245,8 +255,7 @@ std::FILE* createFile(const fs::path& path) {
   if (!out) {
     const int why = errno;
     _close(file);
-    std::error_code ignored;
-    fs::remove(path, ignored);
+    removeFile(path);
     errno = why;
   }
   return out;
@@ -299,8 +308,7 @@ class NewFile {
   NewFile& operator=(const NewFile&) = delete;
   ~NewFile() {
     if (file_) std::fclose(file_);
-    std::error_code ignored;
-    if (isThere_) fs::remove(written_, ignored);
+    if (isThere_) removeFile(written_);
   }
 
   // Whether it took them, and those before.
