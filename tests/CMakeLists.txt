@@ -16,6 +16,7 @@ add_executable(hydroid-res-tests
   GoldenNoLocaleTest.cpp
   GoldenStyleTest.cpp
   GoldenTreeTest.cpp
+  HrtTest.cpp
   PathUtf8Test.cpp
   PluralsTest.cpp
   PublicHeaderTest.cpp
@@ -207,6 +208,25 @@ if(TARGET hydroid-rc)
       "-DGOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/table_trees.txt"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-xmltree"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcXmlTree.cmake)
+  # It compiles a folder to a .hrt file, which it prints as the folder, and copies its files.
+  add_test(NAME HydroidRc.CompilesHrtFiles
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DRES=${PROJECT_SOURCE_DIR}/golden/app/src/main/res"
+      "-DFRAMEWORK=${PROJECT_SOURCE_DIR}/framework/res"
+      "-DGOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/app_table.txt"
+      "-DTREES=${PROJECT_SOURCE_DIR}/golden/aapt2/app_trees.txt"
+      "-DTABLE_RES=${PROJECT_SOURCE_DIR}/golden/table/res"
+      "-DTABLE_GOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/table.txt"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-hrt"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcHrt.cmake)
+  # It writes nothing but what it is asked for, also when several run at once, and says what is
+  # wrong with what it is asked for (#407 to #412, #423, #424).
+  add_test(NAME HydroidRc.WritesOnlyItsOwnFiles
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-writes"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcWrites.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
   if(WIN32)
     add_test(NAME HydroidRc.FailsOnNonUnicodeArgument

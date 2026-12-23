@@ -24,7 +24,7 @@ The table has the structure of Android's `resources.arsc`: three levels, package
 
 - **Package ids:** the framework (`android`) is `0x01` and an app is `0x7f`. Libraries such as AppCompat can be added as packages of their own. A resource of another package is named `@package:type/name` and looked up by name in the packages loaded before (the `-I` of aapt2 link). Only what that package opened with `<public>` can be named so; the rest only through a private reference such as `@*`. In a table without the framework, an `@android:` reference in values is the error "no package 'android' is loaded" (the `android:` attributes of XML files, and the @android: references in their values, are left alone).
 - **Type and entry ids:** assigned as aapt2 assigns them. An id given by `<public id="">` is kept, type id included. The other types take the lowest type ids left, from 1, in the order of `ResType` (anim, animator, array, attr, …). Only the types that exist take one, and styleable, which does not exist at runtime, takes one too. The attrs of the framework that are not public are kept apart, in the type `^attr-private`, which comes after attr. Staged resources, those not final yet, use the type id their `<staging-public-group>` gives, so one type may have several type ids. The other entries take the lowest entry ids left within their type, from 0, in the byte order of their names. The same input always gives the same ids.
-- **Lookup by name:** an inflater looks resources up by name, as in `@string/title`, so there is a hash map of `"package:type/name" → ResId`.
+- **Lookup by name:** an inflater looks resources up by name, as in `@string/title`, so each type has the places of its entries in the order of their names (`TypeTable::byName`), for binary search.
 
 ```cpp
 using ResId = uint32_t;              // 0xPPTTEEEE
@@ -51,33 +51,41 @@ class Value {
   // ...
 };
 
-struct Candidate { Config config; Value value; };  // Config is the next section
+// A string, a list and a Config of the package, each held as how far it is from the field:
+// Text reads as a std::string_view, ConfigRef as a const Config&, and List<T> has, of a const
+// std::vector<T>, only the functions that Packed.h declares
+struct Candidate { ConfigRef config; Value value; };  // Config is the next section
 
 struct Entry {
+  Text name;
+  List<Candidate> candidates;        // one per configuration, in compareConfigs order
+  ResId stagedId;                    // the id it had while staged (<staging-public-group-final>), or 0
   uint16_t id;                       // entry id
-  std::string name;
   bool isPublic;                     // <public>, <declare-styleable>
   bool isStaged;                     // in a <staging-public-group>
-  ResId stagedId;                    // the id it had while staged (<staging-public-group-final>), or 0
-  std::vector<Candidate> candidates; // one per configuration, in compareConfigs order
 };
 
 // A type with staged resources has more than one TypeTable. ResType::AttrPrivate is ^attr-private
-struct TypeTable { ResType type; uint8_t id; std::vector<Entry> entries; };
+struct TypeTable {
+  List<Entry> entries;               // in the order of their ids
+  List<uint16_t> byName;             // the places of the entries in the order of their names
+  ResType type; uint8_t id;
+};
 
 struct Package {
-  uint8_t id; std::string name;
-  std::vector<TypeTable> types;
+  Text name;
+  List<TypeTable> types;
   // One pool per kind of value. Value::index() is a place in it
-  std::vector<std::string> strings;
-  std::vector<StyledString> styledStrings;
-  std::vector<FileRef> files;
-  std::vector<XmlTree> xmlTrees;
-  std::vector<Style> styles;
-  std::vector<Array> arrays;
-  std::vector<Plurals> plurals;
-  std::vector<AttrDecl> attrs;
-  std::vector<StyleableDecl> styleables;
+  List<Text> strings;
+  List<StyledString> styledStrings;
+  List<FileRef> files;
+  List<XmlTree> xmlTrees;
+  List<Style> styles;
+  List<Array> arrays;
+  List<Plurals> plurals;
+  List<AttrDecl> attrs;
+  List<StyleableDecl> styleables;
+  uint8_t id;
 };
 ```
 
@@ -93,7 +101,11 @@ Strings and compound values are kept in the pools of the `Package`, one per kind
 | color/ state list | The parsed XML tree, as of layout, drawable and xml files. The list of (list of state conditions, color) is made from it when it is asked for (`getColorStateList`), as its colors depend on the theme |
 | layout, drawable and xml files | The parsed XML tree (`XmlTree`), with attribute values already turned into Values. The FileRef in the files pool (the path inside the APK, the kind of file, the original in `res/` as `source`, and the place in it as `inlined`) points to the tree in the xmlTrees pool. `inlined` is there only for a part of a file, as the XML in an `<aapt:attr>` |
 
-A string is stored once, in the strings pool of its package. The binary table for shipping (`.hrt`) serializes this structure with offsets in place of pointers, so that the file can be mapped with mmap in one go and used as it is.
+A string is stored once, in the strings pool of its package. A `Package` is one piece of memory, with offsets in place of pointers, and the binary table for shipping (`.hrt`) is that memory as it is, so that the file can be mapped with mmap in one go and used as it is.
+
+- **One file per package:** it has the name and id of the package, and the hash of each package it was compiled with (such as the framework). Those must be loaded first; with others it does not load.
+- **Checked as it is opened:** the version of the format, the size and hash of the file, and that every offset and index in it is within it. A file that is of another version or damaged is an error that says why, and the table stays as it was.
+- **Images, fonts and raw files** are not in it. `hydroid-rc compile --files` copies them to the paths they have in an APK.
 
 ## The Configuration (qualifier) model
 

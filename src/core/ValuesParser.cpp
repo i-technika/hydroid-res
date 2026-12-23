@@ -128,7 +128,7 @@ class StringBuilder {
 
   const std::string& error() const { return error_; }
   std::string& text() { return text_; }
-  std::vector<Span>& spans() { return spans_; }
+  std::vector<SpanData>& spans() { return spans_; }
 
  private:
   void resetTextState() {
@@ -137,7 +137,7 @@ class StringBuilder {
   }
 
   std::string text_;
-  std::vector<Span> spans_;
+  std::vector<SpanData> spans_;
   uint32_t utf16Length_ = 0;
   bool preserveSpaces_;
   bool quote_;
@@ -158,7 +158,7 @@ struct FlatPiece {
 // to read a literal or reference from; `styled` is what StringBuilder makes of it.
 struct Flattened {
   std::string raw;
-  StyledString styled;
+  StyledStringData styled;
 };
 
 // ResourceUtils::ParseBool's words, as in parseBool.

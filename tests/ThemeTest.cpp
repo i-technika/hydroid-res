@@ -69,7 +69,7 @@ struct App {
       case ValueKind::AttrRef: return "?" + name(v.ref());
       case ValueKind::Int: return std::to_string(v.intValue());
       case ValueKind::String:
-        return package != nullptr ? package->strings.at(v.index()) : "of the set";
+        return package != nullptr ? std::string(package->strings.at(v.index())) : "of the set";
       default: return "kind " + std::to_string(static_cast<int>(v.kind()));
     }
   }
@@ -191,6 +191,19 @@ TEST(Theme, TakesTheFirstOfAnAttributeAStyleGivesTwice) {
   EXPECT_EQ(app.attr(app.theme({"Twice"}), "b"), "3");
   EXPECT_EQ(app.attr(app.theme({"Child"}), "a"), "4");
   EXPECT_EQ(app.attr(app.theme({"Child"}), "b"), "3");
+}
+
+// Of a parent's two, the item of the child takes the place of the first alone, as in GetBag, so the
+// second is left. It shows where a theme has the attribute and takes each item by force.
+TEST(Theme, LeavesTheSecondOfAnAttributeAParentGivesTwice) {
+  const App app(
+      "<attr name='a'/><style name='Under'><item name='a'>0</item></style>"
+      "<style name='Twice'><item name='a'>1</item><item name='a'>2</item></style>"
+      "<style name='Child' parent='Twice'><item name='a'>3</item></style>");
+  EXPECT_EQ(app.attr(app.theme({"Child"}), "a"), "3");
+  Theme theme = app.theme({"Under"});
+  EXPECT_TRUE(theme.applyStyle(app.id("style/Child"), true));
+  EXPECT_EQ(app.attr(theme, "a"), "2");
 }
 
 TEST(Theme, IsMadeAgainForAnotherConfiguration) {
@@ -399,6 +412,109 @@ TEST(Theme, EndsAtAParentThatIsThereAlready) {
     EXPECT_EQ(app.attr(app.theme({"X"}), "a"), "1");
     EXPECT_EQ(app.attr(app.theme({"X"}), "b"), "3");
     EXPECT_EQ(app.attr(app.theme({"Into"}), "a"), "1");
+  }
+}
+
+// Styles that lead into a circle, of each length, after each number of others, have what all on the
+// way have, whichever is asked for first and whichever are there already.
+TEST(Theme, TakesEachStyleOfACircleOnce) {
+  constexpr int kMost = 9;
+  for (int styles = 1; styles <= kMost; styles++) {
+    for (int back = 0; back < styles; back++) {
+      SCOPED_TRACE(std::to_string(styles) + " styles, the last a child of " + std::to_string(back));
+      std::string xml = "<attr name='all'/>";
+      for (int i = 0; i < styles; i++) {
+        const std::string n = std::to_string(i);
+        xml += "<attr name='a" + n + "'/><style name='S" + n + "' parent='S" +
+               std::to_string(i + 1 < styles ? i + 1 : back) + "'><item name='a" + n + "'>" + n +
+               "</item><item name='all'>" + n + "</item></style>";
+      }
+      const App app(xml);
+      const Resources kept(app.table);
+      for (int i = styles - 1; i >= 0; i--) {
+        const Resources fresh(app.table);
+        for (const Resources* resources : {&fresh, &kept}) {
+          Theme theme(*resources);
+          ASSERT_TRUE(theme.applyStyle(app.id("style/S" + std::to_string(i)), false));
+          EXPECT_EQ(app.attr(theme, "all"), std::to_string(i));
+          for (int j = 0; j < styles; j++) {
+            EXPECT_EQ(app.attr(theme, ("a" + std::to_string(j)).c_str()),
+                      j >= i || j >= back ? std::to_string(j) : "none")
+                << i << " " << j;
+          }
+        }
+      }
+    }
+  }
+}
+
+// The styles of a chain too long for all of them to be kept have what they have when each is asked
+// for after its parent, and so takes that as it is kept (#415). Some give an attribute twice, of
+// which the second shows where a theme has the attribute and takes the style by force.
+TEST(Theme, HasTheSameOfALongChainAsOfEachStyleInTurn) {
+  constexpr int kStyles = 500;
+  constexpr int kShared = 40;
+  std::string xml;
+  std::string under = "<style name='Under'>";
+  std::vector<std::string> attrs;
+  const auto attr = [&](const std::string& name) {
+    xml += "<attr name='" + name + "'/>";
+    under += "<item name='" + name + "'>-1</item>";
+    attrs.push_back("attr/" + name);
+  };
+  for (int i = 0; i < kShared; i++) attr("shared" + std::to_string(i));
+  uint32_t random = 1;
+  for (int i = 0; i < kStyles; i++) {
+    const std::string n = std::to_string(i);
+    attr("own" + n);
+    xml += "<style name='S" + n + "'" + (i == 0 ? "" : " parent='S" + std::to_string(i - 1) + "'") +
+           "><item name='own" + n + "'>" + n + "</item>";
+    for (int j = 0; j < 3; j++) {
+      random = random * 1103515245 + 12345;
+      const std::string shared = "shared" + std::to_string((random >> 16) % uint32_t{kShared});
+      for (int k = 0; k <= j % 2; k++) {
+        xml += "<item name='" + shared + "'>" + std::to_string(i * 10 + j * 2 + k) + "</item>";
+      }
+    }
+    xml += "</style>";
+  }
+  const App app(xml + under + "</style>");
+  std::vector<ResId> ids;
+  for (const std::string& name : attrs) ids.push_back(app.id(name));
+  std::vector<ResId> styles;
+  for (int i = 0; i < kStyles; i++) styles.push_back(app.id("style/S" + std::to_string(i)));
+  const ResId underId = app.id("style/Under");
+
+  // Each value and the style it is from, then what the style by force makes of the others.
+  const auto read = [&](const Resources& resources, ResId style) {
+    std::vector<int64_t> out;
+    const TypedArray array = obtainStyledAttributes(Theme(resources), nullptr, ids, 0, style);
+    for (size_t i = 0; i < array.size(); i++) {
+      out.push_back(array.getInt(i).value_or(-2));
+      out.push_back(array[i].source);
+    }
+    Theme theme(resources);
+    EXPECT_TRUE(theme.applyStyle(underId, false));
+    EXPECT_TRUE(theme.applyStyle(style, true));
+    for (const ResId id : ids) {
+      const std::optional<ResolvedValue> v = theme.attr(id);
+      out.push_back(v ? v->value.intValue() : -2);
+    }
+    return out;
+  };
+  const Resources inTurn(app.table);
+  std::vector<std::vector<int64_t>> expected;
+  for (const ResId style : styles) expected.push_back(read(inTurn, style));
+
+  // The last first, then those it went through, kept or not.
+  const Resources lastFirst(app.table);
+  for (size_t i = styles.size(); i-- > 0;) {
+    ASSERT_EQ(read(lastFirst, styles[i]), expected[i]) << i;
+  }
+  // And one in the middle, on which the last then builds.
+  const Resources middleFirst(app.table);
+  for (const size_t i : {size_t{450}, styles.size() - 1, size_t{449}, size_t{100}}) {
+    ASSERT_EQ(read(middleFirst, styles[i]), expected[i]) << i;
   }
 }
 

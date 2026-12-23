@@ -305,7 +305,8 @@ std::optional<std::string_view> TypedArray::getString(size_t index) const {
   const Package* package = items_[index].value.package;
   std::string_view text;
   if (value.kind() == ValueKind::String) {
-    text = package != nullptr ? package->strings[value.index()] : strings_[value.index()];
+    text = package != nullptr ? package->strings[value.index()].view()
+                              : std::string_view(strings_[value.index()]);
   } else if (package != nullptr && value.kind() == ValueKind::StyledString) {
     text = package->styledStrings[value.index()].text;
   } else if (package != nullptr && value.kind() == ValueKind::File) {

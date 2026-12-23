@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 
+#include "core/PackageData.h"
 #include "core/Parsed.h"
 #include "hydroid/res/ResourceTable.h"
 
@@ -16,9 +17,9 @@ namespace hydroid::res::detail {
 // or one of `deps`. nullopt if any of it fails, with the problems in `diag`, which may already
 // hold those of reading `folder`, with their positions in it: they fail it too, after compile
 // has given them among its own.
-std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name, uint8_t id,
-                                    const LoadOptions& options, const ResourceTable& deps,
-                                    Diagnostics& diag);
+std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& name, uint8_t id,
+                                        const LoadOptions& options, const ResourceTable& deps,
+                                        Diagnostics& diag);
 
 // Makes `s` what a pool of an APK has of it: STRING_TOO_LARGE for one too large for a pool (#385),
 // and all after its first NUL NUL (#396).

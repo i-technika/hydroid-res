@@ -710,12 +710,12 @@ void scanResFolder(const fs::path& res, const std::string& package, const LoadOp
     if (resDir->config != Config{}) folder += "-" + toString(resDir->config);
     const size_t dot = fileName.find('.');
     const std::string end = dot != std::string::npos ? fileName.substr(dot) : std::string();
-    FileRef ref;
+    FileData ref;
     ref.path = folder + "/" + name + end;
     // Where it is in res/, as its folder and name were read: the same however res/ was named.
     ref.source = path;
     const auto add = [&, type = *type, &source = file, &config = resDir->config](
-                         const std::string& resourceName, FileRef value) {
+                         const std::string& resourceName, FileData value) {
       ParsedResource resource;
       resource.type = type;
       resource.name = resourceName;
@@ -735,7 +735,7 @@ void scanResFolder(const fs::path& res, const std::string& package, const LoadOp
       }
       XmlFileCollector collector(doc, file, package, *type, options, out, diag);
       for (const XmlFileCollector::Document& document : collector.collect(name)) {
-        FileRef part = ref;
+        FileData part = ref;
         part.path = folder + "/" + document.name + end;
         part.inlined = document.inlined;
         ParsedXmlFile linked;

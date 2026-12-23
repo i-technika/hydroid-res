@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "TempDir.h"
 #include "hydroid/res/Config.h"
 #include "hydroid/res/ConfigParser.h"
 #include "hydroid/res/ResourceTable.h"
@@ -710,20 +711,28 @@ TEST(ConfigIsBetterThan, UsEnglishTakesItsOwnOverNone) {
 
 // ---- bestCandidate ---------------------------------------------------------------------------
 
-// An entry with a value for each of `qualifiers`, in the order of a table.
-Entry entryOf(const std::vector<const char*>& qualifiers) {
-  Entry entry;
-  for (const char* q : qualifiers) entry.candidates.push_back({cfg(q), Value{}});
-  std::sort(entry.candidates.begin(), entry.candidates.end(),
-            [](const Candidate& a, const Candidate& b) {
-              return compareConfigs(a.config, b.config) < 0;
-            });
-  return entry;
+// A string with a value for each of `qualifiers`, in a table of its own.
+struct Held {
+  ResourceTable table;
+  const Entry* entry;
+};
+
+Held entryOf(const std::vector<const char*>& qualifiers) {
+  const test::TempDir dir;
+  for (const char* q : qualifiers) {
+    dir.write(std::string(*q == '\0' ? "values" : "values-") + q + "/v.xml",
+              "<resources><string name=\"s\">s</string></resources>");
+  }
+  Held out;
+  EXPECT_TRUE(out.table.addPackage(dir.path(), "com.example", kAppPackageId));
+  out.entry = out.table.entry(out.table.find("com.example:string/s").value());
+  EXPECT_EQ(out.entry->candidates.size(), qualifiers.size());
+  return out;
 }
 
 std::string best(const std::vector<const char*>& qualifiers, const std::string& device) {
-  const Entry entry = entryOf(qualifiers);
-  const Candidate* c = bestCandidate(entry, cfg(device));
+  const Held held = entryOf(qualifiers);
+  const Candidate* c = bestCandidate(*held.entry, cfg(device));
   return c != nullptr ? toString(c->config) : "none";
 }
 
@@ -745,7 +754,6 @@ TEST(BestCandidate, PicksAmongThoseThatMatch) {
 TEST(BestCandidate, NoneWhereNothingMatches) {
   EXPECT_EQ(best({"land", "ko"}, "port-v37"), "none");
   EXPECT_EQ(best({"v38"}, "v37"), "none");
-  EXPECT_EQ(bestCandidate(Entry{}, Config{}), nullptr);
 }
 
 TEST(BestCandidate, DensityWithoutAMatchingOne) {
@@ -768,7 +776,8 @@ TEST(BestCandidate, DensityWithoutAMatchingOne) {
 // it, asks whether en-rIN-sw600dp is better, and takes that: the locale, for all its
 // precedence, loses to the width. Were they met the other way round, en-rGB would win.
 TEST(BestCandidate, FollowsTheOrderOfTheTable) {
-  const Entry entry = entryOf({"en-rGB", "en-rIN-sw600dp"});
+  const Held held = entryOf({"en-rGB", "en-rIN-sw600dp"});
+  const Entry& entry = *held.entry;
   const Config device = cfg("en-rGB-sw600dp-v37");
   ASSERT_EQ(toString(entry.candidates[0].config), "en-rGB");
   ASSERT_TRUE(isBetterThan(entry.candidates[0].config, entry.candidates[1].config, device));
@@ -783,10 +792,10 @@ TEST(BestCandidate, FollowsTheOrderOfTheTable) {
 // AOSP's match and isBetterThan (android17-release) pick from the same candidates.
 TEST(BestCandidate, DeviceTagWithTwoVariants) {
   const auto bestForTag = [](const std::vector<const char*>& qualifiers, const char* tag) {
-    const Entry entry = entryOf(qualifiers);
+    const Held held = entryOf(qualifiers);
     const std::optional<Config> device = parseLanguageTag(tag);
     EXPECT_TRUE(device) << tag;
-    const Candidate* c = bestCandidate(entry, device.value_or(Config{}));
+    const Candidate* c = bestCandidate(*held.entry, device.value_or(Config{}));
     return c != nullptr ? toString(c->config) : "none";
   };
   EXPECT_EQ(bestForTag({"b+de+DE+1901", "b+de+DE+1996"}, "de-DE-1901-1996"), "b+de+DE+1996");

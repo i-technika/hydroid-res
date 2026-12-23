@@ -49,7 +49,7 @@ struct XmlAttribute {
 };
 
 // An element of an XML file, the text in one, or none. It points into the table, as do the texts it
-// gives, and is good for as long as a pointer into it is (ResourceTable::addPackage).
+// gives, and is good for as long as a pointer into it is (ResourceTable).
 class XmlNode {
  public:
   XmlNode() = default;

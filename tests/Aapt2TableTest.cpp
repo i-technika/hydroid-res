@@ -18,6 +18,7 @@
 
 #include "CaseRuns.h"
 #include "Framework.h"
+#include "HrtFile.h"
 #include "TempDir.h"
 #include "hydroid/res/ResourceTable.h"
 
@@ -263,7 +264,8 @@ const std::map<std::string, OtherWords, std::less<>> kOtherWords = {
 
 // Small res/ folders, many of which aapt2 rejects: hydroid must reject the same, for the same
 // reason, and dump the others the same. A case of the package android is loaded as the framework
-// is, and one that names what is in it is loaded after framework/res. The golden file does not
+// is, and one that names what is in it is loaded after framework/res. A .hrt file of each that
+// loads dumps the same. The golden file does not
 // say on what line an error is, as hydroid's is not always aapt2's (Diagnostic). Of a folder aapt2
 // takes, it prints errors for strings too large for an APK, and hydroid as many (#385).
 TEST(Aapt2Table, CasesLikeAapt2) {
@@ -344,6 +346,11 @@ TEST(Aapt2Table, CasesLikeAapt2) {
     const std::string difference =
         firstDifference(runs.in(c.at("aapt2")), dumpOf(*table.package(package)));
     EXPECT_TRUE(difference.empty()) << difference;
+    ResourceTable read = c.value("framework", false) ? frameworkTable() : ResourceTable();
+    ASSERT_NO_FATAL_FAILURE(test::addThroughHrt(read, *table.package(package), dir));
+    const std::string changed =
+        firstDifference(runs.in(c.at("aapt2")), dumpOf(*read.package(package)));
+    EXPECT_TRUE(changed.empty()) << "of the .hrt file: " << changed;
   }
   EXPECT_GT(rejected.size(), 50u);
   EXPECT_GT(tooLarge, 10u);

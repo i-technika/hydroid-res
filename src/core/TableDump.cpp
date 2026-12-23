@@ -157,11 +157,11 @@ class ValuePrinter {
       case ValueKind::AttrRef: p_.print("?" + refName(v.ref())); break;
       case ValueKind::String: {
         // aapt2 reads a string that starts with res/ back from an APK as a file, but in a string.
-        const std::string& s = package_.strings[v.index()];
+        const std::string_view s = package_.strings[v.index()];
         if (type_ != ResType::String && s.rfind("res/", 0) == 0) {
           file(s);
         } else {
-          p_.print("\"" + s + "\"");
+          p_.print("\"").print(s).print("\"");
         }
         break;
       }
@@ -226,7 +226,7 @@ class ValuePrinter {
         }
         break;
       case ValueKind::Array: {
-        const std::vector<Value>& items = package_.arrays[v.index()].items;
+        const List<Value>& items = package_.arrays[v.index()].items;
         p_.print("[");
         for (size_t i = 0; i < items.size(); i++) {
           if (i != 0 && i % 4 == 0) p_.println().print(" ");
@@ -289,8 +289,8 @@ class ValuePrinter {
 
   // A file as aapt2 reads it back from an APK: XML or PNG by the end of its path, whatever it
   // compiled, and neither in raw/.
-  void file(const std::string& path) {
-    p_.print("(file) " + path);
+  void file(std::string_view path) {
+    p_.print("(file) ").print(path);
     if (type_ == ResType::Raw) return;
     const auto endsWith = [&](std::string_view end) {
       return path.size() >= end.size() &&

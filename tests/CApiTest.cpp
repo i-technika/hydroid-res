@@ -180,8 +180,8 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
   ASSERT_EQ(static_cast<int>(got.kind), static_cast<int>(want.kind()));
   uint32_t data = 0;
   uint8_t format = 0;
-  const std::string* string = nullptr;
-  const std::string* source = nullptr;
+  const Text* string = nullptr;
+  const Text* source = nullptr;
   std::vector<uint32_t> part;
   switch (want.kind()) {
     case ValueKind::Reference:
@@ -208,13 +208,14 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
       string = &package.files[want.index()].path;
       format = static_cast<uint8_t>(package.files[want.index()].type);
       source = &package.files[want.index()].source;
-      part = package.files[want.index()].inlined;
+      part.assign(package.files[want.index()].inlined.begin(),
+                  package.files[want.index()].inlined.end());
       break;
     default: break;
   }
   EXPECT_EQ(got.data, data);
   EXPECT_EQ(got.format, format);
-  const auto expectText = [](const char* text, size_t length, const std::string* expected) {
+  const auto expectText = [](const char* text, size_t length, const Text* expected) {
     if (expected) {
       ASSERT_NE(text, nullptr);
       EXPECT_EQ(std::string(text, length), *expected);
@@ -280,6 +281,39 @@ TEST(CApi, SaysWhyAPackageFailed) {
   const std::string missing = (dir.path() / "missing").u8string();
   EXPECT_EQ(hydroid_res_table_add_package(c.table, missing.c_str(), "com.other", 0x7e), 0);
   EXPECT_NE(std::string(hydroid_res_table_error(c.table)), "");
+}
+
+// A package from a .hrt file is the one of the folder, and one that is not whole is an error, which
+// leaves the table as it was.
+TEST(CApi, LoadsAHrtFile) {
+  TempDir dir;
+  ResourceTable table;
+  ASSERT_TRUE(table.addPackage(HYDROID_TABLE_RES_DIR, kTablePackage, kAppPackageId));
+  const std::string_view bytes = toHrt(*table.package(kTablePackage));
+  dir.write("한글.hrt", bytes);
+  dir.write("cut.hrt", bytes.substr(0, bytes.size() - 1));
+  const std::string whole = (dir.path() / std::filesystem::u8path("한글.hrt")).u8string();
+  const std::string cut = (dir.path() / "cut.hrt").u8string();
+
+  CTable c;  // after `dir`, whose files it has mapped
+  EXPECT_EQ(hydroid_res_table_add_hrt(c.table, cut.c_str()), 0);
+  const std::string error = hydroid_res_table_error(c.table);
+  EXPECT_NE(error.find("cut.hrt: the .hrt file is damaged: its size is wrong\n"), std::string::npos)
+      << error;
+  EXPECT_EQ(hydroid_res_table_add_hrt(c.table, "\xff"), 0);
+  EXPECT_STRNE(hydroid_res_table_error(c.table), "");
+  EXPECT_EQ(hydroid_res_table_find(c.table, "@string/app_name", kTablePackage), 0u);
+
+  ASSERT_EQ(hydroid_res_table_add_hrt(c.table, whole.c_str()), 1)
+      << hydroid_res_table_error(c.table);
+  EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  const uint32_t id = hydroid_res_table_find(c.table, "@raw/data", kTablePackage);
+  EXPECT_EQ(id, table.find(kTablePackage, ResType::Raw, "data").value());
+  const CResources r(c.table);
+  hydroid_res_value value;
+  ASSERT_EQ(hydroid_res_resources_value(r.resources, id, &value, nullptr), 1);
+  EXPECT_EQ(source(value), "raw/data.bin");
+  EXPECT_STREQ(value.string, "res/raw/data.bin");
 }
 
 // A folder that loads can have something to tell too, given in the form of the errors: its strings

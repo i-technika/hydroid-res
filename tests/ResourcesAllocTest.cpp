@@ -22,6 +22,7 @@
 #include "hydroid/res/ConfigParser.h"
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/Resources.h"
+#include "hydroid/res/Theme.h"
 #include "hydroid_res.h"
 
 namespace {
@@ -30,6 +31,7 @@ namespace {
 std::atomic<bool> counting{false};
 std::atomic<long> allocations{0};
 std::atomic<long> failing{-1};
+std::atomic<size_t> allocatedBytes{0};  // of all those counted, freed since or not
 
 // pugixml's allocations, which it makes with malloc but for these (#263): counted while
 // `counting`, apart from operator new's, and the one of the count `pugiFailing` given no memory,
@@ -61,7 +63,10 @@ void pugiDeallocate(void* p) { std::free(p); }
 #endif
 
 HYDROID_OUT_OF_LINE void* operator new(std::size_t size) {
-  if (counting.load() && allocations.fetch_add(1) == failing.load()) throw std::bad_alloc();
+  if (counting.load()) {
+    if (allocations.fetch_add(1) == failing.load()) throw std::bad_alloc();
+    allocatedBytes += size;
+  }
   if (void* p = std::malloc(size == 0 ? 1 : size)) return p;
   throw std::bad_alloc();
 }
@@ -88,6 +93,7 @@ long allocationsOf(F&& f, long failAt = -1) {
     }
   } stop;
   allocations = 0;
+  allocatedBytes = 0;
   failing = failAt;
   counting = true;
   f();
@@ -247,6 +253,85 @@ TEST(ResourcesAllocations, OnlyTheDeviceChangingAllocatesNothingAfterATableChang
     EXPECT_EQ(allocationsOf([&] { resources.setConfiguration(night, frKo); }), 0);
     EXPECT_EQ(allocationsOf([&] { resources.setConfiguration(day, frKo); }), 0);
   }
+}
+
+// A res/ folder of `count` styles, S0 and so on, each with an item of its own, <attr> a0 and so on,
+// and each after the first the child of the one before.
+void writeStyleChain(const TempDir& dir, int count) {
+  std::string xml = "<resources>";
+  for (int i = 0; i < count; i++) {
+    const std::string n = std::to_string(i);
+    xml += "<attr name=\"a" + n + "\"/><style name=\"S" + n + "\" parent=\"" +
+           (i == 0 ? "" : "S" + std::to_string(i - 1)) + "\"><item name=\"a" + n + "\">" + n +
+           "</item></style>";
+  }
+  dir.write("values/v.xml", xml + "</resources>");
+}
+
+// A style at the end of a long chain of parents takes memory by the length of the chain, not by its
+// square, as each of them kept with all it inherits would: 257 MB of this one (#415).
+TEST(ResourcesAllocations, AStyleOfALongChainTakesMemoryByItsLength) {
+  constexpr int kStyles = 4000;
+  TempDir dir;
+  writeStyleChain(dir, kStyles);
+  ResourceTable table;
+  REQUIRE_COUNTED(allocationsOf(
+      [&] { ASSERT_TRUE(table.addPackage(dir.path(), "com.example", kAppPackageId)); }));
+  const ResId last =
+      table.find("com.example", ResType::Style, "S" + std::to_string(kStyles - 1)).value_or(0);
+  const Resources resources(table);
+  Theme theme(resources);
+  bool applied = false;
+  allocationsOf([&] { applied = theme.applyStyle(last, true); });
+  EXPECT_TRUE(applied);
+  EXPECT_LT(allocatedBytes.load(), size_t{16} << 20);
+  for (const int i : {0, 1, kStyles / 2, kStyles - 1}) {
+    const std::optional<ResolvedValue> v =
+        theme.attr(table.find("com.example", ResType::Attr, "a" + std::to_string(i)).value_or(0));
+    ASSERT_TRUE(v) << i;
+    EXPECT_EQ(v->value.intValue(), i);
+  }
+}
+
+// An allocation that fails on the way through a long chain leaves what is right to keep: the same
+// call again gives the style all it has.
+TEST(ResourcesAllocations, AFailedAllocationInALongChainLeavesNothingWrong) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  constexpr int kStyles = 450;
+  TempDir dir;
+  writeStyleChain(dir, kStyles);
+  ResourceTable table;
+  REQUIRE_COUNTED(allocationsOf(
+      [&] { ASSERT_TRUE(table.addPackage(dir.path(), "com.example", kAppPackageId)); }));
+  std::vector<ResId> attrs;
+  for (int i = 0; i < kStyles; i++) {
+    attrs.push_back(table.find("com.example", ResType::Attr, "a" + std::to_string(i)).value_or(0));
+  }
+  const ResId last =
+      table.find("com.example", ResType::Style, "S" + std::to_string(kStyles - 1)).value_or(0);
+  // Not each of the more than a thousand, which all take the same few ways.
+  long failed = 0;
+  for (long failAt = 0;; failAt += 7) {
+    const Resources resources(table);
+    Theme theme(resources);
+    bool threw = false;
+    try {
+      allocationsOf([&] { theme.applyStyle(last, true); }, failAt);
+    } catch (const std::bad_alloc&) {
+      threw = true;
+    }
+    if (!threw) break;
+    failed++;
+    ASSERT_TRUE(theme.applyStyle(last, true)) << failAt;
+    const TypedArray array = obtainStyledAttributes(theme, nullptr, attrs);
+    for (size_t i = 0; i < attrs.size(); i++) {
+      ASSERT_EQ(array.getInt(i), static_cast<int32_t>(i)) << failAt;
+    }
+  }
+  EXPECT_GT(failed, 100);
+#endif
 }
 
 // For each allocation of a setConfiguration that chooses a locale, a call in which it fails:
@@ -465,6 +550,56 @@ TEST(ResourcesAllocations, AFailedAllocationAsAPackageLoadsThrows) {
     for (const auto& [name, id] : names) EXPECT_EQ(table.find(name), id) << name;
   }
   // addPackage recovers from none.
+  EXPECT_EQ(threw, all);
+#endif
+}
+
+// And addHrt, for each allocation it makes, failing it: the table is as it was, and takes the file
+// after.
+TEST(ResourcesAllocations, AddHrtThatFailsLeavesTheTableAsItWas) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  const std::filesystem::path lib = writePackage(dir, {}, "com.example.lib");
+  dir.write("app/values/v.xml",
+            "<resources><string name='a'>@*com.example.lib:string/where</string></resources>");
+  dir.write("app/layout/main.xml", "<a b='1'><c>text</c></a>");
+  const std::filesystem::path file = dir.path() / "app.hrt";
+  ResourceTable first;
+  ASSERT_TRUE(first.addPackage(lib, "com.example.lib", 0x7e));
+  {
+    ResourceTable compiled = first;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(compiled.addPackage(dir.path() / "app", "com.example", kAppPackageId, &errors))
+        << errors.at(0);
+    const std::string_view bytes = toHrt(*compiled.package("com.example"));
+    dir.write("app.hrt", bytes);
+  }
+  long all = 0;
+  {
+    ResourceTable table = first;
+    bool added = false;
+    all = allocationsOf([&] { added = table.addHrt(file); });
+    ASSERT_TRUE(added);
+  }
+  REQUIRE_COUNTED(all);
+  long threw = 0;
+  for (long failAt = 0; failAt < all; failAt++) {
+    SCOPED_TRACE(failAt);
+    ResourceTable table = first;
+    const uint64_t revision = table.revision();
+    try {
+      allocationsOf([&] { table.addHrt(file); }, failAt);
+    } catch (const std::bad_alloc&) {
+      threw++;
+    }
+    ASSERT_EQ(table.packages().size(), 1u);
+    EXPECT_EQ(table.revision(), revision);
+    EXPECT_FALSE(table.find("com.example:string/a"));
+    ASSERT_TRUE(table.addHrt(file));
+    EXPECT_TRUE(table.find("com.example:string/a"));
+  }
   EXPECT_EQ(threw, all);
 #endif
 }
