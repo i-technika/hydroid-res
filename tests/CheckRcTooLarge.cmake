@@ -33,7 +33,7 @@ function(check expected told)
   endif()
 endfunction()
 
-set(dump "Package name=com.example id=7f
+set(of_dump "Package name=com.example id=7f
   type string id=01 entryCount=1
     resource 0x7f010000 string/s
       () \"STRING_TOO_LARGE\"
@@ -41,18 +41,18 @@ set(dump "Package name=com.example id=7f
     resource 0x7f020000 xml/a
       () (file) res/xml/a.xml type=XML
 ")
-set(pick "locale ()
+set(of_pick "locale ()
 resource 0x7f010000 string/s () \"STRING_TOO_LARGE\"
 resource 0x7f020000 xml/a () (file) res/xml/a.xml type=XML
 ")
-set(xmltree "# res/xml/a.xml\nE: a (line=1)\n")
+set(of_xmltree "# res/xml/a.xml\nE: a (line=1)\n")
 foreach(command IN ITEMS dump pick xmltree)
   set(args ${command} "${DIR}/app")
   if(command STREQUAL "pick")
     list(APPEND args port)
   endif()
-  check("${${command}}" "app" ${args})
-  check("${${command}}" "framework;app" ${args} --framework "${DIR}/framework")
+  check("${of_${command}}" "app" ${args})
+  check("${of_${command}}" "framework;app" ${args} --framework "${DIR}/framework")
 endforeach()
 # The framework as the folder itself.
 check("Package name=android id=01
