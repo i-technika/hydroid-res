@@ -75,8 +75,8 @@ struct ResolvedValue {
 //
 // Every member may be called from any thread at any time, but not while the table changes. A
 // candidate it returns, or a ResolvedValue points to, is of the table: it stays what it is as the
-// configuration changes, and goes as the table's own entries do, when the table changes: when it
-// adds a package, or is assigned or moved from (its revision, ResourceTable.h).
+// configuration changes and the table adds packages, though another may be picked then
+// (generation()), and is good for as long as any pointer into the table (ResourceTable).
 class Resources {
  public:
   // For `table`, which must outlive this, and the default configuration, which takes the values

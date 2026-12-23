@@ -15,8 +15,9 @@
 // What the parts of a Package (ResourceTable.h) are held by. A package is one piece of memory,
 // which a .hrt file has as it is, so that one is used where it is mapped, with nothing read out of
 // it (ResourceTable::addHrt). Its strings and lists are in that piece too, each named by how far
-// it is from what names it, and so none of these can be made or copied, only read, where it is: a
-// reference to one is good for as long as a pointer into the table (ResourceTable::package).
+// it is from what names it, and so none of these but OptionalValue can be made or copied, only
+// read, where it is: a reference to one is good for as long as a pointer into the table
+// (ResourceTable).
 
 namespace hydroid::res {
 
@@ -59,7 +60,9 @@ class Text {
 
 HYDROID_RES_API std::ostream& operator<<(std::ostream& os, const Text& text);
 
-// A list of a package, read as a const std::vector is.
+// A list of a package. Of a const std::vector it has the functions below, and no others. Two are
+// not compared, only one with a std::vector after it. A copy, where the elements can be copied, is
+// std::vector<T>(list.begin(), list.end()).
 template <typename T>
 class List {
  public:
@@ -133,8 +136,8 @@ class ConfigRef {
   int32_t offset_;  // from this to the Config
 };
 
-// A Value or none, read as a const std::optional<Value> is, which has no layout of its own to put
-// in a file.
+// A Value or none, in place of a std::optional<Value>, whose layout is not the same everywhere, as
+// that of a file must be. Of that it has the functions below, and no others.
 class OptionalValue {
  public:
   bool has_value() const { return has_; }

@@ -28,7 +28,7 @@ constexpr char kHrtMagic[8] = {'\x89', 'H', 'R', 'T', '\r', '\n', '\x1a', '\n'};
 
 // A package that this one was compiled with, and names something of.
 struct Dependency {
-  uint64_t hash;  // the ImageHeader::hash of it
+  alignas(8) uint64_t hash;  // the ImageHeader::hash of it
   Text name;
   uint8_t id;
 };
@@ -36,8 +36,8 @@ struct Dependency {
 struct ImageHeader {
   char magic[8];
   uint32_t version;
-  uint32_t size;  // of it all
-  uint64_t hash;  // the xxh64 of all that follows it
+  uint32_t size;             // of it all
+  alignas(8) uint64_t hash;  // the xxh64 of all that follows it
   uint32_t flags;
   List<Config> configs;  // of the candidates, each once
   List<Dependency> dependencies;
@@ -50,7 +50,8 @@ constexpr uint32_t kLeftAndroidAlone = 1;
 // Where the hash starts.
 constexpr size_t kHashedFrom = 24;
 
-// What a file has must be laid out alike by every compiler.
+// What a file has must be laid out alike by every compiler. 32-bit x86 Linux aligns a uint64_t of a
+// struct to 4 bytes, but for the alignas above.
 static_assert(std::is_standard_layout_v<ImageHeader> && sizeof(ImageHeader) == 136 &&
               alignof(ImageHeader) == 8 && offsetof(ImageHeader, flags) == kHashedFrom &&
               offsetof(ImageHeader, package) == 44);

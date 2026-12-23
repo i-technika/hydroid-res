@@ -52,7 +52,8 @@ class Value {
 };
 
 // A string, a list and a Config of the package, each held as how far it is from the field:
-// Text reads as a std::string_view, List<T> as a const std::vector<T>, ConfigRef as a const Config&
+// Text reads as a std::string_view, ConfigRef as a const Config&, and List<T> has, of a const
+// std::vector<T>, only the functions that Packed.h declares
 struct Candidate { ConfigRef config; Value value; };  // Config is the next section
 
 struct Entry {
