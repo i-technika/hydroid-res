@@ -65,7 +65,8 @@ foreach(device IN ITEMS port ko-rKR-land-night-xhdpi)
   endif()
 endforeach()
 
-# Every file of the APK but the XML ones, whole.
+# Every file of the APK but the XML ones, whole. All that is in xml/ is one, though aapt2 says so
+# only of those named .xml.
 set(table "${DIR}/table.hrt")
 run(0 compile "${TABLE_RES}" -o "${table}" --files "${DIR}/files" --framework "${framework}"
   com.itechnika.hydroid.table)
@@ -74,7 +75,7 @@ expect_golden("${TABLE_GOLDEN}")
 string(REGEX MATCHALL "\\(file\\) res/[^\n]+" files "${out}")
 set(expected "")
 foreach(file IN LISTS files)
-  if(NOT file MATCHES " type=XML$")
+  if(NOT file MATCHES " type=XML$" AND NOT file MATCHES " res/xml/")
     string(REGEX REPLACE "^\\(file\\) (res/[^ ]+).*$" "\\1" path "${file}")
     list(APPEND expected "${path}")
   endif()

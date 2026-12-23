@@ -132,8 +132,8 @@ void expectSame(const ResourceTable& direct, const ResourceTable& read,
   Resources ofRead(read);
   for (const char* device : devices) {
     SCOPED_TRACE(device);
-    ofDirect.setConfiguration(*parseConfig(device));
-    ofRead.setConfiguration(*parseConfig(device));
+    ofDirect.setConfiguration(parseConfig(device).value());
+    ofRead.setConfiguration(parseConfig(device).value());
     for (size_t i = 0; i < direct.packages().size(); i++) {
       EXPECT_TRUE(picksOf(ofDirect, direct.packages()[i]) == picksOf(ofRead, read.packages()[i]))
           << direct.packages()[i].name;
@@ -176,10 +176,10 @@ TEST(Hrt, GoldenTablesReadBackTheSame) {
     Resources ofDirect(direct);
     Resources ofRead(read);
     for (const char* device : {"", "ko-rKR-land-night-xhdpi", "en-rGB-sw600dp-ldpi-v30",
-                               "ar-rEG-ldrtl-watch-round-tvdpi"}) {
+                               "ar-rEG-ldrtl-round-watch-tvdpi"}) {
       SCOPED_TRACE(device);
-      ofDirect.setConfiguration(*parseConfig(device));
-      ofRead.setConfiguration(*parseConfig(device));
+      ofDirect.setConfiguration(parseConfig(device).value());
+      ofRead.setConfiguration(parseConfig(device).value());
       EXPECT_TRUE(picksOf(ofDirect, a) == picksOf(ofRead, b));
     }
   }
