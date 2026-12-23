@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "CaseRuns.h"
 #include "Framework.h"
 #include "TempDir.h"
 #include "hydroid/res/ResourceTable.h"
@@ -23,6 +24,7 @@
 namespace hydroid::res {
 namespace {
 
+using test::CaseRuns;
 using test::frameworkTable;
 using test::TempDir;
 
@@ -262,20 +264,23 @@ const std::map<std::string, OtherWords, std::less<>> kOtherWords = {
 // Small res/ folders, many of which aapt2 rejects: hydroid must reject the same, for the same
 // reason, and dump the others the same. A case of the package android is loaded as the framework
 // is, and one that names what is in it is loaded after framework/res. The golden file does not
-// say on what line an error is, as hydroid's is not always aapt2's (Diagnostic).
+// say on what line an error is, as hydroid's is not always aapt2's (Diagnostic). Of a folder aapt2
+// takes, it prints errors for strings too large for an APK, and hydroid as many (#385).
 TEST(Aapt2Table, CasesLikeAapt2) {
   const nlohmann::json golden = nlohmann::json::parse(readFile(HYDROID_AAPT2_TABLE_CASES));
+  const CaseRuns runs(golden);
   const LoadOptions options{golden.at("flags").get<std::map<std::string, bool>>()};
   std::set<std::string, std::less<>> rejected;
   // The cases whose error from aapt2 runs on to more lines.
   std::set<std::string, std::less<>> longer;
+  size_t tooLarge = 0;
   ASSERT_GT(golden.at("cases").size(), 150u);
   for (const nlohmann::json& c : golden.at("cases")) {
     const std::string name = c.at("name").get<std::string>();
     SCOPED_TRACE(name);
     TempDir dir;
     for (const auto& [path, content] : c.at("files").items()) {
-      dir.write("res/" + path, content.get<std::string>());
+      dir.write("res/" + path, runs.in(content));
     }
     std::filesystem::create_directories(dir.path() / "res");
     const std::string package =
@@ -325,11 +330,23 @@ TEST(Aapt2Table, CasesLikeAapt2) {
       ADD_FAILURE() << "aapt2 takes it, hydroid rejects it:" << errorsOf(errors);
       continue;
     }
+    const size_t expected = c.value("too_large", size_t{0});
+    tooLarge += expected;
+    EXPECT_EQ(errors.size(), expected) << errorsOf(errors);
+    for (const Diagnostic& d : errors) {
+      EXPECT_EQ(d.message.rfind("string too large to encode using UTF-8 written instead as "
+                                "'STRING_TOO_LARGE'",
+                                0),
+                0u)
+          << d;
+      EXPECT_GT(d.line, 0) << d;
+    }
     const std::string difference =
-        firstDifference(c.at("aapt2").get<std::string>(), dumpOf(*table.package(package)));
+        firstDifference(runs.in(c.at("aapt2")), dumpOf(*table.package(package)));
     EXPECT_TRUE(difference.empty()) << difference;
   }
   EXPECT_GT(rejected.size(), 50u);
+  EXPECT_GT(tooLarge, 10u);
   // aapt2 prints the string these errors are about on the line after, which gen_aapt2_table.py
   // keeps, so that hydroid's words are compared to the string too (#152).
   for (const char* name : {"string-apostrophe", "string-apostrophe-error-words",
