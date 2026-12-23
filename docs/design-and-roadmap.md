@@ -245,7 +245,7 @@ Once a candidate is picked, references are followed to the end, and attribute va
 
 - `@type/name`: resolved again in the table. A reference may point to another reference, so this repeats. Cycles are ended as Android's `AssetManager2::ResolveReference` ends them, by a limit on the number of steps (twenty after the first reference) and by checking whether a resource names itself; the value is then the reference it stopped at. There is no visited set.
 - `@android:type/name`: looked up in the framework package (0x01).
-- `?attr/name`, `?android:attr/name`: looked up in the current Theme, and if the value found is another reference, the rules above repeat.
+- `?attr/name`, `?android:attr/name`: looked up in the current Theme, and if the value found is another reference, the rules above repeat. If following an `@` reference ends at a `?attr/`, it stops there, as Android does.
 - `@null` is an empty value, and `@+id/name` is registered as an entry of the id type at load.
 
 **The framework resource bundle.** Most of an app's resources lean on `@android:` and `?android:attr/`, so all of AOSP's `frameworks/base/core/res/res`, translations and images too, is in the repository's `framework/` (android17-release, 11,201 files, about 62 MB), and `ResourceTable::addFramework` reads it. The ids are those of the `android.jar` of android-37.0. AOSP is under Apache 2.0, so it can be bundled; the notice is `framework/NOTICE`. The `app:` attributes and themes of AppCompat and Material Components are added later, as packages of their own.
@@ -264,7 +264,7 @@ Once a candidate is picked, references are followed to the end, and attribute va
 1. An attribute written directly in the layout XML
 2. The `style="@style/X"` of that element
 3. defStyleAttr: the style that attribute (say `?android:attr/textViewStyle`) points to in the theme
-4. defStyleRes: only when 3 is 0 or not in the theme
+4. defStyleRes: only when 3 is 0, not in the theme, or points to no style (or other bag, such as an array) in the table
 5. The same attribute directly in the theme
 
 A value found is resolved through the theme if it is `?attr`, and through the table if it is `@`, and then put in the TypedArray. Attributes a view handles by itself, such as `android:textAppearance`, are implemented on the view's side, at a lower priority than direct attributes.

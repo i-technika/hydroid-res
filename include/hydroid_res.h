@@ -166,8 +166,8 @@ typedef enum hydroid_res_value_kind {
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
  *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
  *     XML, 2 a PNG. `source` is its file in the res/ folder that a hydroid_res_table_add_ function
- *     read for the package of `id` (its high byte), or from
- *     hydroid_res_resources_resolved_value for that of `resolved_id`: the folder and name in UTF-8
+ *     read for the package of the resource (the high byte of its id), which is `resolved_id` from
+ *     a function that gives one, and else `id`: the folder and name in UTF-8
  *     with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined
  *     to that folder. `inlined`, `inlined_count` numbers, says which part of that file the value
  *     is: NULL and 0 for all of it. Otherwise it is only the XML that an <aapt:attr> of the file
@@ -312,7 +312,8 @@ typedef struct hydroid_res_attribute {
 typedef struct hydroid_res_attribute_set {
   const hydroid_res_attribute* attributes; /* may be NULL when `count` is 0 */
   size_t count;
-  /* What style="" is: a REFERENCE to a style, or an ATTR_REF. Any other value for none. */
+  /* What style="" is: a REFERENCE to a style, or an ATTR_REF. For none, a NULL, or any other value
+   * that can be written. */
   hydroid_res_value style;
   uint32_t source; /* the resource of the file, @layout/x, or 0 */
 } hydroid_res_attribute_set;
@@ -335,10 +336,11 @@ typedef struct hydroid_res_typed_array hydroid_res_typed_array;
  * hydroid_res_table_styleable gives; `attrs` may be NULL when `attr_count` is 0. As
  * hydroid::res::obtainStyledAttributes: of each the first there is of that in `set`, which may be
  * NULL; the style of `set`; the style the theme gives the attribute `def_style_attr`, or without
- * one the style `def_style_res`, both 0 for none; and the theme's. NULL if there was no memory for
- * it, or if `set` has an attribute or a style of a kind that cannot be written, or a REFERENCE or
- * ATTR_REF to 0. `set` is not needed once it returns. `generation` is as
- * hydroid_res_resources_value has it, and is left as it was if NULL is returned. */
+ * one, or another resource with items, as an array, the style `def_style_res`, both 0 for none; and
+ * the theme's. NULL if there was no memory for it, or if `set` has an attribute or a style of a
+ * kind that cannot be written, or a REFERENCE or ATTR_REF to 0. `set` is not needed once it
+ * returns. `generation` is as hydroid_res_resources_value has it, and is left as it was if NULL is
+ * returned. */
 HYDROID_RES_API hydroid_res_typed_array* hydroid_res_obtain_styled_attributes(
     const hydroid_res_theme* theme, const hydroid_res_attribute_set* set, const uint32_t* attrs,
     size_t attr_count, uint32_t def_style_attr, uint32_t def_style_res, uint32_t* generation);
@@ -364,10 +366,11 @@ HYDROID_RES_API int hydroid_res_typed_array_value(const hydroid_res_typed_array*
 
 /* The value at `index` as one type, into `out`, as Android's TypedArray and TypedArray of
  * hydroid/res/Theme.h convert it. 1 if it is one; 0 if there is none, or it is none of that type,
- * and `out` is left as it was, so that what it held is the default:
+ * or, of _float alone, there was no memory to read a text, and `out` is left as it was, so that
+ * what it held is the default:
  *   - int: a whole number, a bool (-1 for true), a color, or a text that is a whole number.
  *   - integer: as int, but no text.
- *   - bool: 1 or 0, of any value.
+ *   - bool: 1 or 0, of any value but EMPTY and a text that is empty, which are none.
  *   - float: a number, or a text that is one.
  *   - color: 0xAARRGGBB.
  *   - dimension: in pixels, _pixel_offset with the fraction cut off, and _pixel_size rounded, to 1
