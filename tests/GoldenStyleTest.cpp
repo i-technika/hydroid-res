@@ -252,7 +252,8 @@ std::map<std::string, AttributeSet> goldenViews() {
 // What the get functions give of the value, compared with `golden`, as StyleDumpTest writes it:
 // "boolean=true int=1 ... string=...", without those that give their default or throw.
 void compareConverted(Comparison& comparison, const std::string& where, std::string golden,
-                      const TypedArray& array, size_t i, const DisplayMetrics& metrics) {
+                      const TypedArray& array, size_t i, const Theme& theme,
+                      const DisplayMetrics& metrics) {
   std::map<std::string, std::string> android;
   const size_t string = golden.find("string=");
   if (string != std::string::npos) {
@@ -301,12 +302,8 @@ void compareConverted(Comparison& comparison, const std::string& where, std::str
   const std::optional<ResId> resource = array.getResourceId(i);
   check("resource", resource ? std::make_optional(nameOf(*resource)) : std::nullopt);
   const ValueKind kind = array[i].value.value.kind();
-  // A color that is a file is a <selector>, which is step 8 (#100).
-  if (kind != ValueKind::File) {
-    const std::optional<uint32_t> color = array.getColor(i);
-    check("color",
-          integer(color ? std::make_optional(static_cast<int32_t>(*color)) : std::nullopt));
-  }
+  const std::optional<uint32_t> color = array.getColor(i, theme);
+  check("color", integer(color ? std::make_optional(static_cast<int32_t>(*color)) : std::nullopt));
   // Android makes a text of a value that is none, too.
   const std::optional<std::string_view> text = array.getString(i);
   if (text) {
@@ -356,7 +353,8 @@ void compareView(Comparison& comparison, const std::string& where, const json& g
     comparison.same(at + " hasValueOrEmpty", converted.contains(name) ? "true" : "false",
                     array.hasValueOrEmpty(i) ? "true" : "false");
     if (converted.contains(name)) {
-      compareConverted(comparison, at, converted.at(name).get<std::string>(), array, i, metrics);
+      compareConverted(comparison, at, converted.at(name).get<std::string>(), array, i, theme,
+                       metrics);
     }
   }
 }

@@ -198,8 +198,9 @@ class TypedArray {
 // no value and ends the search: a view with android:background="@null" has none, whatever its style
 // says. `attrs` may be in any order, as that of a <declare-styleable> is (StyleableDecl). Android's
 // must be in that of their ids, and it finds only some of others. Resources.obtainAttributes, of a
-// view without a theme, is this of a Theme with no style. `generation`, if given, is set to the
-// generation of the Resources the values are of.
+// view without a theme, is this of a Theme with no style and of a `set` with no `style`, which it
+// does not look at. `generation`, if given, is set to the generation of the Resources the values
+// are of.
 HYDROID_RES_API TypedArray obtainStyledAttributes(const Theme& theme, const AttributeSet* set,
                                                   const std::vector<ResId>& attrs,
                                                   ResId defStyleAttr = 0, ResId defStyleRes = 0,
