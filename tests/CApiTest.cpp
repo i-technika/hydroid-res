@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -910,6 +911,69 @@ TEST(CApi, GivesTheAttributesOfAView) {
       hydroid_res_obtain_styled_attributes(t.theme, nullptr, nullptr, 0, 0, 0, nullptr));
   ASSERT_NE(empty.array, nullptr);
   EXPECT_EQ(hydroid_res_typed_array_length(empty.array), 0u);
+}
+
+TEST(CApi, HasNoValuePastTheEndOfAnArray) {
+  const ThemedApp app;
+  CResources r(app.table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  const uint32_t attr = app.id("@attr/b");
+  // Of a theme with no style, so with no value; with one; and of no attribute.
+  const CTypedArray none(
+      hydroid_res_obtain_styled_attributes(t.theme, nullptr, &attr, 1, 0, 0, nullptr));
+  ASSERT_EQ(hydroid_res_theme_apply_style(t.theme, app.id("@style/T"), 0), 1);
+  const CTypedArray one(
+      hydroid_res_obtain_styled_attributes(t.theme, nullptr, &attr, 1, 0, 0, nullptr));
+  const CTypedArray empty(
+      hydroid_res_obtain_styled_attributes(t.theme, nullptr, nullptr, 0, 0, 0, nullptr));
+  ASSERT_NE(none.array, nullptr);
+  ASSERT_NE(one.array, nullptr);
+  ASSERT_NE(empty.array, nullptr);
+
+  EXPECT_EQ(hydroid_res_typed_array_index_count(none.array), 0u);
+  EXPECT_EQ(hydroid_res_typed_array_index(none.array, 0), 1u);
+  EXPECT_EQ(hydroid_res_typed_array_index(one.array, 0), 0u);
+  EXPECT_EQ(hydroid_res_typed_array_index(one.array, 1), 1u);
+  EXPECT_EQ(hydroid_res_typed_array_index(one.array, SIZE_MAX), 1u);
+  EXPECT_EQ(hydroid_res_typed_array_index(empty.array, 0), 0u);
+
+  const hydroid_res_display_metrics m = {1, 1, 160};
+  for (const auto& [array, index] :
+       {std::pair<const hydroid_res_typed_array*, size_t>{one.array, 1},
+        {one.array, SIZE_MAX},
+        {empty.array, 0}}) {
+    SCOPED_TRACE(index);
+    hydroid_res_value v{};
+    v.kind = HYDROID_RES_VALUE_INT;
+    v.data = 5;
+    uint32_t id = 5;
+    uint32_t source = 5;
+    EXPECT_EQ(hydroid_res_typed_array_value(array, index, &v, &id, &source), 0);
+    EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
+    EXPECT_EQ(v.data, 0u);
+    EXPECT_EQ(id, 0u);
+    EXPECT_EQ(source, 0u);
+    EXPECT_EQ(hydroid_res_typed_array_value(array, index, &v, nullptr, nullptr), 0);
+
+    int32_t i = 5;
+    EXPECT_EQ(hydroid_res_typed_array_int(array, index, &i), 0);
+    EXPECT_EQ(hydroid_res_typed_array_integer(array, index, &i), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_offset(array, index, &m, &i), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_size(array, index, &m, &i), 0);
+    EXPECT_EQ(hydroid_res_typed_array_layout_dimension(array, index, &m, &i), 0);
+    EXPECT_EQ(i, 5);
+    int b = 5;
+    EXPECT_EQ(hydroid_res_typed_array_bool(array, index, &b), 0);
+    EXPECT_EQ(b, 5);
+    float f = 5;
+    EXPECT_EQ(hydroid_res_typed_array_float(array, index, &f), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension(array, index, &m, &f), 0);
+    EXPECT_EQ(hydroid_res_typed_array_fraction(array, index, 1, 1, &f), 0);
+    EXPECT_EQ(f, 5.0f);
+    uint32_t color = 5;
+    EXPECT_EQ(hydroid_res_typed_array_color(array, index, &color), 0);
+    EXPECT_EQ(color, 5u);
+  }
 }
 
 // All that may be done with an array whose table has changed or gone.

@@ -253,9 +253,12 @@ res::DisplayMetrics fromC(const hydroid_res_display_metrics& m) {
   return {m.density, m.scaled_density, m.xdpi};
 }
 
-// Writes what a get function of TypedArray gave to `out`, if it is there.
-template <typename T, typename U>
-int give(const std::optional<T>& value, U* out) {
+// Writes what `get`, a get function of TypedArray, gives for `index` and `args` to `out`, if there
+// is one, which TypedArray itself does not check `index` for.
+template <typename U, typename Get, typename... Args>
+int give(const hydroid_res_typed_array* array, size_t index, U* out, Get get, const Args&... args) {
+  if (index >= array->array.size()) return 0;
+  const auto value = (array->array.*get)(index, args...);
   if (!value) return 0;
   *out = *value;
   return 1;
@@ -534,11 +537,18 @@ size_t hydroid_res_typed_array_index_count(const hydroid_res_typed_array* array)
 }
 
 size_t hydroid_res_typed_array_index(const hydroid_res_typed_array* array, size_t at) {
-  return array->array.indices()[at];
+  const std::vector<size_t>& indices = array->array.indices();
+  return at < indices.size() ? indices[at] : array->array.size();
 }
 
 int hydroid_res_typed_array_value(const hydroid_res_typed_array* array, size_t index,
                                   hydroid_res_value* out, uint32_t* resolved_id, uint32_t* source) {
+  if (index >= array->array.size()) {
+    *out = hydroid_res_value{};
+    if (resolved_id) *resolved_id = 0;
+    if (source) *source = 0;
+    return 0;
+  }
   const res::TypedArray::Item& item = array->array[index];
   *out = toC(item.value.package, item.value.value);
   if (item.value.value.kind() == ValueKind::String && !item.value.package) {
@@ -553,22 +563,22 @@ int hydroid_res_typed_array_value(const hydroid_res_typed_array* array, size_t i
 }
 
 int hydroid_res_typed_array_int(const hydroid_res_typed_array* array, size_t index, int32_t* out) {
-  return give(array->array.getInt(index), out);
+  return give(array, index, out, &res::TypedArray::getInt);
 }
 
 int hydroid_res_typed_array_integer(const hydroid_res_typed_array* array, size_t index,
                                     int32_t* out) {
-  return give(array->array.getInteger(index), out);
+  return give(array, index, out, &res::TypedArray::getInteger);
 }
 
 int hydroid_res_typed_array_bool(const hydroid_res_typed_array* array, size_t index, int* out) {
-  return give(array->array.getBoolean(index), out);
+  return give(array, index, out, &res::TypedArray::getBoolean);
 }
 
 int hydroid_res_typed_array_float(const hydroid_res_typed_array* array, size_t index, float* out) {
   // A text is read through parseFloatValue, which may allocate.
   try {
-    return give(array->array.getFloat(index), out);
+    return give(array, index, out, &res::TypedArray::getFloat);
   } catch (...) {
     return 0;
   }
@@ -576,36 +586,36 @@ int hydroid_res_typed_array_float(const hydroid_res_typed_array* array, size_t i
 
 int hydroid_res_typed_array_color(const hydroid_res_typed_array* array, size_t index,
                                   uint32_t* out) {
-  return give(array->array.getColor(index), out);
+  return give(array, index, out, &res::TypedArray::getColor);
 }
 
 int hydroid_res_typed_array_dimension(const hydroid_res_typed_array* array, size_t index,
                                       const hydroid_res_display_metrics* metrics, float* out) {
-  return give(array->array.getDimension(index, fromC(*metrics)), out);
+  return give(array, index, out, &res::TypedArray::getDimension, fromC(*metrics));
 }
 
 int hydroid_res_typed_array_dimension_pixel_offset(const hydroid_res_typed_array* array,
                                                    size_t index,
                                                    const hydroid_res_display_metrics* metrics,
                                                    int32_t* out) {
-  return give(array->array.getDimensionPixelOffset(index, fromC(*metrics)), out);
+  return give(array, index, out, &res::TypedArray::getDimensionPixelOffset, fromC(*metrics));
 }
 
 int hydroid_res_typed_array_dimension_pixel_size(const hydroid_res_typed_array* array, size_t index,
                                                  const hydroid_res_display_metrics* metrics,
                                                  int32_t* out) {
-  return give(array->array.getDimensionPixelSize(index, fromC(*metrics)), out);
+  return give(array, index, out, &res::TypedArray::getDimensionPixelSize, fromC(*metrics));
 }
 
 int hydroid_res_typed_array_layout_dimension(const hydroid_res_typed_array* array, size_t index,
                                              const hydroid_res_display_metrics* metrics,
                                              int32_t* out) {
-  return give(array->array.getLayoutDimension(index, fromC(*metrics)), out);
+  return give(array, index, out, &res::TypedArray::getLayoutDimension, fromC(*metrics));
 }
 
 int hydroid_res_typed_array_fraction(const hydroid_res_typed_array* array, size_t index, float base,
                                      float parent_base, float* out) {
-  return give(array->array.getFraction(index, base, parent_base), out);
+  return give(array, index, out, &res::TypedArray::getFraction, base, parent_base);
 }
 
 }  // extern "C"

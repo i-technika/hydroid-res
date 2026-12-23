@@ -90,6 +90,8 @@ int main(int argc, char** argv) {
   check(color == 0xff00ff00u, "color");
   check(hydroid_res_typed_array_int(array, 1, &limited) == 1, "typed_array_int");
   check(limited == 3, "int");
+  check(hydroid_res_typed_array_int(array, 2, &limited) == 0 && limited == 3, "int past the end");
+  check(hydroid_res_typed_array_index(array, 2) == 2, "typed_array_index past the end");
   hydroid_res_typed_array_destroy(array);
   hydroid_res_theme_destroy(theme);
 

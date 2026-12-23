@@ -330,10 +330,10 @@ HYDROID_RES_API hydroid_res_typed_array* hydroid_res_obtain_styled_attributes(
 /* NULL does nothing. */
 HYDROID_RES_API void hydroid_res_typed_array_destroy(hydroid_res_typed_array* array);
 
-/* How many attributes there are. Each `index` below is less than that. */
+/* How many attributes there are. An `index` below that is not less than that has no value. */
 HYDROID_RES_API size_t hydroid_res_typed_array_length(const hydroid_res_typed_array* array);
 /* How many of them have a value, EMPTY being one and NULL none, and the index of the `at`th of
- * those, from 0. */
+ * those, from 0, or the length of the array if there are not so many. */
 HYDROID_RES_API size_t hydroid_res_typed_array_index_count(const hydroid_res_typed_array* array);
 HYDROID_RES_API size_t hydroid_res_typed_array_index(const hydroid_res_typed_array* array,
                                                      size_t at);
