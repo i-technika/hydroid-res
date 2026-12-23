@@ -290,9 +290,9 @@ for. For a few files that is not what it first gave, as in the dump:
   such a resource is likewise not there at first.
 - A color the theme has no value for has the alpha of its item twice from then on.
 
-Hydroid always gives the first (`ColorStateList.h`), so that nothing depends
-on what was asked before. To have the color of the theme, name `?attr/x` in the item itself. Android
-keeps the list only until memory is collected, so another dump can have the two in other places.
+Hydroid always gives the first (`ColorStateList.h`), so that nothing depends on what was asked
+before. To have the color of the theme, name `?attr/x` in the item itself. Android keeps the list
+only until memory is collected, so another dump can have the two in other places.
 
 ```sh
 python scripts/golden/pull_golden.py --app trees
