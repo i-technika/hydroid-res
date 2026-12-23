@@ -306,7 +306,8 @@ typedef struct hydroid_res_display_metrics {
 /* The pixels of a DIMENSION, given its `data`, as complexToDimension and the like in Complex.h, and
  * as Android's Resources.getDimension, getDimensionPixelOffset and getDimensionPixelSize have it,
  * but for sp, as `scaled_density` says: _pixel_offset with the fraction cut off, and _pixel_size
- * rounded, to 1 or -1 at least if it is not 0. The `data` of any other kind is none to give here. */
+ * rounded, to 1 or -1 at least if it is not 0. The `data` of any other kind is none to give here.
+ */
 HYDROID_RES_API float hydroid_res_complex_to_dimension(uint32_t data,
                                                        const hydroid_res_display_metrics* metrics);
 HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_offset(
