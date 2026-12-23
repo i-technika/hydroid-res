@@ -458,6 +458,8 @@ class PackageList {
   size_t size() const { return packages_.size(); }
   bool empty() const { return packages_.empty(); }
   const Package& operator[](size_t index) const { return *packages_[index]; }
+  // Throws std::out_of_range for an index past the end.
+  const Package& at(size_t index) const { return *packages_.at(index); }
   const Package& front() const { return *packages_.front(); }
   const Package& back() const { return *packages_.back(); }
 
