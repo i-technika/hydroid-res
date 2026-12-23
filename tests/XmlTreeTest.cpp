@@ -296,6 +296,31 @@ TEST_F(XmlTreeWalk, ClearsAnAttributeAfterItsNul) {
   EXPECT_EQ(a.firstChild().text(), "x\\u0000y");
 }
 
+// What ValueParser.h rejects of the numbers aapt2 takes is a String where one is allowed, with no
+// diagnostic (root() fails on any), and an error where not.
+TEST_F(XmlTreeWalk, KeepsNumbersItDoesNotTakeAsStrings) {
+  const XmlNode a = root(
+      "<a xmlns:app='http://schemas.android.com/apk/res-auto' app:d='3e12dp' n='-1e39dp'"
+      " o='-0x10'/>",
+      "<attr name='d' format='dimension|string'/>");
+  ASSERT_TRUE(a);
+  ASSERT_EQ(a.attributeCount(), 3u);
+  EXPECT_EQ(a.attribute(0).value.kind(), ValueKind::String);
+  EXPECT_EQ(a.attribute(0).text, "3e12dp");
+  EXPECT_EQ(a.attribute(1).value.kind(), ValueKind::String);
+  EXPECT_EQ(a.attribute(1).text, "-1e39dp");
+  EXPECT_EQ(a.attribute(2).value, Value::floating(-16));
+
+  TempDir dir;
+  dir.write("res/xml/a.xml",
+            "<a xmlns:app='http://schemas.android.com/apk/res-auto' app:d='3e12dp'/>");
+  dir.write("res/values/v.xml", "<resources><attr name='d' format='dimension'/></resources>");
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(table.addPackage(dir.path() / "res", kPackage, kAppPackageId, {}, &errors));
+  EXPECT_FALSE(errors.empty());
+}
+
 TEST_F(XmlTreeWalk, GivesGradientsAnAngleUpToApi29) {
   LoadOptions options;
   for (const int minSdk : {0, 21, 29, 30, 37}) {

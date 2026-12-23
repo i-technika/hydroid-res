@@ -9,6 +9,8 @@
 // Each step has the type it has there, float or double, as what a float drops can move a channel of
 // the color by one; CMakeLists.txt keeps the compiler from fusing a product and a sum, which would
 // drop less. Java's Math works in double alone, so a float goes to std::pow and the like as one.
+// That is not enough on 32-bit x86 where the compiler computes on the x87, which keeps more bits
+// between the steps: a few colors are off by one in a channel there.
 
 namespace hydroid::res::detail {
 namespace {

@@ -148,6 +148,9 @@ TEST(ParseFloatValue, IgnoresDecimalCommaLocale) {
   // Past 2^24, so parseLiteral reads it again as a double (closeToDouble). A strtod there would
   // stop at the '.', read 16777217 and reject the float 16777218 as 1 away.
   EXPECT_EQ(parseLiteral("16777217.5", kFormatAny), Value::floating(16777218.0f));
+  // Hex numbers have a point too.
+  EXPECT_EQ(parseFloatValue("0x1.8"), Value::floating(1.5f));
+  EXPECT_EQ(parseLiteral("0x1000001.8", kFormatAny), Value::floating(16777218.0f));
   for (const char* s : {"1,5", "1,5dp", "1,5%", "0,5"}) {
     EXPECT_FALSE(parseFloatValue(s)) << '"' << s << '"';
     EXPECT_FALSE(parseLiteral(s, kFormatFloat)) << '"' << s << '"';
@@ -156,14 +159,51 @@ TEST(ParseFloatValue, IgnoresDecimalCommaLocale) {
 
 TEST(ParseFloatValue, RejectsWhatAaptOnlyTakesThroughStrtof) {
   // aapt2 accepts all of these; see the top of ValueParser.h for why hydroid does not.
-  // inf/NaN, hex floats, past FLT_MAX, and dimensions of 2^41 and up (undefined in aapt2).
-  for (const char* s :
-       {"-inf", "+nan", "-infinity", "-infdp", "0x10px", "-0x1p4", "0X10", "1e39", "1e39dp",
-        "-1e39dp", "1e39%", "-1e39%", "3.4028236e38", "3e12dp", "2199023255552dp"}) {
+  // inf/NaN, past FLT_MAX, and dimensions of 2^41 and up (undefined in aapt2).
+  for (const char* s : {"-inf", "+nan", "-infinity", "-infdp", "1e39", "1e39dp", "-1e39dp", "1e39%",
+                        "-1e39%", "3.4028236e38", "3e12dp", "2199023255552dp", "0x1p128",
+                        "0x1.ffffffp127", "0x1p999999999999", "0x1p41dp", "-0x1p41dp"}) {
     EXPECT_FALSE(parseFloatValue(s)) << '"' << s << '"';
   }
   // Just under 2^41 is still defined.
   EXPECT_TRUE(parseFloatValue("2199023124480dp"));
+}
+
+TEST(ParseFloatValue, Hex) {
+  EXPECT_EQ(parseFloatValue("0x10"), Value::floating(16));
+  EXPECT_EQ(parseFloatValue("-0X1f"), Value::floating(-31));
+  EXPECT_EQ(parseFloatValue("+0x.8"), Value::floating(0.5f));
+  EXPECT_EQ(parseFloatValue("0x1.p3"), Value::floating(8));
+  EXPECT_EQ(parseFloatValue("0x1P-4"), Value::floating(0.0625f));
+  EXPECT_EQ(parseFloatValue("-0x0"), Value::floating(-0.0f));
+  EXPECT_EQ(parseFloatValue("0x10px"), Value::dimensionFromComplex(0x1000));
+  EXPECT_EQ(parseFloatValue("0x1.8p1dp"), Value::dimensionFromComplex(0x301));
+  EXPECT_EQ(parseFloatValue("0x10%"), parseFloatValue("16%"));
+  // The p is of the unit where no digit follows it, and a d is a digit.
+  EXPECT_EQ(parseFloatValue("0x1px"), Value::dimensionFromComplex(0x100));
+  EXPECT_EQ(parseFloatValue("0x10d"), Value::floating(269));
+  for (const char* s : {"0x", "0xg", "0xpx", "0x.", "0x.p1", "0x1p", "0x1p+", "0x1p+px", ".0x1",
+                        "00x10", "0x-1", "0x10dp", "0x10dip", "0x1.8.1", "0x1p1.5"}) {
+    EXPECT_FALSE(parseFloatValue(s)) << '"' << s << '"';
+  }
+}
+
+TEST(ParseFloatValue, RoundsHexToNearestFloatOnce) {
+  EXPECT_EQ(parseFloatValue("0x1000001"), Value::floating(16777216.0f));  // ties go to even
+  EXPECT_EQ(parseFloatValue("0x1000003"), Value::floating(16777220.0f));
+  // A hair above a tie: past the 53 bits of a double, and past the 64 of the integer it is read to.
+  EXPECT_EQ(parseFloatValue("0x1.00000100000001"), Value::floating(1.00000012f));
+  EXPECT_EQ(parseFloatValue("0x1.0000010000000000000001"), Value::floating(1.00000012f));
+  EXPECT_EQ(parseFloatValue("0x1.fffffefffffffffp127"), Value::floating(FLT_MAX));
+  // Subnormals have fewer bits, so 1.5 of the smallest ties to 2, and half of it to 0.
+  EXPECT_EQ(parseFloatValue("0x1p-149"), Value::floating(FLT_TRUE_MIN));
+  EXPECT_EQ(parseFloatValue("0x1.8p-149"), Value::floating(2 * FLT_TRUE_MIN));
+  EXPECT_EQ(parseFloatValue("0x1p-150"), Value::floating(0));
+  EXPECT_EQ(parseFloatValue("-0x1p-150"), Value::floating(-0.0f));
+  EXPECT_EQ(parseFloatValue("0x1.0000000000001p-150"), Value::floating(FLT_TRUE_MIN));
+  EXPECT_EQ(parseFloatValue("0x1.fffffep-127"), Value::floating(FLT_MIN));
+  EXPECT_EQ(parseFloatValue("0x1p-999999999999"), Value::floating(0));
+  EXPECT_EQ(parseFloatValue("0x0p999999999999"), Value::floating(0));
 }
 
 TEST(ParseFloatValue, RoundsToNearestFloatOnce) {
@@ -295,6 +335,13 @@ TEST(ParseLiteral, AaptOrder) {
   EXPECT_EQ(parseLiteral("#fff", kFormatAny), Value::color(0xffffffff, ColorFormat::Rgb4));
   EXPECT_EQ(parseLiteral("true", kFormatAny), Value::boolean(true));
   EXPECT_FALSE(parseLiteral("hello", kFormatAny));
+  // The integer parser takes no sign before hex, no X and nothing past 32 bits.
+  EXPECT_EQ(parseLiteral("0x10", kFormatAny), Value::integer(16, IntFormat::Hex));
+  EXPECT_EQ(parseLiteral("-0x10", kFormatAny), Value::floating(-16));
+  EXPECT_EQ(parseLiteral("0X10", kFormatAny), Value::floating(16));
+  EXPECT_EQ(parseLiteral("0x100000000", kFormatAny), Value::floating(4294967296.0f));
+  EXPECT_FALSE(parseLiteral("0x1ffffffff", kFormatAny));  // 1 off the double
+  EXPECT_FALSE(parseLiteral("-0x10", kFormatInteger));
 }
 
 TEST(ParseLiteral, FloatThatMissesTheDoubleByOneIsAStringWhenOtherFormatsAreAllowed) {

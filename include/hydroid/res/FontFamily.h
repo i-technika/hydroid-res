@@ -24,14 +24,16 @@
 
 namespace hydroid::res {
 
+// All of it is its own but Font::file, which is of the table.
 struct FontFamily {
   // Typeface.RESOLVE_BY_FONT_TABLE: the weight or the slant the file itself says it has.
   static constexpr int32_t kByFontTable = -1;
 
   struct Font {
     std::string path;               // in the APK: "res/font/sans.ttf"
-    const FileRef* file = nullptr;  // of the table, with its file in the res/ folder; nullptr for a
-                                    // path that is written as a text
+    const FileRef* file = nullptr;  // with its file in the res/ folder; nullptr for a path that is
+                                    // written as a text. It goes when the table changes or goes, as
+                                    // any pointer into it (ResourceTable::addPackage)
     int32_t weight = kByFontTable;  // 400, 700, ...
     int32_t italic = kByFontTable;  // 0 upright, 1 italic
     int32_t ttcIndex = 0;
