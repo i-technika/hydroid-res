@@ -556,8 +556,8 @@ class XmlFileCollector {
       out.attributes.push_back(std::move(attribute));
     }
     // Those of its <aapt:attr>s aapt2 adds after them, in the order written.
-    for (const auto& [parent, attribute] : added_) {
-      if (parent == element && (isRoot || !isFeatureFlag(attribute))) {
+    for (const auto& [holder, attribute] : added_) {
+      if (holder == element && (isRoot || !isFeatureFlag(attribute))) {
         out.attributes.push_back(attribute);
       }
     }
