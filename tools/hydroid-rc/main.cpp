@@ -68,7 +68,7 @@ int usage() {
       "        the framework, which is loaded with the id 01 and its feature flags. Neither\n"
       "        this nor --files writes to a res/ folder or .hrt file that it is made from.\n"
       "        A run that is killed can leave a hydroid-rc-*.tmp file beside what it was\n"
-      "        writing, in the folder of --files too, which can be deleted\n"
+      "        writing, in the folder of --files too. That file can be deleted\n"
       "    --files  the folder to copy the images, fonts and raw files to, which the .hrt\n"
       "        file has only the paths of, each to its path in the APK\n"
       "        (res/drawable-hdpi-v4/icon.png), but as it is in <res-folder>: aapt2 packs\n"
