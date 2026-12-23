@@ -88,7 +88,8 @@ struct Theme::Impl {
     return lock.bag(item->value.ref());
   }
 
-  // Theme.ThemeKey: every style applied, there or not.
+  // Theme.ThemeKey: every style applied, there or not, each once for each `force`, in the order
+  // they were last applied in.
   struct Applied {
     ResId id;
     bool force;
@@ -126,7 +127,16 @@ bool Theme::applyStyle(ResId style, bool force) {
   impl_->sync(lock);
   const StyleBag* bag = lock.bag(style);
   const bool applies = bag != nullptr && bag->isStyle;
-  impl_->styles.push_back({style, force});
+  // ThemeKey.append: one applied before, with the same `force`, is moved to the end.
+  std::vector<Impl::Applied>& styles = impl_->styles;
+  const auto before = std::find_if(styles.begin(), styles.end(), [&](const Impl::Applied& a) {
+    return a.id == style && a.force == force;
+  });
+  if (before != styles.end()) {
+    std::rotate(before, before + 1, styles.end());
+  } else {
+    styles.push_back({style, force});
+  }
   if (!applies) return false;
   // The next look makes the items of all the styles, if this one's could not be added.
   impl_->generation.reset();

@@ -212,6 +212,30 @@ TEST(Theme, IsMadeAgainForAnotherConfiguration) {
   EXPECT_EQ(app.attr(theme, "b"), "5");
 }
 
+// ThemeKey.append moves a style applied again to the end, which only a theme made again shows.
+TEST(Theme, KeepsAStyleAppliedAgainWhereItWasLast) {
+  App app(
+      "<attr name='a'/><attr name='b'/>"
+      "<style name='First'><item name='b'>9</item></style>"
+      "<style name='A'><item name='a'>1</item><item name='b'>1</item></style>"
+      "<style name='B'><item name='a'>2</item></style>");
+  Theme theme = app.theme({"A", "B", "A"});
+  EXPECT_EQ(app.attr(theme, "a"), "1");
+
+  // With another `force` it is another: both of A's are kept, the first before B.
+  Theme both = app.theme({"First"});
+  EXPECT_TRUE(both.applyStyle(app.id("style/A"), true));
+  EXPECT_TRUE(both.applyStyle(app.id("style/B"), true));
+  EXPECT_TRUE(both.applyStyle(app.id("style/A"), false));
+  EXPECT_EQ(app.attr(both, "a"), "2");
+  EXPECT_EQ(app.attr(both, "b"), "1");
+
+  app.turn("land");
+  EXPECT_EQ(app.attr(theme, "a"), "2");
+  EXPECT_EQ(app.attr(both, "a"), "2");
+  EXPECT_EQ(app.attr(both, "b"), "1");
+}
+
 TEST(Theme, IsMadeAgainWhenTheTableChanges) {
   App app("<attr name='a'/><style name='S'><item name='a'>text</item></style>");
   const Theme theme = app.theme({"S"});

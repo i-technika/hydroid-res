@@ -46,6 +46,9 @@ class Theme {
   // false if there is nothing to add: `style` is no style, the table has none of that id for the
   // configuration, or has not one of its parents. It is still kept, as Android keeps it, and
   // applied when the theme is made again for a configuration that has it.
+  // One applied before with the same `force` is kept once, in its new place, as Android keeps it.
+  // So the values can change as the theme is made again, though those of the styles do not: of A, B
+  // and A again, all without `force`, A's come first until then, and B's from then on.
   HYDROID_RES_API bool applyStyle(ResId style, bool force);
 
   // Theme.clear, with the styles forgotten.
