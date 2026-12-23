@@ -266,21 +266,46 @@ uint64_t nextSerial() noexcept {
 
 bool isReference(const Value& value) { return value.kind() == ValueKind::Reference; }
 
-// The items of `style`, of the resource `id`, merged with those of `parent` as
-// AssetManager2::GetBag merges them: the style's before the parent's of the same attribute, each of
-// which takes the place of one.
-std::vector<StyleBag::Item> mergeStyle(const Style& style, ResId id, const Package* package,
-                                       const std::vector<StyleBag::Item>& parent) {
+// `own` merged with `parent` as AssetManager2::GetBag merges the items of a style with those of its
+// parent: its own before the parent's of the same attribute, each of which takes the place of one.
+// `item` makes a StyleBag::Item of one of `own`. Of three, it is the same which two are merged
+// first.
+template <typename Own, typename MakeItem>
+std::vector<StyleBag::Item> mergeItems(const Own& own, const std::vector<StyleBag::Item>& parent,
+                                       MakeItem item) {
   std::vector<StyleBag::Item> out;
-  out.reserve(style.items.size() + parent.size());
+  out.reserve(own.size() + parent.size());
   auto inherited = parent.begin();
-  for (const Style::Item& item : style.items) {
-    while (inherited != parent.end() && inherited->attr < item.attr) out.push_back(*inherited++);
-    out.push_back({item.attr, id, item.value, package});
-    if (inherited != parent.end() && inherited->attr == item.attr) ++inherited;
+  for (const auto& i : own) {
+    while (inherited != parent.end() && inherited->attr < i.attr) out.push_back(*inherited++);
+    out.push_back(item(i));
+    if (inherited != parent.end() && inherited->attr == i.attr) ++inherited;
   }
   out.insert(out.end(), inherited, parent.end());
   return out;
+}
+
+// A style on the way from one to its parents, or what is no style at the end of it.
+struct StyleLink {
+  ResId id;
+  const Package* package;
+  const Style* style;  // nullptr for what is no style, which has no items
+};
+
+// The items of the first of the `count` styles at `links`, each the child of the next, the last of
+// which inherits `parent`. By halves, as one after the other would copy the items of the last
+// `count` times.
+std::vector<StyleBag::Item> mergeStyles(const StyleLink* links, size_t count,
+                                        const std::vector<StyleBag::Item>& parent) {
+  if (count > 1) {
+    const size_t half = count / 2;
+    return mergeItems(mergeStyles(links, half, {}), mergeStyles(links + half, count - half, parent),
+                      [](const StyleBag::Item& i) { return i; });
+  }
+  if (links->style == nullptr) return {};
+  return mergeItems(links->style->items, parent, [&](const Style::Item& i) {
+    return StyleBag::Item{i.attr, links->id, i.value, links->package};
+  });
 }
 
 }  // namespace
@@ -509,12 +534,11 @@ struct Resources::Impl {
   // As ResourcesLock::bag.
   const StyleBag* bag(ResId id) {
     // The styles from `id` up to one that is kept already, that has no parent, or whose parent is
-    // one of these: that one's own items are then all it has.
-    struct Link {
-      ResId id;
-      const Value* value;
-    };
-    std::vector<Link> chain;
+    // one of these. In a circle it goes on to the one at `mark`, past some a second time, which
+    // adds nothing: what they have, the first time gives. `mark` moves to the last each time their
+    // number doubles, so it comes to be in the circle, and stays there long enough to be met again.
+    std::vector<StyleLink> chain;
+    size_t mark = 0;
     const StyleBag* parent = nullptr;
     bool circular = false;
     for (ResId at = id;;) {
@@ -525,33 +549,36 @@ struct Resources::Impl {
       const std::optional<ResolvedValue> found = get(at, 0);
       if (!found || !isBag(found->candidate->value)) return nullptr;
       const Value& value = found->candidate->value;
-      chain.push_back({at, &value});
-      if (value.kind() != ValueKind::Style) break;
-      at = found->package->styles[value.index()].parent;
-      if (at == 0) break;
-      circular = std::any_of(chain.begin(), chain.end(), [&](const Link& l) { return l.id == at; });
+      const Style* style =
+          value.kind() == ValueKind::Style ? &found->package->styles[value.index()] : nullptr;
+      chain.push_back({at, found->package, style});
+      if (style == nullptr || style->parent == 0) break;
+      at = style->parent;
+      if (chain.size() == 2 * (mark + 1)) mark = chain.size() - 1;
+      circular = chain[mark].id == at;
       if (circular) break;
     }
-    std::vector<StyleBag::Item> unkept;  // of a parent that is not
-    const std::vector<StyleBag::Item>* inherited = parent != nullptr ? &parent->items : &unkept;
-    for (auto link = chain.rbegin(); link != chain.rend(); ++link) {
+    if (chain.empty()) return parent;
+
+    // The parents are kept too, from the last on, as other styles have them, but only until they
+    // have kMaxUnasked items: each has all it inherits, so those of a long chain would take the
+    // square of its length (#415). In framework/res the parents of a style have 3,195 at most. What
+    // a circle gives a style hangs on where it is entered, so of one only the style asked for is
+    // kept.
+    constexpr size_t kMaxUnasked = size_t{1} << 16;
+    const std::vector<StyleBag::Item> none;
+    const auto keep = [&](size_t first, size_t count) {
       StyleBag next;
-      next.isStyle = link->value->kind() == ValueKind::Style;
-      if (next.isStyle) {
-        const Package* package = table.package(packageId(link->id));
-        next.items =
-            mergeStyle(package->styles[link->value->index()], link->id, package, *inherited);
-      }
-      // What a circle gives a style hangs on where it is entered, so only the one asked for is
-      // kept.
-      if (circular && link->id != id) {
-        unkept = std::move(next.items);
-        inherited = &unkept;
-      } else {
-        parent = &bags.emplace(link->id, std::move(next)).first->second;
-        inherited = &parent->items;
-      }
+      next.isStyle = chain[first].style != nullptr;
+      next.items = mergeStyles(&chain[first], count, parent != nullptr ? parent->items : none);
+      parent = &bags.emplace(chain[first].id, std::move(next)).first->second;
+    };
+    size_t left = chain.size();
+    for (size_t unasked = 0; !circular && left > 1 && unasked < kMaxUnasked;) {
+      keep(--left, 1);
+      unasked += parent->items.size();
     }
+    keep(0, left);
     return parent;
   }
 
@@ -579,7 +606,8 @@ struct Resources::Impl {
   std::unordered_map<ResId, const Candidate*> cache;  // of `configs`, in the table as it is
   // As `cache`, of `configs` with another density, by the density.
   std::unordered_map<uint16_t, std::unordered_map<ResId, const Candidate*>> densityCaches;
-  std::unordered_map<ResId, StyleBag> bags;  // as `cache`, of the styles bag() was asked for
+  // As `cache`, of the styles bag() was asked for, and some of their parents.
+  std::unordered_map<ResId, StyleBag> bags;
   // The locales of the table at `tableLocalesRevision`, made when a choice first needs them.
   std::optional<TableLocales> tableLocales;
   uint64_t tableLocalesRevision = 0;
