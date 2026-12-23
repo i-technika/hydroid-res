@@ -55,11 +55,21 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
     }
     EXPECT_GT(steps, 0) << "no golden JSON in " << dir;
   }
+
+  // And the app of colors, fonts and plurals (#100).
+  for (const char* name : {"default.json", "night.json"}) {
+    std::ifstream in(std::filesystem::path(HYDROID_GOLDEN_TREES_DIR) / name);
+    ASSERT_TRUE(in) << name;
+    const nlohmann::json golden = nlohmann::json::parse(in);
+    const nlohmann::json& c = golden.at("condition");
+    EXPECT_EQ(c.at("sdkInt").get<int>(), kEmulatedSdkVersion) << name;
+    EXPECT_EQ(c.at("sdkIntFull").get<int>(), kEmulatedSdkVersion * 100000) << name;
+  }
 }
 
 TEST(SdkBaseline, GoldenAppBuildsForEmulatedLevel) {
   for (const char* file : {HYDROID_GOLDEN_APP_GRADLE, HYDROID_GOLDEN_LOCALECONFIG_GRADLE,
-                           HYDROID_GOLDEN_NOLOCALE_GRADLE}) {
+                           HYDROID_GOLDEN_NOLOCALE_GRADLE, HYDROID_GOLDEN_TREES_GRADLE}) {
     SCOPED_TRACE(file);
     std::ifstream in(file);
     ASSERT_TRUE(in) << "cannot open " << file;

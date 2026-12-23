@@ -273,12 +273,12 @@ HYDROID_RES_API int hydroid_res_resources_resolved_value(const hydroid_res_resou
                                                          uint32_t* generation);
 
 /* The text the <plurals> `id` has for `quantity` in the language of the configuration, with its
- * references followed, into `out`, as Resources::getQuantityText: a STRING or a STYLED_STRING, but
- * where a reference leads to something else, with the %d in it left as it is. 1 if it has one; 0 if
- * not, or if `id` is no <plurals>, and `out` is a NULL value and `resolved_id` 0; -1 if there was
- * no memory to look, and both are left as they were. `resolved_id`, if not NULL, is set to the
- * resource the text is of, or to 0 if it is written in the <plurals>. `generation` is as
- * hydroid_res_resources_value has it. */
+ * references followed, into `out`, as Resources::getQuantityText: a STRING or a STYLED_STRING, with
+ * the %d in it left as it is, but where a reference leads to something else, and NULL for @null. 1
+ * if it has one; 0 if not, or if `id` is no <plurals>, and `out` is a NULL value and `resolved_id`
+ * 0; -1 if there was no memory to look, and both are left as they were. `resolved_id`, if not NULL,
+ * is set to the resource the text is of, or to 0 if it is written in the <plurals>. `generation` is
+ * as hydroid_res_resources_value has it. */
 HYDROID_RES_API int hydroid_res_resources_quantity_text(const hydroid_res_resources* resources,
                                                         uint32_t id, int32_t quantity,
                                                         hydroid_res_value* out,

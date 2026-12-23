@@ -1,5 +1,5 @@
 // Resources::getQuantityText, in tables the tests write: the quantity each language has for a
-// number, and what stands in for one that is not there. GoldenPluralsTest checks it against what
+// number, and what stands in for one that is not there. GoldenTreeTest checks it against what
 // Android gave.
 
 #include <gtest/gtest.h>
@@ -41,6 +41,7 @@ struct App {
     if (v->value.kind() == ValueKind::StyledString) {
       return "styled " + v->package->styledStrings.at(v->value.index()).text;
     }
+    if (v->value.kind() == ValueKind::Null) return "null";
     return "kind " + std::to_string(static_cast<int>(v->value.kind()));
   }
 
@@ -101,7 +102,8 @@ TEST(GetQuantityText, GivesTheTextOfTheQuantityOrOther) {
       "<string name='s'>text</string>"
       "<plurals name='p'><item quantity='one'>%d day</item><item quantity='few'>@string/s</item>"
       "<item quantity='other'><b>%d</b> days</item></plurals>"
-      "<plurals name='q'><item quantity='one'>@null</item><item quantity='other'>o</item></plurals>"
+      "<plurals name='q'><item quantity='one'>@empty</item><item quantity='few'>@null</item>"
+      "<item quantity='other'>o</item></plurals>"
       "<plurals name='r'><item quantity='one'>1</item></plurals>");
   app.language("en");
   EXPECT_EQ(app.text("plurals/p", 1), "%d day");
@@ -114,6 +116,8 @@ TEST(GetQuantityText, GivesTheTextOfTheQuantityOrOther) {
   app.language("ru");
   EXPECT_EQ(app.text("plurals/p", 2), "text");
   EXPECT_EQ(app.text("plurals/p", 5), "styled %d days");
+  // @null is a value, of which Android makes the text "@0".
+  EXPECT_EQ(app.text("plurals/q", 2), "null");
 
   const std::optional<ResId> p = app.table.find("@plurals/p", kPackage);
   uint32_t generation = 0;

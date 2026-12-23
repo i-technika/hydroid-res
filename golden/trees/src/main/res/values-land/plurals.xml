@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Not there in portrait, which the dump is of, so that what names it leads to nothing. -->
+<resources>
+    <string name="land_only">land</string>
+</resources>

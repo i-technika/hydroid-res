@@ -20,8 +20,8 @@
 //   </selector>
 //
 // The attributes are those of the package android, which the table must have for them to have an id
-// (ResourceTable::addFramework). golden/styles/data holds what Android made of such files, and
-// GoldenColorTest checks these against it.
+// (ResourceTable::addFramework). golden/trees/data holds what Android made of such files, and
+// GoldenTreeTest checks these against it.
 
 namespace hydroid::res {
 
@@ -67,10 +67,13 @@ class ColorStateList {
 // android:lStar that cannot be read. A color that names itself through others is nullopt too.
 //
 // What a file names with ?attr/x is what the theme gives x, and a color it has none for is
-// magenta, as in Android, which reads it again once it has a theme. Without a theme, every one is.
-// The file and all it names are read for the configuration of the moment. `generation`, if given,
-// is set to the generation of the Resources before any was read: what is kept by it is at worst
-// thrown away too early (Resources::generation).
+// magenta. Without a theme, every one is, and so is one that is a resource that is itself ?attr/x.
+// That is what Android gives when it first reads the file. It keeps it, and gives it the theme
+// again each time it is asked for: that resource then has the color of the theme, and a color it
+// has none for the alpha of its item once more. That is not done here, where nothing depends on
+// what was asked before. The file and all it names are read for the configuration of the moment.
+// `generation`, if given, is set to the generation of the Resources before any was read: what is
+// kept by it is at worst thrown away too early (Resources::generation).
 
 // Resources.getColorStateList(id, theme), of the Resources of `theme`. A color that is no file is
 // that color in every state.

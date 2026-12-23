@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Trees</string>
+    <!-- As AndroidX has it, which Android does not read. -->
+    <attr name="font" format="reference" />
+    <attr name="tree_alpha" format="float" />
+    <attr name="tree_color" format="color|reference" />
+    <attr name="tree_every" />
+    <attr name="tree_list" format="color|reference" />
+    <attr name="tree_lstar" format="float" />
+    <attr name="tree_missing" format="color" />
+    <attr name="state_tree" format="boolean" />
+    <declare-styleable name="TreeView">
+        <attr name="tree_color" />
+        <attr name="tree_every" />
+        <attr name="tree_list" />
+        <attr name="android:textColor" />
+    </declare-styleable>
+
+    <style name="Theme.Trees" parent="@android:style/Theme.Material">
+        <item name="tree_alpha">0.5</item>
+        <item name="tree_color">#345678</item>
+        <item name="tree_list">@color/states</item>
+        <item name="tree_lstar">40</item>
+    </style>
+    <!-- Whose colors are a file and one of the framework, and whose alpha is no number. -->
+    <style name="Theme.Trees.Light" parent="@android:style/Theme.Material.Light">
+        <item name="tree_alpha">1.5</item>
+        <item name="tree_color">@color/by_theme_plain</item>
+        <item name="tree_list">?android:attr/textColorPrimary</item>
+        <item name="tree_lstar">101</item>
+    </style>
+
+    <color name="plain">#345678</color>
+    <color name="translucent">#80345678</color>
+    <color name="alias">@color/states</color>
+    <color name="alias_of_theme">?attr/tree_color</color>
+    <color name="framework">@android:color/primary_text_light</color>
+    <integer name="number">42</integer>
+    <bool name="yes">true</bool>
+    <dimen name="size">2dp</dimen>
+    <string name="color_text">#123456</string>
+    <item name="half" type="dimen" format="float">0.5</item>
+    <item name="fifty" type="dimen" format="float">50</item>
+</resources>

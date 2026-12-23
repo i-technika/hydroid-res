@@ -15,6 +15,7 @@ add_executable(hydroid-res-tests
   GoldenMatchTest.cpp
   GoldenNoLocaleTest.cpp
   GoldenStyleTest.cpp
+  GoldenTreeTest.cpp
   PathUtf8Test.cpp
   PluralsTest.cpp
   PublicHeaderTest.cpp
@@ -55,6 +56,8 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_GOLDEN_NOLOCALE_DIR="${PROJECT_SOURCE_DIR}/golden/nolocale/data"
   HYDROID_GOLDEN_NOLOCALE_GRADLE="${PROJECT_SOURCE_DIR}/golden/nolocale/build.gradle.kts"
   HYDROID_GOLDEN_STYLES_DIR="${PROJECT_SOURCE_DIR}/golden/styles/data"
+  HYDROID_GOLDEN_TREES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/data"
+  HYDROID_GOLDEN_TREES_GRADLE="${PROJECT_SOURCE_DIR}/golden/trees/build.gradle.kts"
   HYDROID_LOCALE_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_locale_data.py"
   HYDROID_LOCALE_TABLES="${PROJECT_SOURCE_DIR}/src/core/LocaleDataTables.inc"
   HYDROID_LOCALECONFIG_RES_DIR="${PROJECT_SOURCE_DIR}/golden/localeconfig/src/main/res"
@@ -68,6 +71,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   HYDROID_TABLE_RES_DIR="${PROJECT_SOURCE_DIR}/golden/table/res"
   HYDROID_TEST_RES_DIR="${PROJECT_SOURCE_DIR}/golden/app/src/main/res"
+  HYDROID_TREES_RES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/src/main/res"
   HYDROID_VERSION_HEADER="${PROJECT_SOURCE_DIR}/include/hydroid/res/Version.h"
   HYDROID_XID_TABLES="${PROJECT_SOURCE_DIR}/src/core/XidTables.inc")
 if(HYDROID_RES_REQUIRE_LOCALE_TESTS)

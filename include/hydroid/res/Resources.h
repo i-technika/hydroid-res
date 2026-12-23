@@ -203,11 +203,11 @@ class Resources {
   // The text `id`, a <plurals>, has for `quantity`, with its references followed, as
   // Resources.getQuantityText has it: that of the quantity the language of configuration() has
   // for the number, by the rules of CLDR that Android has (1 is One in en and Other in ja, 2 is Few
-  // in ru), or that of Other if it has none, or one that is @null or leads to nothing. nullopt if
+  // in ru), or that of Other if it has none, or one that is @empty or leads to nothing. nullopt if
   // it has not that either, or is no <plurals>: Android follows no reference to one. A
   // configuration of no language has every number as Other. The value is as resolve() gives it, a
-  // String or a StyledString but where a reference leads to something else; the %d in it is the
-  // caller's to fill in.
+  // String or a StyledString but where a reference leads to something else, and Null for @null, of
+  // which Android makes the text "@0"; the %d in it is the caller's to fill in.
   HYDROID_RES_API std::optional<ResolvedValue> getQuantityText(
       ResId id, int32_t quantity, uint32_t* generation = nullptr) const;
 

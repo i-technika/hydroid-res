@@ -1,5 +1,5 @@
 // The <selector>s of colors (ColorStateList.h), in tables the tests write, with a package android
-// of the few attributes they take. GoldenColorTest checks them against what Android made of such
+// of the few attributes they take. GoldenTreeTest checks them against what Android made of such
 // files.
 
 #include <gtest/gtest.h>
@@ -208,7 +208,7 @@ TEST(ColorStateList, IsNoneWhereAndroidThrows) {
                                     "<item android:color='@color/itself'/>")},
        {"color/gradient.xml", "<gradient/>"},
        {"color/text.xml", selector("<item android:color='text'/>")},
-       {"color/alpha.xml", selector("<item android:color='#111' android:alpha='text'/>")},
+       {"color/alpha.xml", selector("<item android:color='#111' android:alpha='@string/s'/>")},
        {"color/string.xml", selector("<item android:color='@string/s'/>")},
        {"color/empty.xml", selector("")},
        {"drawable/p.png", ""}});

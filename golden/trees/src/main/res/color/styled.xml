@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A style="", which gives the color of the first. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item style="@style/Item" android:alpha="0.5" />
+    <item style="@style/Item" android:color="#222" />
+</selector>

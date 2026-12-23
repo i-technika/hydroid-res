@@ -72,21 +72,22 @@ std::string family(const std::string& attributes, const std::string& fonts) {
 }
 
 TEST(FontFamily, HasTheFontsOfTheFile) {
-  App app({{"font/sans.ttf", "1"},
-           {"font/bold.otf", "2"},
-           {"font-ko/bold.otf", "3"},
-           {"values/v.xml",
-            "<resources><item name='alias' type='font'>@font/bold</item>"
-            "<string name='axes'>'wght' 700</string><integer name='w'>650</integer></resources>"},
-           {"font/f.xml", family("",
-                                 "<font android:font='@font/sans'/>"
-                                 "<font android:font='@font/alias' android:fontWeight='700'"
-                                 " android:fontStyle='italic' android:ttcIndex='2'"
-                                 " android:fontVariationSettings='@string/axes'/>"
-                                 "<other android:font='@font/sans'/>"
-                                 "<font android:fontWeight='100'/>"
-                                 "<font android:font='@font/sans' android:fontWeight='@integer/w'"
-                                 " android:fontStyle='normal'/>")}});
+  App app(
+      {{"font/sans.ttf", "1"},
+       {"font/bold.otf", "2"},
+       {"font-ko/bold.otf", "3"},
+       {"values/v.xml",
+        "<resources><item name='alias' type='font'>@font/bold</item>"
+        "<string name='axes'>\\'wght\\' 700</string><integer name='w'>650</integer></resources>"},
+       {"font/f.xml", family("",
+                             "<font android:font='@font/sans'/>"
+                             "<font android:font='@font/alias' android:fontWeight='700'"
+                             " android:fontStyle='italic' android:ttcIndex='2'"
+                             " android:fontVariationSettings='@string/axes'/>"
+                             "<other android:font='@font/sans'/>"
+                             "<font android:fontWeight='100'/>"
+                             "<font android:font='@font/sans' android:fontWeight='@integer/w'"
+                             " android:fontStyle='normal'/>")}});
   std::optional<FontFamily> f = app.family("font/f");
   ASSERT_TRUE(f);
   EXPECT_FALSE(f->provider);
@@ -102,7 +103,7 @@ TEST(FontFamily, HasTheFontsOfTheFile) {
   EXPECT_EQ(f->fonts[1].weight, 700);
   EXPECT_EQ(f->fonts[1].italic, 1);
   EXPECT_EQ(f->fonts[1].ttcIndex, 2);
-  EXPECT_TRUE(f->fonts[1].variationSettings);
+  EXPECT_EQ(f->fonts[1].variationSettings, "'wght' 700");
   EXPECT_EQ(f->fonts[2].weight, 650);
   EXPECT_EQ(f->fonts[2].italic, 0);
 
@@ -157,12 +158,13 @@ TEST(FontFamily, IsOfAProvider) {
 }
 
 TEST(FontFamily, IsNoneWhereAndroidHasNone) {
-  const App app(
-      {{"values/v.xml", "<resources><string name='s'>res/font/a.ttf</string></resources>"},
-       {"font/sans.ttf", "1"},
-       {"font/empty.xml", family("", "")},
-       {"font/other.xml", "<fonts/>"},
-       {"font/of_app.xml", family("", "<font app:font='@font/sans'/>")}});
+  const App app({{"values/v.xml",
+                  "<resources><attr name='font' format='reference'/>"
+                  "<string name='s'>res/font/a.ttf</string></resources>"},
+                 {"font/sans.ttf", "1"},
+                 {"font/empty.xml", family("", "")},
+                 {"font/other.xml", "<fonts/>"},
+                 {"font/of_app.xml", family("", "<font app:font='@font/sans'/>")}});
   for (const char* name : {"string/s", "font/empty", "font/other", "font/of_app"}) {
     EXPECT_FALSE(app.family(name)) << name;
   }

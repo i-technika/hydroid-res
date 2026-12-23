@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Elements whose colors TreeDumpTest reads as a view does, and GoldenTreeTest. -->
+<views xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <Nothing />
+    <Literals android:textColor="#123" app:tree_color="#8123" app:tree_every="7" />
+    <Files android:textColor="@color/states" app:tree_color="@color/by_theme"
+        app:tree_every="@color/by_theme_plain" app:tree_list="@color/alias" />
+    <Themed android:textColor="?android:attr/textColorPrimary" app:tree_color="?attr/tree_list"
+        app:tree_every="?attr/tree_color" app:tree_list="?attr/tree_missing" />
+    <Others android:textColor="@null" app:tree_color="@color/gradient" app:tree_every="text"
+        app:tree_list="@color/no_color" />
+    <Kinds android:textColor="@color/nested" app:tree_color="@integer/number"
+        app:tree_every="@dimen/size" app:tree_list="@bool/yes" />
+</views>

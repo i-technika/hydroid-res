@@ -1251,6 +1251,7 @@ struct TreeApp {
                     "<public type='attr' name='alpha' id='0x0101031f'/>"
                     "<public type='attr' name='lStar' id='0x01010647'/>"
                     "<public type='attr' name='state_pressed' id='0x010100a7'/>"
+                    "<public type='attr' name='angle' id='0x010101a0'/>"
                     "<public type='attr' name='font' id='0x01010532'/>"
                     "<public type='attr' name='fontWeight' id='0x01010533'/>"
                     "<public type='attr' name='fontVariationSettings' id='0x01010570'/>"

@@ -683,8 +683,9 @@ std::optional<ResolvedValue> Resources::getQuantityText(ResId id, int32_t quanti
       if (followed.broken) return std::nullopt;
       out = followed.value;
     }
-    const ValueKind kind = out.value.kind();
-    if (kind == ValueKind::Null || kind == ValueKind::Empty) return std::nullopt;
+    // @null, a reference to 0, has the text "@0" there, and does not leave it to the other
+    // quantity.
+    if (out.value.kind() == ValueKind::Empty) return std::nullopt;
     return out;
   };
   std::optional<ResolvedValue> out = text(detail::selectQuantity(impl_->configs.front(), quantity));
