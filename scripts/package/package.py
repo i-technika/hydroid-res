@@ -56,8 +56,9 @@ def system_options():
 def make(prefix, build):
     windows = platform.system() == "Windows"
     options = [
-        "-DHYDROID_RES_BUILD_TESTS=OFF", "-DHYDROID_RES_WARNINGS_AS_ERRORS=ON",
-        "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib",
+        # Not HYDROID_RES_WARNINGS_AS_ERRORS: the GCC 11 of the oldest Ubuntu warns of what is not so
+        # (-Wmaybe-uninitialized in Value::boolean), and the compilers of ci.yml look for warnings.
+        "-DHYDROID_RES_BUILD_TESTS=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib",
         # A shared library may hold it too.
         "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
     ]
