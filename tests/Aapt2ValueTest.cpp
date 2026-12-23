@@ -205,13 +205,6 @@ const std::map<std::pair<std::string, std::string>, std::string> kDeliberateReje
     {{"dimen", "-NaN"}, "t=0x04 d=0xffc00000"},
     {{"dimen", "-nan(1)"}, "t=0x04 d=0xff800001"}, {{"dimen", "-infdp"}, "t=0x05 d=0x00000001"},
     {{"dimen", "+nan%"}, "t=0x06 d=0x00000000"}, {{"fraction", "-inf"}, "t=0x04 d=0xff800000"},
-    // Hex floats.
-    {{"dimen", "0x10"}, "t=0x04 d=0x41800000"}, {{"dimen", "0X10"}, "t=0x04 d=0x41800000"},
-    {{"dimen", "0x10px"}, "t=0x05 d=0x00001000"}, {{"dimen", "-0x10px"}, "t=0x05 d=0xfffff000"},
-    {{"dimen", "0x1p4"}, "t=0x04 d=0x41800000"}, {{"dimen", "0x1.8p1dp"}, "t=0x05 d=0x00000301"},
-    {{"dimen", "0x.8"}, "t=0x04 d=0x3f000000"}, {{"fraction", "0x10%"}, "t=0x06 d=0x147ae130"},
-    {{"any", "-0x10"}, "t=0x04 d=0xc1800000"}, {{"any", "0X10"}, "t=0x04 d=0x41800000"},
-    {{"any", "0x100000000"}, "t=0x04 d=0x4f800000"},
     // Past FLT_MAX.
     {{"dimen", "1e39"}, "t=0x04 d=0x7f800000"}, {{"dimen", "-1e39"}, "t=0x04 d=0xff800000"},
     {{"dimen", "1e400"}, "t=0x04 d=0x7f800000"}, {{"dimen", "3.4028236e38"}, "t=0x04 d=0x7f800000"},
@@ -219,16 +212,27 @@ const std::map<std::pair<std::string, std::string>, std::string> kDeliberateReje
     {{"dimen", "1e39dp"}, "t=0x05 d=0x00000001"}, {{"dimen", "-1e39dp"}, "t=0x05 d=0x00000001"},
     {{"dimen", "1e39%"}, "t=0x06 d=0x00000000"}, {{"fraction", "1e39%"}, "t=0x06 d=0x00000000"},
     {{"fraction", "-1e39%"}, "t=0x06 d=0x00000000"}, {{"any", "-1e39dp"}, "t=0x05 d=0x00000001"},
+    {{"dimen", "0x1p128"}, "t=0x04 d=0x7f800000"}, {{"dimen", "-0x1p128"}, "t=0x04 d=0xff800000"},
+    {{"dimen", "0x1.ffffffp127"}, "t=0x04 d=0x7f800000"},
+    {{"dimen", "0x1p999999999999"}, "t=0x04 d=0x7f800000"},
+    {{"dimen", "0x1p128dp"}, "t=0x05 d=0x00000001"}, {{"dimen", "0x1p128%"}, "t=0x06 d=0x00000000"},
     // Dimensions of 2^41 and up, undefined in aapt2.
     {{"dimen", "3e12dp"}, "t=0x05 d=0x00000001"}, {{"dimen", "-3e12dp"}, "t=0x05 d=0x00000001"},
     {{"dimen", "2199023255552dp"}, "t=0x05 d=0x00000001"},
-    {{"dimen", "1e20px"}, "t=0x05 d=0x00000000"},
+    {{"dimen", "1e20px"}, "t=0x05 d=0x00000000"}, {{"any", "3e12dp"}, "t=0x05 d=0x00000001"},
+    {{"dimen", "0x1p41dp"}, "t=0x05 d=0x00000001"}, {{"dimen", "-0x1p41dp"}, "t=0x05 d=0x00000001"},
+    {{"any", "0x1p41dp"}, "t=0x05 d=0x00000001"}, {{"dimen", "0x1p48%"}, "t=0x06 d=0x00000000"},
 };
 // clang-format on
+
+// The one text here that both take and hydroid reads as another float than aapt2 on Windows, the
+// nearest, as aapt2 does elsewhere; see the top of ValueParser.h too.
+constexpr const char* kOtherRounding = "0x1.0000000000001p-150";
 
 TEST(Aapt2Value, ParsesLikeAapt2) {
   ASSERT_GT(rows().size(), 4000u);
   std::set<std::pair<std::string, std::string>> deliberate;
+  bool otherRounding = false;
   for (const Row& row : rows()) {
     const uint32_t formats = formatsOf(row.tag);
     ASSERT_NE(formats, 0u) << "unknown tag " << row.tag;
@@ -245,8 +249,16 @@ TEST(Aapt2Value, ParsesLikeAapt2) {
       EXPECT_EQ(describe(row.aapt2), listed->second) << where << ": aapt2 writes another now";
       continue;
     }
+    if (row.text == kOtherRounding) {
+      otherRounding = true;
+      EXPECT_EQ(describe(row.aapt2), "t=0x04 d=0x00000000")
+          << where << ": aapt2 writes another now";
+      EXPECT_EQ(describe(hydroid), "t=0x04 d=0x00000001") << where;
+      continue;
+    }
     EXPECT_EQ(describe(hydroid), describe(row.aapt2)) << where;
   }
+  EXPECT_TRUE(otherRounding) << kOtherRounding << " is not in the file";
   // Each listed text is in the golden file, aapt2 took it, and hydroid did not.
   for (const auto& entry : kDeliberateRejects) {
     const auto& [tag, text] = entry.first;
