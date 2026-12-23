@@ -6,8 +6,10 @@ add_library(hydroid-res
   core/ConfigMatch.cpp
   core/ConfigParser.cpp
   core/FeatureFlags.cpp
+  core/FontFamily.cpp
   core/LocaleConfig.cpp
   core/LocaleData.cpp
+  core/PluralRules.cpp
   core/ResScanner.cpp
   core/ResourceTable.cpp
   core/Resources.cpp

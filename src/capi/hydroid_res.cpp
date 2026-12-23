@@ -14,11 +14,14 @@
 #include <vector>
 
 #include "core/FieldCount.h"
+#include "hydroid/res/ColorStateList.h"
 #include "hydroid/res/ConfigParser.h"
+#include "hydroid/res/FontFamily.h"
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/Resources.h"
 #include "hydroid/res/Theme.h"
 #include "hydroid/res/Version.h"
+#include "hydroid/res/XmlTree.h"
 
 // Each function catches what the C++ API throws, which is only that it ran out of memory, as no
 // exception may leave a C function: what calls it, C or Swift, cannot catch one.
@@ -43,6 +46,14 @@ struct hydroid_res_theme {
 
 struct hydroid_res_typed_array {
   res::TypedArray array;
+};
+
+struct hydroid_res_color_state_list {
+  res::ColorStateList list;
+};
+
+struct hydroid_res_font_family {
+  res::FontFamily family;
 };
 
 namespace {
@@ -159,6 +170,35 @@ hydroid_res_config toC(const Config& c) {
   return out;
 }
 
+// A C API node is the bytes of an XmlNode, which is of the same members.
+static_assert(sizeof(hydroid_res_xml_node) == sizeof(res::XmlNode) &&
+              alignof(hydroid_res_xml_node) == alignof(res::XmlNode) &&
+              std::is_trivially_copyable_v<res::XmlNode>);
+
+res::XmlNode fromC(const hydroid_res_xml_node& node) {
+  res::XmlNode out;
+  std::memcpy(static_cast<void*>(&out), &node, sizeof out);
+  return out;
+}
+
+int giveNode(const res::XmlNode& node, hydroid_res_xml_node* out) {
+  *out = hydroid_res_xml_node{};
+  if (!node) return 0;
+  std::memcpy(out, &node, sizeof *out);
+  return 1;
+}
+
+// `s` is a whole string of the table, or an empty one.
+void setString(const char*& data, size_t& length, std::string_view s) {
+  data = s.empty() ? "" : s.data();
+  length = s.size();
+}
+
+void setOptional(const char*& data, size_t& length, const std::optional<std::string>& s) {
+  data = s ? s->c_str() : nullptr;
+  length = s ? s->size() : 0;
+}
+
 void setString(hydroid_res_value& out, const std::string& s) {
   out.string = s.c_str();
   out.string_length = s.size();
@@ -271,6 +311,37 @@ int give(const hydroid_res_typed_array* array, size_t index, U* out, Get get, co
   return 1;
 }
 
+// Writes what `get`, given where the generation goes, gives to `out`: 1 if there is one, 0 if not,
+// and -1 if there is no memory for it.
+template <typename U, typename Get>
+int giveOf(U* out, uint32_t* generation, Get get) {
+  uint32_t of = 0;
+  try {
+    auto value = get(&of);
+    if (generation) *generation = of;
+    if (!value) return 0;
+    *out = *value;
+    return 1;
+  } catch (...) {
+    return -1;
+  }
+}
+
+// The same of an object of the C API, a `T` made of what `get` gives, which the caller destroys.
+template <typename T, typename Get>
+int giveNew(T** out, uint32_t* generation, Get get) {
+  *out = nullptr;
+  uint32_t of = 0;
+  try {
+    auto value = get(&of);
+    if (value) *out = new T{std::move(*value)};
+    if (generation) *generation = of;
+    return *out ? 1 : 0;
+  } catch (...) {
+    return -1;
+  }
+}
+
 // What addPackage said, as hydroid_res_table_error gives it. The lines are the same in any
 // locale.
 std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
@@ -332,14 +403,26 @@ int hydroid_res_table_add_package(hydroid_res_table* table, const char* folder, 
 
 int hydroid_res_table_add_package_with_flags(hydroid_res_table* table, const char* folder,
                                              const char* name, uint8_t id, const char* flags) {
+  hydroid_res_load_options options{};
+  options.feature_flags = flags;
+  return hydroid_res_table_add_package_with_options(table, folder, name, id, &options);
+}
+
+int hydroid_res_table_add_package_with_options(hydroid_res_table* table, const char* folder,
+                                               const char* name, uint8_t id,
+                                               const hydroid_res_load_options* options) {
   return addTo(table, folder, [&](const auto& path, std::vector<res::Diagnostic>* errors) {
-    res::LoadOptions options;
-    std::string why;
-    if (flags && !res::parseFeatureFlags(flags, options.featureFlags, &why)) {
-      errors->push_back({{}, 0, why});
-      return false;
+    res::LoadOptions with;
+    if (options) {
+      std::string why;
+      if (options->feature_flags &&
+          !res::parseFeatureFlags(options->feature_flags, with.featureFlags, &why)) {
+        errors->push_back({{}, 0, why});
+        return false;
+      }
+      with.minSdk = options->min_sdk;
     }
-    return table->table.addPackage(path, name, id, options, errors);
+    return table->table.addPackage(path, name, id, with, errors);
   });
 }
 
@@ -466,6 +549,90 @@ int hydroid_res_resources_resolved_value(const hydroid_res_resources* resources,
   return found ? 1 : 0;
 }
 
+int hydroid_res_resources_quantity_text(const hydroid_res_resources* resources, uint32_t id,
+                                        int32_t quantity, hydroid_res_value* out,
+                                        uint32_t* resolved_id, uint32_t* generation) {
+  std::optional<res::ResolvedValue> found;
+  uint32_t of = 0;
+  try {
+    found = resources->resources.getQuantityText(id, quantity, &of);
+  } catch (...) {
+    return -1;
+  }
+  if (generation) *generation = of;
+  if (resolved_id) *resolved_id = found ? found->id : 0;
+  *out = found ? toC(found->package, found->value) : hydroid_res_value{};
+  return found ? 1 : 0;
+}
+
+int hydroid_res_resources_xml(const hydroid_res_resources* resources, uint32_t id, uint16_t density,
+                              hydroid_res_xml_node* out, uint32_t* resolved_id,
+                              uint32_t* generation) {
+  std::optional<res::ResolvedValue> found;
+  uint32_t of = 0;
+  try {
+    found = resources->resources.getValue(id, density, &of);
+  } catch (...) {
+    return -1;
+  }
+  if (generation) *generation = of;
+  const res::XmlNode root = found ? res::xmlRoot(*found->package, found->value) : res::XmlNode();
+  if (resolved_id) *resolved_id = root ? found->id : 0;
+  return giveNode(root, out);
+}
+
+void hydroid_res_xml_node_info(hydroid_res_xml_node node, hydroid_res_xml_info* out) {
+  const res::XmlNode of = fromC(node);
+  *out = hydroid_res_xml_info{};
+  out->is_text = of.isText() ? 1 : 0;
+  out->line = of.line();
+  setString(out->ns, out->ns_length, of.ns());
+  setString(out->name, out->name_length, of.name());
+  setString(out->text, out->text_length, of.text());
+  out->attribute_count = of.attributeCount();
+  out->namespace_count = of.namespaceCount();
+}
+
+int hydroid_res_xml_node_parent(hydroid_res_xml_node node, hydroid_res_xml_node* out) {
+  return giveNode(fromC(node).parent(), out);
+}
+
+int hydroid_res_xml_node_first_child(hydroid_res_xml_node node, hydroid_res_xml_node* out) {
+  return giveNode(fromC(node).firstChild(), out);
+}
+
+int hydroid_res_xml_node_next_sibling(hydroid_res_xml_node node, hydroid_res_xml_node* out) {
+  return giveNode(fromC(node).nextSibling(), out);
+}
+
+int hydroid_res_xml_node_attribute(hydroid_res_xml_node node, size_t index,
+                                   hydroid_res_xml_attribute* out) {
+  const res::XmlNode of = fromC(node);
+  *out = hydroid_res_xml_attribute{};
+  if (index >= of.attributeCount()) return 0;
+  const res::XmlAttribute a = of.attribute(index);
+  setString(out->ns, out->ns_length, a.ns);
+  setString(out->name, out->name_length, a.name);
+  out->attr = a.attr;
+  out->value = toC(nullptr, a.value);
+  if (a.value.kind() == ValueKind::String) {
+    setString(out->value.string, out->value.string_length, a.text);
+  }
+  return 1;
+}
+
+int hydroid_res_xml_node_namespace(hydroid_res_xml_node node, size_t index,
+                                   hydroid_res_xml_namespace* out) {
+  const res::XmlNode of = fromC(node);
+  *out = hydroid_res_xml_namespace{};
+  if (index >= of.namespaceCount()) return 0;
+  const res::XmlNamespace n = of.namespaceAt(index);
+  setString(out->prefix, out->prefix_length, n.prefix);
+  setString(out->uri, out->uri_length, n.uri);
+  out->line = n.line;
+  return 1;
+}
+
 hydroid_res_theme* hydroid_res_theme_create(const hydroid_res_resources* resources) {
   try {
     return new hydroid_res_theme{res::Theme(resources->resources)};
@@ -549,6 +716,23 @@ hydroid_res_typed_array* hydroid_res_obtain_styled_attributes(
   }
 }
 
+hydroid_res_typed_array* hydroid_res_obtain_styled_attributes_of_xml(
+    const hydroid_res_theme* theme, hydroid_res_xml_node element, uint32_t source,
+    const uint32_t* attrs, size_t attr_count, uint32_t def_style_attr, uint32_t def_style_res,
+    uint32_t* generation) {
+  try {
+    const res::AttributeSet set = res::attributeSet(fromC(element), source);
+    const std::vector<res::ResId> ids(attrs, attrs + attr_count);
+    uint32_t of = 0;
+    auto* out = new hydroid_res_typed_array{
+        res::obtainStyledAttributes(theme->theme, &set, ids, def_style_attr, def_style_res, &of)};
+    if (generation) *generation = of;
+    return out;
+  } catch (...) {
+    return nullptr;
+  }
+}
+
 void hydroid_res_typed_array_destroy(hydroid_res_typed_array* array) { delete array; }
 
 size_t hydroid_res_typed_array_length(const hydroid_res_typed_array* array) {
@@ -609,7 +793,8 @@ int hydroid_res_typed_array_float(const hydroid_res_typed_array* array, size_t i
 
 int hydroid_res_typed_array_color(const hydroid_res_typed_array* array, size_t index,
                                   uint32_t* out) {
-  return give(array, index, out, &res::TypedArray::getColor);
+  using Get = std::optional<uint32_t> (res::TypedArray::*)(size_t) const;
+  return give(array, index, out, static_cast<Get>(&res::TypedArray::getColor));
 }
 
 int hydroid_res_typed_array_dimension(const hydroid_res_typed_array* array, size_t index,
@@ -639,6 +824,126 @@ int hydroid_res_typed_array_layout_dimension(const hydroid_res_typed_array* arra
 int hydroid_res_typed_array_fraction(const hydroid_res_typed_array* array, size_t index, float base,
                                      float parent_base, float* out) {
   return give(array, index, out, &res::TypedArray::getFraction, base, parent_base);
+}
+
+int hydroid_res_theme_color(const hydroid_res_theme* theme, uint32_t id, uint32_t* out,
+                            uint32_t* generation) {
+  return giveOf(out, generation, [&](uint32_t* of) { return res::getColor(theme->theme, id, of); });
+}
+
+int hydroid_res_resources_color(const hydroid_res_resources* resources, uint32_t id, uint32_t* out,
+                                uint32_t* generation) {
+  return giveOf(out, generation,
+                [&](uint32_t* of) { return res::getColor(resources->resources, id, of); });
+}
+
+int hydroid_res_typed_array_theme_color(const hydroid_res_typed_array* array, size_t index,
+                                        const hydroid_res_theme* theme, uint32_t* out) {
+  if (index >= array->array.size()) return 0;
+  return giveOf(out, nullptr,
+                [&](uint32_t*) { return array->array.getColor(index, theme->theme); });
+}
+
+int hydroid_res_theme_color_state_list(const hydroid_res_theme* theme, uint32_t id,
+                                       hydroid_res_color_state_list** out, uint32_t* generation) {
+  return giveNew(out, generation,
+                 [&](uint32_t* of) { return res::getColorStateList(theme->theme, id, of); });
+}
+
+int hydroid_res_resources_color_state_list(const hydroid_res_resources* resources, uint32_t id,
+                                           hydroid_res_color_state_list** out,
+                                           uint32_t* generation) {
+  return giveNew(out, generation, [&](uint32_t* of) {
+    return res::getColorStateList(resources->resources, id, of);
+  });
+}
+
+int hydroid_res_typed_array_color_state_list(const hydroid_res_typed_array* array, size_t index,
+                                             const hydroid_res_theme* theme,
+                                             hydroid_res_color_state_list** out) {
+  *out = nullptr;
+  if (index >= array->array.size()) return 0;
+  return giveNew(out, nullptr,
+                 [&](uint32_t*) { return array->array.getColorStateList(index, theme->theme); });
+}
+
+int hydroid_res_xml_color_state_list(const hydroid_res_theme* theme, hydroid_res_xml_node selector,
+                                     hydroid_res_color_state_list** out, uint32_t* generation) {
+  return giveNew(out, generation, [&](uint32_t* of) {
+    return res::getColorStateList(theme->theme, fromC(selector), of);
+  });
+}
+
+void hydroid_res_color_state_list_destroy(hydroid_res_color_state_list* list) { delete list; }
+
+uint32_t hydroid_res_color_state_list_default_color(const hydroid_res_color_state_list* list) {
+  return list->list.defaultColor();
+}
+
+int hydroid_res_color_state_list_color_for_state(const hydroid_res_color_state_list* list,
+                                                 const uint32_t* states, size_t count,
+                                                 uint32_t* out) {
+  return giveOf(out, nullptr, [&](uint32_t*) -> std::optional<uint32_t> {
+    const std::vector<res::ResId> of(states, states + count);
+    // No item is for the view if what it gives is the fallback, whatever that is.
+    const uint32_t color = list->list.colorForState(of, 0);
+    if (color == 0 && list->list.colorForState(of, 1) == 1) return std::nullopt;
+    return color;
+  });
+}
+
+size_t hydroid_res_color_state_list_count(const hydroid_res_color_state_list* list) {
+  return list->list.items().size();
+}
+
+int hydroid_res_color_state_list_item(const hydroid_res_color_state_list* list, size_t index,
+                                      uint32_t* color, const int32_t** states,
+                                      size_t* state_count) {
+  if (index >= list->list.items().size()) return 0;
+  const res::ColorStateList::Item& item = list->list.items()[index];
+  *color = item.color;
+  *states = item.states.data();
+  *state_count = item.states.size();
+  return 1;
+}
+
+int hydroid_res_resources_font_family(const hydroid_res_resources* resources, uint32_t id,
+                                      hydroid_res_font_family** out, uint32_t* generation) {
+  return giveNew(out, generation,
+                 [&](uint32_t* of) { return res::getFontFamily(resources->resources, id, of); });
+}
+
+void hydroid_res_font_family_destroy(hydroid_res_font_family* family) { delete family; }
+
+size_t hydroid_res_font_family_count(const hydroid_res_font_family* family) {
+  return family->family.fonts.size();
+}
+
+int hydroid_res_font_family_font(const hydroid_res_font_family* family, size_t index,
+                                 hydroid_res_font* out) {
+  *out = hydroid_res_font{};
+  if (index >= family->family.fonts.size()) return 0;
+  const res::FontFamily::Font& font = family->family.fonts[index];
+  setString(out->path, out->path_length, font.path);
+  if (font.file) setString(out->source, out->source_length, font.file->source);
+  out->weight = font.weight;
+  out->italic = font.italic;
+  out->ttc_index = font.ttcIndex;
+  setOptional(out->variation_settings, out->variation_settings_length, font.variationSettings);
+  return 1;
+}
+
+int hydroid_res_font_family_provider(const hydroid_res_font_family* family,
+                                     hydroid_res_font_provider* out) {
+  *out = hydroid_res_font_provider{};
+  if (!family->family.provider) return 0;
+  const res::FontFamily::Provider& provider = *family->family.provider;
+  setString(out->authority, out->authority_length, provider.authority);
+  setString(out->package, out->package_length, provider.package);
+  setString(out->query, out->query_length, provider.query);
+  setOptional(out->system_font_family, out->system_font_family_length, provider.systemFontFamily);
+  out->certs = provider.certs;
+  return 1;
 }
 
 }  // extern "C"

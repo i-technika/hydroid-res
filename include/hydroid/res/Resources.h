@@ -200,6 +200,17 @@ class Resources {
   std::optional<ResolvedValue> getValue(ResId, B, uint32_t* = nullptr,
                                         References = References::Follow) const = delete;
 
+  // The text `id`, a <plurals>, has for `quantity`, with its references followed, as
+  // Resources.getQuantityText has it: that of the quantity the language of configuration() has
+  // for the number, by the rules of CLDR that Android has (1 is One in en and Other in ja, 2 is Few
+  // in ru), or that of Other if it has none, or one that is @null or leads to nothing. nullopt if
+  // it has not that either, or is no <plurals>: Android follows no reference to one. A
+  // configuration of no language has every number as Other. The value is as resolve() gives it, a
+  // String or a StyledString but where a reference leads to something else; the %d in it is the
+  // caller's to fill in.
+  HYDROID_RES_API std::optional<ResolvedValue> getQuantityText(
+      ResId id, int32_t quantity, uint32_t* generation = nullptr) const;
+
   // `value`, of an item of a style, array or plurals of `package`, which is of the table, with
   // every reference followed as getValue follows them. nullopt if one leads to nothing, the
   // first or a later one. For an item of a style and an attribute of an XML file Android takes the

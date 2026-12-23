@@ -9,12 +9,14 @@ add_executable(hydroid-res-tests
   ComplexTest.cpp
   ConfigMatchTest.cpp
   ConfigParserTest.cpp
+  FontFamilyTest.cpp
   GoldenComplexTest.cpp
   GoldenLocaleConfigTest.cpp
   GoldenMatchTest.cpp
   GoldenNoLocaleTest.cpp
   GoldenStyleTest.cpp
   PathUtf8Test.cpp
+  PluralsTest.cpp
   PublicHeaderTest.cpp
   ResourceTableTest.cpp
   ResourcesTest.cpp
@@ -58,6 +60,8 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_LOCALECONFIG_RES_DIR="${PROJECT_SOURCE_DIR}/golden/localeconfig/src/main/res"
   HYDROID_NOLOCALE_RES_DIR="${PROJECT_SOURCE_DIR}/golden/nolocale/src/main/res"
   HYDROID_NUMERIC_QUALIFIERS="${PROJECT_SOURCE_DIR}/scripts/golden/numeric_qualifiers.tsv"
+  HYDROID_PLURAL_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_plural_rules.py"
+  HYDROID_PLURAL_TABLES="${PROJECT_SOURCE_DIR}/src/core/PluralRulesTables.inc"
   HYDROID_PROJECT_VERSION="${PROJECT_VERSION}"
   HYDROID_PUBLIC_INCLUDE_DIRS="${public_include_dirs}"
   HYDROID_README="${PROJECT_SOURCE_DIR}/README.md"
