@@ -143,17 +143,18 @@ std::string show(const ResolvedValue& v, ResId source, std::string_view text = {
 class Comparison {
  public:
   // `golden` and `ours` as `show` has them. Of a resource that an overlay of the emulator gives
-  // another value, only what and where it is.
-  void value(const std::string& where, const std::string& golden, const std::string& ours) {
+  // another value, ours must be the one that resource has without it, from the same source.
+  void value(const std::string& where, const std::string& golden, const std::string& ours,
+             const Resources& resources) {
     count_++;
     if (golden == ours) return;
-    const size_t source = golden.find(' ') + 1;
-    const size_t density = golden.find(' ', golden.find(' ', source) + 1);
-    if (overlaid_.count(golden.substr(source, golden.find(' ', source) - source)) != 0) {
-      const size_t ourSource = ours.find(' ') + 1;
-      const size_t ourDensity = ours.find(' ', ours.find(' ', ourSource) + 1);
-      if (golden.substr(source, density - source) == ours.substr(ourSource, ourDensity - ourSource))
-        return;
+    const size_t resource = golden.find(' ') + 1;
+    const size_t source = golden.find(' ', resource) + 1;
+    const std::string name = golden.substr(resource, source - 1 - resource);
+    if (overlaid_.count(name) != 0) {
+      const std::optional<ResolvedValue> own = resources.getValue(idOf(name));
+      const std::string from = golden.substr(source, golden.find(' ', source) - source);
+      if (own && ours == show(*own, from == "-" ? 0 : idOf(from))) return;
     }
     differ(where, golden, ours);
   }
@@ -336,9 +337,9 @@ void compareView(Comparison& comparison, const std::string& where, const json& g
     // Android has no more of a value that is not there, and leaves it out.
     const bool none = item.value.value.kind() == ValueKind::Null && item.source == 0;
     const auto it = values.find(name);
-    comparison.value(
-        at, it != values.end() ? it->get<std::string>() : "none",
-        none ? "none" : show(item.value, item.source, array.getString(i).value_or("")));
+    comparison.value(at, it != values.end() ? it->get<std::string>() : "none",
+                     none ? "none" : show(item.value, item.source, array.getString(i).value_or("")),
+                     theme.resources());
     if (!golden.contains("converted")) continue;
     const json& converted = golden.at("converted");
     comparison.same(at + " hasValueOrEmpty", converted.contains(name) ? "true" : "false",
@@ -409,7 +410,7 @@ TEST(GoldenStyle, GivesWhatAndroidGave) {
           // @null, which resolveAttribute gives as the reference to 0 that aapt2 writes.
           if (android == "1 - - 0 -") android = show(ResolvedValue(), 0);
           const std::optional<ResolvedValue> ours = theme.attr(id, references);
-          comparison.value(where + " " + attr, android, ours ? show(*ours, 0) : "none");
+          comparison.value(where + " " + attr, android, ours ? show(*ours, 0) : "none", resources);
         }
       }
       for (const auto& [defStyle, views] : goldenTheme.at("elements").items()) {
