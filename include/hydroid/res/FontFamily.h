@@ -34,6 +34,9 @@ struct FontFamily {
     const FileRef* file = nullptr;  // with its file in the res/ folder; nullptr for a path that is
                                     // written as a text. It goes when the table changes or goes, as
                                     // any pointer into it (ResourceTable::addPackage)
+    // The resource `file` is of, the last that a reference led to: its package is the one whose
+    // res/ folder has the file. 0 for a path that is written as a text, in a string too.
+    ResId id = 0;
     int32_t weight = kByFontTable;  // 400, 700, ...
     int32_t italic = kByFontTable;  // 0 upright, 1 italic
     int32_t ttcIndex = 0;

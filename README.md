@@ -417,7 +417,8 @@ resource have what Android makes of them, too:
   `android:lStar` and the `?attr/` of the theme. `TypedArray` has the same two of an attribute. A
   `<gradient>` is left to what draws it, as a tree.
 - **Fonts**, `FontFamily.h`: `getFontFamily(resources, id)` gives the files, weights and slants of a
-  `<font-family>`, or the provider it asks for them.
+  `<font-family>`, or the provider it asks for them. The `id` of a font says which package's `res/`
+  folder has its file.
 - **Plurals**: `Resources::getQuantityText(id, quantity)` gives the text the language has for a
   number, with the `%d` in it left to the caller.
 
@@ -427,7 +428,16 @@ The C API has them from `hydroid_res_resources_xml`, `hydroid_res_theme_color`,
 An app whose `minSdkVersion` is 30 or higher gives it as `LoadOptions::minSdk`. For a lower one, or
 none, aapt2 writes `android:angle="0"` into a `<gradient>` that has no angle, and so does hydroid.
 The framework is loaded with one of its own, so `hydroid-rc xmltree` takes no `--min-sdk` for the
-package `android`.
+package `android`. In C it is an option of a struct that says its own size, as a program and the
+library it runs with may not have the same options:
+
+```c
+hydroid_res_load_options options;
+memset(&options, 0, sizeof options);
+options.size = sizeof options;
+options.min_sdk = 30;
+hydroid_res_table_add_package_with_options(table, "app/src/main/res", "com.example", 0x7f, &options);
+```
 
 ## Feature flags
 
