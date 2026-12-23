@@ -188,11 +188,11 @@ The emulator does not have all of the framework as AOSP's `res/` has it, so thes
 the style or file it is written in. They are the attributes of the framework's `View` and
 `TextView`, with the default styles of `TextView`, `Button`, `EditText` and `CheckBox`, under eight
 of the framework's themes and those of the app's `values*/styles.xml`. Under the app's themes it
-also dumps each element of `res/xml/golden_views.xml`, with what the get functions that hydroid's
-`TypedArray` has make of its values in Android's, and `Theme.resolveAttribute` of each of the app's
-attributes. `GoldenStyleTest` makes the same themes and elements and compares all of it, and fails
-if a condition, a theme or a view is missing from the dump, or if a file is of another condition or
-a theme of other styles than its name says.
+also dumps each element of `res/xml/golden_views.xml`, with what Android's `TypedArray` gives for
+its values by each get function that hydroid's has, and `Theme.resolveAttribute` of each of the
+app's attributes. `GoldenStyleTest` makes the same themes and elements and compares all of it, and
+fails if a condition, a theme or a view is missing from the dump, or if a file is of another
+condition or a theme of other styles than its name says.
 
 `remade_<condition>.json` are of themes that were there before the device changed to that
 condition, from the one in `from`, and that `Theme.rebase()` then made again, as Android does for
@@ -341,12 +341,12 @@ hydroid::res::Resources resources(table);
 hydroid::res::Theme theme(resources);
 theme.applyStyle(*table.find("com.example:style/Theme.App"), true);
 
-const hydroid::res::ResId textSize = *table.find("android:attr/textSize");
+const hydroid::res::ResId minHeight = *table.find("android:attr/minHeight");
 const hydroid::res::ResId buttonStyle = *table.find("android:attr/buttonStyle");
 const hydroid::res::TypedArray a =
-    hydroid::res::obtainStyledAttributes(theme, nullptr, {textSize}, buttonStyle);
+    hydroid::res::obtainStyledAttributes(theme, nullptr, {minHeight}, buttonStyle);
 const auto metrics = hydroid::res::DisplayMetrics::forDensity(320);
-const int size = a.getDimensionPixelSize(0, metrics).value_or(0);
+const int height = a.getDimensionPixelSize(0, metrics).value_or(0);  // 96: 48dp in Material
 ```
 
 The attributes of an element are given as an `AttributeSet`, a list of ids and values: hydroid does

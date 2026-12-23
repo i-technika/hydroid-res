@@ -257,7 +257,7 @@ Once a candidate is picked, references are followed to the end, and attribute va
 - With `parent=""` there is no parent.
 - A flattened map of `attr → Value` is made by overwriting from the parent down to the child, and cached.
 
-**Theme.** A flattened map of the styles applied (`applyStyle`, forced or not), merged in order. It is made again when the device's Config changes.
+**Theme.** A flattened map of the styles applied (`applyStyle`, forced or not), merged in order. It is made again when the generation (`generation()`) changes, that is with the device's Config or the table, and when another `Resources` is assigned to its own.
 
 **The priority of obtainStyledAttributes.** For each attribute asked for, the first value found, from the top:
 
