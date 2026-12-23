@@ -90,7 +90,7 @@ Strings and compound values are kept in the pools of the `Package`, one per kind
 | plurals | Six slots: zero, one, two, few, many, other |
 | attr declaration | The format bits, the minimum and maximum, and the list of enums or flags (the ResId of the name's id resource → value, in the order of the names) |
 | declare-styleable | A list of attr ResIds, which an inflater passes to obtainStyledAttributes |
-| color/ state list | A list of (list of state conditions, color). Added in step 8. For now only a FileRef in the files pool (the path inside the APK, the kind of file, the original in `res/` as `source`, and the place in it as `inlined`) |
+| color/ state list | The parsed XML tree, as of layout, drawable and xml files. The list of (list of state conditions, color) is made from it when it is asked for (`getColorStateList`), as its colors depend on the theme |
 | layout, drawable and xml files | The parsed XML tree (`XmlTree`), with attribute values already turned into Values. The FileRef in the files pool (the path inside the APK, the kind of file, the original in `res/` as `source`, and the place in it as `inlined`) points to the tree in the xmlTrees pool. `inlined` is there only for a part of a file, as the XML in an `<aapt:attr>` |
 
 A string is stored once, in the strings pool of its package. The binary table for shipping (`.hrt`) serializes this structure with offsets in place of pointers, so that the file can be mapped with mmap in one go and used as it is.
@@ -196,6 +196,9 @@ class Resources {                                // one table and one device con
   std::optional<ResolvedValue> getValue(ResId id, uint16_t density = 0,
                                         uint32_t* generation = nullptr,
                                         References references = References::Follow) const;
+  // The text of a plurals for a number, by the quantity rules of the language
+  std::optional<ResolvedValue> getQuantityText(ResId id, int32_t quantity,
+                                               uint32_t* generation = nullptr) const;
   // The same for a value of an item of a style, array or plurals
   std::optional<ResolvedValue> resolve(const Package& package, const Value& value,
                                        uint32_t* generation = nullptr) const;
