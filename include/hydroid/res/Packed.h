@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
+#include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -27,8 +29,9 @@ struct PackedAccess;
 
 // A string of a package, in UTF-8, which is a std::string_view wherever one is taken. A NUL
 // follows it, so that c_str() is a C string of it, up to the first NUL it has itself. A copy is
-// std::string(text). It turns into no std::string or path by itself where one is taken: a path of
-// it is std::filesystem::u8path(text.view()).
+// std::string(text), and what else a std::string has is that of text.view(). It turns into no
+// std::string or path by itself where one is taken: a path of it is
+// std::filesystem::u8path(text.view()).
 class Text {
  public:
   Text(const Text&) = delete;
@@ -37,7 +40,11 @@ class Text {
   const char* data() const { return reinterpret_cast<const char*>(this) + offset_; }
   const char* c_str() const { return data(); }
   size_t size() const { return size_; }
+  size_t length() const { return size_; }
   bool empty() const { return size_ == 0; }
+  const char* begin() const { return data(); }
+  const char* end() const { return data() + size_; }
+  const char& operator[](size_t index) const { return data()[index]; }
   std::string_view view() const { return {data(), size_}; }
   operator std::string_view() const { return view(); }
 
@@ -47,6 +54,9 @@ class Text {
   friend bool operator!=(const Text& a, const Text& b) { return a.view() != b.view(); }
   friend bool operator!=(const Text& a, std::string_view b) { return a.view() != b; }
   friend bool operator!=(std::string_view a, const Text& b) { return a != b.view(); }
+  friend bool operator<(const Text& a, const Text& b) { return a.view() < b.view(); }
+  friend bool operator<(const Text& a, std::string_view b) { return a.view() < b; }
+  friend bool operator<(std::string_view a, const Text& b) { return a < b.view(); }
   friend std::string operator+(std::string a, const Text& b) { return a.append(b.view()); }
   friend std::string operator+(const Text& a, std::string_view b) {
     return std::string(a.view()).append(b);
@@ -61,9 +71,9 @@ class Text {
 
 HYDROID_RES_API std::ostream& operator<<(std::ostream& os, const Text& text);
 
-// A list of a package. Of a const std::vector it has the functions below, and no others. Two are
-// not compared, only one with a std::vector after it. A copy, where the elements can be copied, is
-// std::vector<T>(list.begin(), list.end()).
+// A list of a package. Of a const std::vector it has the functions below, and no others. It is
+// compared with another, and with a std::vector after it. A copy, where the elements can be copied,
+// is std::vector<T>(list.begin(), list.end()).
 template <typename T>
 class List {
  public:
@@ -76,6 +86,8 @@ class List {
   using pointer = const_pointer;
   using const_iterator = const T*;
   using iterator = const_iterator;
+  using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+  using reverse_iterator = const_reverse_iterator;
 
   List(const List&) = delete;
   List& operator=(const List&) = delete;
@@ -88,6 +100,10 @@ class List {
   bool empty() const { return size_ == 0; }
   const T* begin() const { return data(); }
   const T* end() const { return data() + size_; }
+  const T* cbegin() const { return begin(); }
+  const T* cend() const { return end(); }
+  const_reverse_iterator rbegin() const { return const_reverse_iterator(end()); }
+  const_reverse_iterator rend() const { return const_reverse_iterator(begin()); }
   const T& operator[](size_t index) const { return data()[index]; }
   // Throws std::out_of_range for an index past the end.
   const T& at(size_t index) const {
@@ -104,6 +120,18 @@ class List {
   uint32_t size_;
 };
 
+template <typename T>
+bool operator==(const List<T>& a, const List<T>& b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < b.size(); i++) {
+    if (!(a[i] == b[i])) return false;
+  }
+  return true;
+}
+template <typename T>
+bool operator!=(const List<T>& a, const List<T>& b) {
+  return !(a == b);
+}
 template <typename T, typename U>
 bool operator==(const List<T>& a, const std::vector<U>& b) {
   if (a.size() != b.size()) return false;
@@ -145,6 +173,12 @@ class OptionalValue {
   explicit operator bool() const { return has_; }
   const Value& operator*() const { return value_; }
   const Value* operator->() const { return &value_; }
+  // Throws std::bad_optional_access for none.
+  const Value& value() const {
+    if (!has_) throw std::bad_optional_access();
+    return value_;
+  }
+  Value value_or(const Value& other) const { return has_ ? value_ : other; }
 
  private:
   friend struct detail::PackedAccess;

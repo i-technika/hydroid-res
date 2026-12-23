@@ -26,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <tuple>
@@ -411,6 +412,76 @@ TEST(ResourceTable, FillsValuesAndPools) {
   EXPECT_EQ(describe(p, ResType::Style, child),
             "(style) size=2 parent=style/Base (0x7f0b0000)\nmode(0x7f020000)=0\n"
             "size(0x7f020001)=2.000000dp");
+}
+
+// What code written for the std::vector, std::string and std::optional of v0.4.0 calls (#418).
+TEST(ResourceTable, FieldsReadAsStandardContainers) {
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(load(table, dir,
+                   {{"values/v.xml",
+                     "<resources><integer-array name='a'><item>1</item><item>2</item>"
+                     "<item>3</item></integer-array><integer-array name='empty'/>"
+                     "<integer-array name='last'><item>1</item><item>2</item><item>4</item>"
+                     "</integer-array><integer-array name='same'><item>1</item><item>2</item>"
+                     "<item>3</item></integer-array><integer-array name='shorter'><item>1</item>"
+                     "<item>2</item></integer-array><plurals name='p'>"
+                     "<item quantity='other'>o</item></plurals></resources>"}},
+                   "com.example", 0x7f, &errors))
+      << errorsOf(errors);
+  ASSERT_EQ(table.packages().size(), 1u);
+  EXPECT_EQ(&table.packages().at(0), table.package("com.example"));
+  EXPECT_THROW(static_cast<void>(table.packages().at(1)), std::out_of_range);
+  EXPECT_THROW(static_cast<void>(ResourceTable().packages().at(0)), std::out_of_range);
+
+  const Package& p = table.packages().at(0);
+  const auto array = [&](const std::string& name) -> const List<Value>& {
+    return p.arrays.at(valueOf(table, "com.example:array/" + name).index()).items;
+  };
+  const List<Value>& a = array("a");
+  EXPECT_EQ(std::vector<Value>(a.rbegin(), a.rend()),
+            (std::vector<Value>{Value::integer(3), Value::integer(2), Value::integer(1)}));
+  EXPECT_EQ(std::vector<Value>(a.cbegin(), a.cend()),
+            (std::vector<Value>{Value::integer(1), Value::integer(2), Value::integer(3)}));
+  EXPECT_TRUE(array("empty").rbegin() == array("empty").rend());
+  EXPECT_TRUE(array("empty").cbegin() == array("empty").cend());
+  EXPECT_TRUE(a == array("same"));
+  EXPECT_FALSE(a != array("same"));
+  EXPECT_TRUE(array("empty") == array("empty"));
+  for (const char* other : {"last", "shorter", "empty"}) {
+    EXPECT_FALSE(a == array(other)) << other;
+    EXPECT_FALSE(array(other) == a) << other;
+    EXPECT_TRUE(a != array(other)) << other;
+  }
+
+  const Plurals& plurals = p.plurals.at(valueOf(table, "com.example:plurals/p").index());
+  const OptionalValue& other = plurals.items[static_cast<size_t>(Quantity::Other)];
+  const OptionalValue& none = plurals.items[static_cast<size_t>(Quantity::One)];
+  EXPECT_EQ(&other.value(), &*other);
+  EXPECT_THROW(static_cast<void>(none.value()), std::bad_optional_access);
+  EXPECT_EQ(other.value_or(Value::integer(7)), *other);
+  EXPECT_EQ(none.value_or(Value::integer(7)), Value::integer(7));
+
+  const List<Entry>& entries = p.type(ResType::Array)->entries;
+  const Text& last = entries.at(2).name;
+  const Text& same = entries.at(3).name;
+  ASSERT_EQ(last, "last");
+  ASSERT_EQ(same, "same");
+  EXPECT_EQ(last.length(), 4u);
+  EXPECT_EQ(last[0], 'l');
+  EXPECT_EQ(last[3], 't');
+  std::string letters;
+  for (char c : last) letters.insert(letters.begin(), c);
+  EXPECT_EQ(letters, "tsal");
+  EXPECT_TRUE(last < same);
+  EXPECT_FALSE(same < last);
+  EXPECT_FALSE(last < last);
+  EXPECT_TRUE(last < "lasts");
+  EXPECT_FALSE(last < "last");
+  EXPECT_TRUE("las" < last);
+  EXPECT_FALSE(std::string("last") < last);
+  EXPECT_TRUE(last < std::string("m"));
 }
 
 // A file says where it is in res/, which its path in the APK does not (#254): its folder and name
