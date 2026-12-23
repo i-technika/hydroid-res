@@ -68,8 +68,13 @@ class Diagnostics {
   // An error aapt2 prints and goes on from. It does not fail the load, and is only given with one
   // that does (#339).
   void harmlessError(const Source& where, std::string message);
+  // As harmlessError(), but of something the table then has otherwise than written, which is given
+  // with a load that does not fail too (#385).
+  void notice(const Source& where, std::string message);
   bool failed() const { return failed_; }
+  // All of them, the notices too, in the order given.
   const std::vector<Diagnostic>& errors() const { return errors_; }
+  const std::vector<Diagnostic>& notices() const { return notices_; }
   // The Position of each error in the folder being read when it was given, or {} with none.
   const std::vector<Position>& positions() const { return positions_; }
   // Gives each error from now on the Position of what `folder` holds then, or none with nullptr,
@@ -78,6 +83,7 @@ class Diagnostics {
 
  private:
   std::vector<Diagnostic> errors_;
+  std::vector<Diagnostic> notices_;
   std::vector<Position> positions_;
   bool failed_ = false;
   const ParsedFolder* folder_ = nullptr;
@@ -309,6 +315,11 @@ inline void Diagnostics::harmlessError(const Source& where, std::string message)
   errors_.push_back({where.file, where.line, std::move(message)});
   positions_.push_back(folder_ ? Position{folder_->resources.size(), folder_->symbols.size()}
                                : Position{});
+}
+
+inline void Diagnostics::notice(const Source& where, std::string message) {
+  notices_.push_back({where.file, where.line, message});
+  harmlessError(where, std::move(message));
 }
 
 // aapt2's IsValidResourceEntryName: an XID_Start character or '_', then XID_Continue ones, '.' and

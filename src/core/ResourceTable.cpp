@@ -121,11 +121,16 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
     }
   }
   size_t added = 0;
+  const size_t given = errors ? errors->size() : 0;
   try {
+    if (errors) {
+      for (const Diagnostic& d : diag.notices()) errors->push_back(d);
+    }
     for (; added < names.size(); added++) byName_.insert(names[added]);
     packages_.push_back(std::move(*loaded));
   } catch (...) {
     while (added > 0) byName_.erase(names[--added].first);
+    while (errors && errors->size() > given) errors->pop_back();
     throw;
   }
   revision_.value++;
