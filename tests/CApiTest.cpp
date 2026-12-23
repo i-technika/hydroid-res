@@ -283,6 +283,39 @@ TEST(CApi, SaysWhyAPackageFailed) {
   EXPECT_NE(std::string(hydroid_res_table_error(c.table)), "");
 }
 
+// A package from a .hrt file is the one of the folder, and one that is not whole is an error, which
+// leaves the table as it was.
+TEST(CApi, LoadsAHrtFile) {
+  TempDir dir;
+  ResourceTable table;
+  ASSERT_TRUE(table.addPackage(HYDROID_TABLE_RES_DIR, kTablePackage, kAppPackageId));
+  const std::string_view bytes = toHrt(*table.package(kTablePackage));
+  dir.write("한글.hrt", bytes);
+  dir.write("cut.hrt", bytes.substr(0, bytes.size() - 1));
+  const std::string whole = (dir.path() / std::filesystem::u8path("한글.hrt")).u8string();
+  const std::string cut = (dir.path() / "cut.hrt").u8string();
+
+  CTable c;  // after `dir`, whose files it has mapped
+  EXPECT_EQ(hydroid_res_table_add_hrt(c.table, cut.c_str()), 0);
+  const std::string error = hydroid_res_table_error(c.table);
+  EXPECT_NE(error.find("cut.hrt: the .hrt file is damaged: its size is wrong\n"), std::string::npos)
+      << error;
+  EXPECT_EQ(hydroid_res_table_add_hrt(c.table, "\xff"), 0);
+  EXPECT_STRNE(hydroid_res_table_error(c.table), "");
+  EXPECT_EQ(hydroid_res_table_find(c.table, "@string/app_name", kTablePackage), 0u);
+
+  ASSERT_EQ(hydroid_res_table_add_hrt(c.table, whole.c_str()), 1)
+      << hydroid_res_table_error(c.table);
+  EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  const uint32_t id = hydroid_res_table_find(c.table, "@raw/data", kTablePackage);
+  EXPECT_EQ(id, table.find(kTablePackage, ResType::Raw, "data").value());
+  const CResources r(c.table);
+  hydroid_res_value value;
+  ASSERT_EQ(hydroid_res_resources_value(r.resources, id, &value, nullptr), 1);
+  EXPECT_EQ(source(value), "raw/data.bin");
+  EXPECT_STREQ(value.string, "res/raw/data.bin");
+}
+
 // A folder that loads can have something to tell too, given in the form of the errors: its strings
 // too large for an APK (#394). So only what the function returns says whether it loaded.
 TEST(CApi, TellsOfStringsTooLargeThoughItLoads) {

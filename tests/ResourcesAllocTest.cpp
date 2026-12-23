@@ -469,6 +469,56 @@ TEST(ResourcesAllocations, AFailedAllocationAsAPackageLoadsThrows) {
 #endif
 }
 
+// And addHrt, for each allocation it makes, failing it: the table is as it was, and takes the file
+// after.
+TEST(ResourcesAllocations, AddHrtThatFailsLeavesTheTableAsItWas) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  const std::filesystem::path lib = writePackage(dir, {}, "com.example.lib");
+  dir.write("app/values/v.xml",
+            "<resources><string name='a'>@*com.example.lib:string/where</string></resources>");
+  dir.write("app/layout/main.xml", "<a b='1'><c>text</c></a>");
+  const std::filesystem::path file = dir.path() / "app.hrt";
+  ResourceTable first;
+  ASSERT_TRUE(first.addPackage(lib, "com.example.lib", 0x7e));
+  {
+    ResourceTable compiled = first;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(compiled.addPackage(dir.path() / "app", "com.example", kAppPackageId, &errors))
+        << errors.at(0);
+    const std::string_view bytes = toHrt(*compiled.package("com.example"));
+    dir.write("app.hrt", bytes);
+  }
+  long all = 0;
+  {
+    ResourceTable table = first;
+    bool added = false;
+    all = allocationsOf([&] { added = table.addHrt(file); });
+    ASSERT_TRUE(added);
+  }
+  REQUIRE_COUNTED(all);
+  long threw = 0;
+  for (long failAt = 0; failAt < all; failAt++) {
+    SCOPED_TRACE(failAt);
+    ResourceTable table = first;
+    const uint64_t revision = table.revision();
+    try {
+      allocationsOf([&] { table.addHrt(file); }, failAt);
+    } catch (const std::bad_alloc&) {
+      threw++;
+    }
+    ASSERT_EQ(table.packages().size(), 1u);
+    EXPECT_EQ(table.revision(), revision);
+    EXPECT_FALSE(table.find("com.example:string/a"));
+    ASSERT_TRUE(table.addHrt(file));
+    EXPECT_TRUE(table.find("com.example:string/a"));
+  }
+  EXPECT_EQ(threw, all);
+#endif
+}
+
 // What pugixml has no memory for as expat reads a file, which it says by an empty node or false,
 // throws std::bad_alloc out of parseLocaleConfig too (#263), rather than give what it read of a
 // tree with an element or an attribute left out. A long element name, attribute name, attribute
