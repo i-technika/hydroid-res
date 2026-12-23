@@ -566,7 +566,12 @@ class Checker {
     }
     for (const XmlTree& t : p.xmlTrees) tree(t);
     for (const Style& style : list(p.styles)) {
-      for (const Style::Item& i : list(style.items)) item(i.value);
+      ResId before = 0;
+      for (const Style::Item& i : list(style.items)) {
+        require(i.attr >= before, "the order of the items of a style");
+        before = i.attr;
+        item(i.value);
+      }
     }
     for (const Array& array : list(p.arrays)) {
       for (const Value& v : list(array.items)) item(v);

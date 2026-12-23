@@ -451,7 +451,7 @@ struct Resources::Impl {
       if (matchConfigs.size() == 1) return found;
       // A value without a locale is of the default locale, for the locale it is in.
       const bool hasLocale =
-          found->config.lang[0] != '\0' || (defaultLocale && matches(*defaultLocale, config));
+          found->config->lang[0] != '\0' || (defaultLocale && matches(*defaultLocale, config));
       if (best == nullptr || isBetterThanBeforeLocale(found->config, best->config, *desired) ||
           (!isBetterThanBeforeLocale(best->config, found->config, *desired) && hasLocale &&
            !bestHasLocale)) {
