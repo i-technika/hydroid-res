@@ -20,4 +20,8 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                                     const LoadOptions& options, const ResourceTable& deps,
                                     Diagnostics& diag);
 
+// Makes `s` what a pool of an APK has of it: STRING_TOO_LARGE for one too large for a pool (#385),
+// and all after its first NUL NUL (#396).
+void writeToPool(std::string& s);
+
 }  // namespace hydroid::res::detail

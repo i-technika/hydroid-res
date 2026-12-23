@@ -1550,19 +1550,20 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       entry.name = kTooLarge;
     }
   }
-  const auto writeToPool = [](std::string& s) {
-    if (isTooLarge(s)) {
-      s = std::string(kTooLarge);
-    } else {
-      clearAfterNul(s);
-    }
-  };
   for (std::string& s : package.strings) writeToPool(s);
   for (StyledString& s : package.styledStrings) {
     writeToPool(s.text);
     for (Span& span : s.spans) writeToPool(span.name);
   }
   return package;
+}
+
+void writeToPool(std::string& s) {
+  if (isTooLarge(s)) {
+    s = std::string(kTooLarge);
+  } else {
+    clearAfterNul(s);
+  }
 }
 
 }  // namespace hydroid::res::detail

@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "core/ResScanner.h"
+#include "core/TableBuilder.h"
 #include "core/ValuesParser.h"
 #include "core/Whitespace.h"
 #include "core/Xml.h"
@@ -17,7 +18,7 @@ namespace hydroid::res {
 namespace {
 
 // TypedArray.getString of the attribute android:`name` of `element`, whose format is string: the
-// text aapt2 makes of it, up to its first NUL, where Android's String ends. nullopt, Android's
+// text aapt2 writes of it, up to its first NUL, where Android's String ends. nullopt, Android's
 // null, if there is none, or it is @null or @empty. A reference stays as it is written.
 std::optional<std::string> androidString(pugi::xml_node element, std::string_view name) {
   for (pugi::xml_attribute a : element.attributes()) {
@@ -27,6 +28,7 @@ std::optional<std::string> androidString(pugi::xml_node element, std::string_vie
       const std::string_view text = detail::trim(a.value());
       if (text == "@null" || text == "@empty") return std::nullopt;
       std::string value = detail::buildXmlString(a.value());
+      detail::writeToPool(value);
       if (const size_t nul = value.find('\0'); nul != std::string::npos) value.resize(nul);
       return value;
     }

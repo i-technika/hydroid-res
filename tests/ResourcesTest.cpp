@@ -1582,6 +1582,19 @@ TEST(ParseLocaleConfig, ReadsItsAttributesAsAapt2CompilesThem) {
     EXPECT_EQ(toString(*config->defaultLocale), "und");
     EXPECT_FALSE(parse(text, "en"));
   }
+
+  // One of more bytes than a string of an APK can have is STRING_TOO_LARGE, which is no language,
+  // and so the same as any other such. One of as many is read (#403).
+  const std::string fits = "en-" + std::string(0x7fff - 3, 'x');
+  const std::optional<LocaleConfig> longest = parse(fits, fits);
+  ASSERT_TRUE(longest);
+  EXPECT_EQ(longest->supported.size(), 2u);
+  EXPECT_EQ(longest->defaultLocale, parseLanguageTag("en"));
+  const std::optional<LocaleConfig> tooLarge = parse(fits + "x", fits + "y");
+  ASSERT_TRUE(tooLarge);
+  EXPECT_EQ(tooLarge->supported.size(), 1u);
+  ASSERT_TRUE(tooLarge->defaultLocale);
+  EXPECT_EQ(toString(*tooLarge->defaultLocale), "und");
 }
 
 TEST(ParseLocaleConfig, FailsAsLocaleConfigDoes) {
