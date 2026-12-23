@@ -21,6 +21,7 @@
 #include "Framework.h"
 #include "HrtFile.h"
 #include "TempDir.h"
+#include "core/FullPath.h"
 #include "core/Hash.h"
 #include "core/PackageImage.h"
 #include "hydroid/res/ColorStateList.h"
@@ -348,6 +349,28 @@ TEST(Hrt, StaysWhileATableHasIt) {
   EXPECT_FALSE(refused) << refused.message();
 #endif
   EXPECT_TRUE(textOf(*package) == before);
+}
+
+// Of more than the 259 characters that Windows takes as they are, as hydroid-rc compile writes one
+// (#424).
+TEST(Hrt, ReadsAFileAtALongPath) {
+  const TempDir dir;
+  dir.write("res/values/v.xml", "<resources><string name=\"s\">x</string></resources>");
+  ResourceTable folder;
+  ASSERT_TRUE(folder.addPackage(dir.path() / "res", "com.example", kAppPackageId));
+  const std::string part(100, 'a');
+  const std::filesystem::path in = dir.path() / part / part / part;
+  const std::filesystem::path file = in / "a.hrt";
+  // The standard library takes none so long, nor does TempDir, which removes with it.
+  std::filesystem::create_directories(detail::extended(in));
+  writeBytes(detail::extended(file), toHrt(folder.packages().front()));
+  {
+    ResourceTable table;
+    EXPECT_EQ(whyNot(table, file), "");
+    EXPECT_NE(table.package("com.example"), nullptr);
+    EXPECT_EQ(whyNot(table, in / "missing.hrt"), "cannot read the file");
+  }
+  std::filesystem::remove_all(detail::extended(dir.path() / part));
 }
 
 TEST(Hrt, RejectsWhatIsNoHrtFile) {

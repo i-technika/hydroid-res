@@ -394,6 +394,10 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
 
 - **A file for each package.** It has the package's name and id, and what `--min-sdk` and
   `--feature-flags` made of it, so none of these is given again.
+- **An app or the framework.** `compile` makes an app's package, of the id `7f`, or the framework,
+  `android`, with at most one package beside it, that of `--framework`. For a library with another
+  id, or an app that names one beside the framework, use `ResourceTable::addPackage` and `toHrt` of
+  `ResourceTable.h`.
 - **The packages it names** something of, as the framework, are loaded before it, and are the ones
   it was compiled with: with another, or a changed one, it does not load, and is to be compiled
   again. From a folder or from a `.hrt` file is the same. Nor does one compiled without

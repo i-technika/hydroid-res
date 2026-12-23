@@ -166,7 +166,9 @@ enum class FileType : uint8_t {
 // res/raw/a.b.b.txt).
 struct FileRef {
   Text path;
-  Text source;  // UTF-8, its folder and name in res/ with '/': "drawable-hdpi/icon.png"
+  // UTF-8, its folder and name in res/ with '/': "drawable-hdpi/icon.png". The file is at
+  // res / std::filesystem::u8path(source.view()).
+  Text source;
   // Where in `source` it is, for the XML an <aapt:attr> holds, the one element in it: empty for the
   // file itself, {1} for the second <aapt:attr> of it in document order, {1, 0} for the first in
   // that one. Those in another are counted in that one, not in the file. Of the xmlns that name a

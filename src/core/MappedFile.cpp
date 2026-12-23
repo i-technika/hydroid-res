@@ -8,6 +8,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+
+#include "core/FullPath.h"
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -28,8 +30,10 @@ std::shared_ptr<const MappedFile> MappedFile::open(const std::filesystem::path& 
 #ifdef _WIN32
 
 bool MappedFile::map(const std::filesystem::path& path) {
+  // Of any length, as hydroid-rc compile writes one (#424).
+  const std::filesystem::path at = extended(path, kLongestFile);
   // Shared with those who would delete or rename it too, which leaves what is mapped as it is.
-  const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+  const HANDLE file = CreateFileW(at.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (file == INVALID_HANDLE_VALUE) return false;
   LARGE_INTEGER size{};
