@@ -37,15 +37,17 @@ struct Theme::Impl {
     items.swap(merged);
   }
 
-  // Makes the items again of the styles, if they are not of the generation `lock` holds.
+  // Makes the items again of the styles, if they are not of what `lock` holds, at its generation.
+  // The old ones are not looked at: the table they point into may be gone.
   void sync(const ResourcesLock& lock) {
-    if (generation == lock.generation()) return;
+    if (serial == lock.serial() && generation == lock.generation()) return;
     generation.reset();
     items.clear();
     for (const Applied& style : styles) {
       const StyleBag* bag = lock.bag(style.id);
       if (bag != nullptr && bag->isStyle) add(*bag, style.force);
     }
+    serial = lock.serial();
     generation = lock.generation();
   }
 
@@ -63,11 +65,14 @@ struct Theme::Impl {
     return nullptr;
   }
 
-  // What `value`, of `package`, is without a theme: with its references followed, if it is one.
+  // What `value`, of `package`, is without a theme: with its references followed, if it is one. One
+  // that leads nowhere is still of `package`, as ResolveReference leaves it its cookie.
   static ResourcesLock::Followed follow(const ResourcesLock& lock, const Value& value,
                                         const Package* package) {
-    if (value.kind() == ValueKind::Reference) return lock.follow(value);
-    return {{value, package, 0, nullptr}, false};
+    if (value.kind() != ValueKind::Reference) return {{value, package, 0, nullptr}, false};
+    ResourcesLock::Followed out = lock.follow(value);
+    if (out.broken && out.value.package == nullptr) out.value.package = package;
+    return out;
   }
 
   // Theme::ResolveAttributeReference.
@@ -88,7 +93,8 @@ struct Theme::Impl {
     return lock.bag(item->value.ref());
   }
 
-  // Theme.ThemeKey: every style applied, there or not.
+  // Theme.ThemeKey: every style applied, there or not, each once for each `force`, in the order
+  // they were last applied in.
   struct Applied {
     ResId id;
     bool force;
@@ -96,9 +102,10 @@ struct Theme::Impl {
 
   const Resources* resources;
   std::vector<Applied> styles;
-  // Made of `styles` for `generation`, by const members too: guarded by a ResourcesLock of
-  // `resources`, as all else here is.
+  // Made of `styles` for `serial` and `generation`, by const members too: guarded by a
+  // ResourcesLock of `resources`, as all else here is.
   std::vector<StyleBag::Item> items;  // in the order of their attributes
+  uint64_t serial = 0;
   std::optional<uint32_t> generation;
 };
 
@@ -126,7 +133,16 @@ bool Theme::applyStyle(ResId style, bool force) {
   impl_->sync(lock);
   const StyleBag* bag = lock.bag(style);
   const bool applies = bag != nullptr && bag->isStyle;
-  impl_->styles.push_back({style, force});
+  // ThemeKey.append: one applied before, with the same `force`, is moved to the end.
+  std::vector<Impl::Applied>& styles = impl_->styles;
+  const auto before = std::find_if(styles.begin(), styles.end(), [&](const Impl::Applied& a) {
+    return a.id == style && a.force == force;
+  });
+  if (before != styles.end()) {
+    std::rotate(before, before + 1, styles.end());
+  } else {
+    styles.push_back({style, force});
+  }
   if (!applies) return false;
   // The next look makes the items of all the styles, if this one's could not be added.
   impl_->generation.reset();
