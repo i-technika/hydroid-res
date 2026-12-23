@@ -158,7 +158,8 @@ TEST(ColorStateList, ChangesTheAlphaAndTheLightness) {
 
 // Colors that come out off by one in a channel if the compiler fuses a product and a sum, which
 // src/CMakeLists.txt keeps it from (#382). Expected is what Android's Java makes of them in a JVM.
-// They tell only where there is an instruction to fuse into: on arm64, or x64 with AVX2 asked for.
+// They tell only where there is an instruction to fuse into, on arm64 or on x64 with AVX2 asked
+// for, and with GCC only where it optimizes: of the CI's jobs, those on macos-15.
 TEST(ColorStateList, KeepsTheFloatsOfJava) {
   struct Case {
     const char* color;
