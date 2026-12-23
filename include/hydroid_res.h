@@ -288,7 +288,9 @@ HYDROID_RES_API int hydroid_res_theme_value(const hydroid_res_theme* theme, uint
 
 /* An attribute of an element of a layout XML: its id, and what is written, with the `kind`, `data`,
  * `format`, `string` and `string_length` that a hydroid_res_value of it has. The rest of `value` is
- * not read. Only the kinds from NULL to BOOL but STYLED_STRING can be written. */
+ * not read. Only the kinds from NULL to BOOL but STYLED_STRING can be written. A `format` that is
+ * none of the kind's, as the 0 of a value with only `kind` and `data` set, is 28 for a COLOR and 16
+ * for an INT. */
 typedef struct hydroid_res_attribute {
   uint32_t attr;
   hydroid_res_value value;

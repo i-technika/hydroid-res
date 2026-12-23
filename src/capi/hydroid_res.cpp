@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -221,7 +222,11 @@ hydroid_res_value toC(const res::Package* package, const res::Value& value) {
 // A value that can be written in an XML file; nullopt for any other. The text of a String is left
 // to the caller.
 std::optional<res::Value> fromC(const hydroid_res_value& v) {
-  switch (v.kind) {
+  // C may give any number, and to read one past the enum's as the enum is undefined.
+  std::underlying_type_t<hydroid_res_value_kind> kind;
+  static_assert(sizeof kind == sizeof v.kind);
+  std::memcpy(&kind, &v.kind, sizeof kind);
+  switch (kind) {
     case HYDROID_RES_VALUE_NULL: return res::Value::null();
     case HYDROID_RES_VALUE_EMPTY: return res::Value::empty();
     case HYDROID_RES_VALUE_ID: return res::Value::id();
@@ -233,7 +238,9 @@ std::optional<res::Value> fromC(const hydroid_res_value& v) {
       return res::Value::attrRef(v.data);
     case HYDROID_RES_VALUE_STRING: return res::Value::string(0);
     case HYDROID_RES_VALUE_COLOR:
-      return res::Value::color(v.data, static_cast<res::ColorFormat>(v.format));
+      return res::Value::color(v.data, v.format >= 28 && v.format <= 31
+                                           ? static_cast<res::ColorFormat>(v.format)
+                                           : res::ColorFormat::Argb8);
     case HYDROID_RES_VALUE_DIMENSION: return res::Value::dimensionFromComplex(v.data);
     case HYDROID_RES_VALUE_FRACTION: return res::Value::fractionFromComplex(v.data);
     case HYDROID_RES_VALUE_FLOAT: {
@@ -243,7 +250,7 @@ std::optional<res::Value> fromC(const hydroid_res_value& v) {
     }
     case HYDROID_RES_VALUE_INT:
       return res::Value::integer(static_cast<int32_t>(v.data),
-                                 static_cast<res::IntFormat>(v.format));
+                                 v.format == 17 ? res::IntFormat::Hex : res::IntFormat::Dec);
     case HYDROID_RES_VALUE_BOOL: return res::Value::boolean(v.data != 0);
     default: return std::nullopt;
   }

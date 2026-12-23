@@ -24,6 +24,8 @@ int main(int argc, char** argv) {
   hydroid_res_resources* resources;
   hydroid_res_theme* theme;
   hydroid_res_typed_array* array;
+  hydroid_res_attribute attribute;
+  hydroid_res_attribute_set set;
   uint32_t id;
   uint32_t attrs[2];
   uint32_t color = 0;
@@ -93,6 +95,23 @@ int main(int argc, char** argv) {
   check(hydroid_res_typed_array_int(array, 2, &limited) == 0 && limited == 3, "int past the end");
   check(hydroid_res_typed_array_index(array, 2) == 2, "typed_array_index past the end");
   hydroid_res_typed_array_destroy(array);
+
+  /* An element, with only what its attribute needs set, and then with a kind that is none. */
+  memset(&attribute, 0, sizeof attribute);
+  attribute.attr = attrs[1];
+  attribute.value.kind = HYDROID_RES_VALUE_INT;
+  attribute.value.data = 5;
+  memset(&set, 0, sizeof set);
+  set.attributes = &attribute;
+  set.count = 1;
+  array = hydroid_res_obtain_styled_attributes(theme, &set, attrs, 2, 0, 0, NULL);
+  if (!array) return 1;
+  check(hydroid_res_typed_array_value(array, 1, &value, NULL, NULL) == 1, "typed_array_value");
+  check(value.data == 5 && value.format == 16, "the format of an int with none");
+  hydroid_res_typed_array_destroy(array);
+  attribute.value.kind = (hydroid_res_value_kind)99;
+  check(hydroid_res_obtain_styled_attributes(theme, &set, attrs, 2, 0, 0, NULL) == NULL,
+        "a kind that is none");
   hydroid_res_theme_destroy(theme);
 
   hydroid_res_resources_destroy(resources);

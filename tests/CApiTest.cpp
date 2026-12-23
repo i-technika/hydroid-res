@@ -913,6 +913,72 @@ TEST(CApi, GivesTheAttributesOfAView) {
   EXPECT_EQ(hydroid_res_typed_array_length(empty.array), 0u);
 }
 
+TEST(CApi, TakesNoKindThatIsNone) {
+  const ThemedApp app;
+  CResources r(app.table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  hydroid_res_attribute attribute{};
+  attribute.attr = app.id("@attr/b");
+  hydroid_res_attribute_set set{};
+  set.attributes = &attribute;
+  set.count = 1;
+  const auto obtain = [&] {
+    return hydroid_res_obtain_styled_attributes(t.theme, &set, &attribute.attr, 1, 0, 0, nullptr);
+  };
+  {
+    const CTypedArray a(obtain());
+    ASSERT_NE(a.array, nullptr);
+  }
+  // As C may set it, which C++ may not by a cast.
+  for (const uint32_t number : {19u, 32u, 0x7f7f7f7fu, 0xffffffffu}) {
+    SCOPED_TRACE(number);
+    static_assert(sizeof number == sizeof attribute.value.kind);
+    std::memcpy(&attribute.value.kind, &number, sizeof number);
+    EXPECT_EQ(CTypedArray(obtain()).array, nullptr);
+    attribute.value.kind = HYDROID_RES_VALUE_NULL;
+    std::memcpy(&set.style.kind, &number, sizeof number);
+    EXPECT_EQ(CTypedArray(obtain()).array, nullptr);
+    set.style.kind = HYDROID_RES_VALUE_NULL;
+  }
+}
+
+TEST(CApi, TakesAFormatThatIsNoneForTheUsualOne) {
+  const ThemedApp app;
+  CResources r(app.table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  struct Case {
+    hydroid_res_value_kind kind;
+    uint8_t given;
+    uint8_t format;
+  };
+  for (const Case& c :
+       {Case{HYDROID_RES_VALUE_INT, 0, 16}, Case{HYDROID_RES_VALUE_INT, 15, 16},
+        Case{HYDROID_RES_VALUE_INT, 16, 16}, Case{HYDROID_RES_VALUE_INT, 17, 17},
+        Case{HYDROID_RES_VALUE_INT, 18, 16}, Case{HYDROID_RES_VALUE_INT, 28, 16},
+        Case{HYDROID_RES_VALUE_COLOR, 0, 28}, Case{HYDROID_RES_VALUE_COLOR, 27, 28},
+        Case{HYDROID_RES_VALUE_COLOR, 28, 28}, Case{HYDROID_RES_VALUE_COLOR, 29, 29},
+        Case{HYDROID_RES_VALUE_COLOR, 31, 31}, Case{HYDROID_RES_VALUE_COLOR, 32, 28},
+        Case{HYDROID_RES_VALUE_COLOR, 255, 28}}) {
+    SCOPED_TRACE(testing::Message() << c.kind << " " << int{c.given});
+    hydroid_res_attribute attribute{};
+    attribute.attr = app.id("@attr/b");
+    attribute.value.kind = c.kind;
+    attribute.value.data = 0xff123456;
+    attribute.value.format = c.given;
+    hydroid_res_attribute_set set{};
+    set.attributes = &attribute;
+    set.count = 1;
+    const CTypedArray a(
+        hydroid_res_obtain_styled_attributes(t.theme, &set, &attribute.attr, 1, 0, 0, nullptr));
+    ASSERT_NE(a.array, nullptr);
+    hydroid_res_value v{};
+    EXPECT_EQ(hydroid_res_typed_array_value(a.array, 0, &v, nullptr, nullptr), 1);
+    EXPECT_EQ(v.kind, c.kind);
+    EXPECT_EQ(v.data, 0xff123456u);
+    EXPECT_EQ(v.format, c.format);
+  }
+}
+
 TEST(CApi, HasNoValuePastTheEndOfAnArray) {
   const ThemedApp app;
   CResources r(app.table.table);
