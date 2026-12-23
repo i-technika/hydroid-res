@@ -283,16 +283,17 @@ into `golden/trees/data/`, which `GoldenTreeTest` compares hydroid with:
   wallpaper. Of a color that is of one, the test compares the states alone.
 
 Android keeps a `ColorStateList` it has read, and applies the theme to it again whenever it is asked
-for. For a few files that is not what it first gave, as in the dump:
+for. For a few files that is not what it first gave:
 
 - An item whose color is a resource that is itself `?attr/x` is magenta at first, even if the theme
-  has `x`, and has the color of the theme from then on. An `android:alpha` or `android:lStar` that is
-  such a resource is likewise not there at first.
+  has `x`, and has the color of the theme from then on. An `android:alpha` or `android:lStar` that
+  is such a resource is likewise not there at first.
 - A color the theme has no value for has the alpha of its item twice from then on.
 
-Hydroid always gives the first (`ColorStateList.h`), so that nothing depends on what was asked
-before. To have the color of the theme, name `?attr/x` in the item itself. Android keeps the list
-only until memory is collected, so another dump can have the two in other places.
+Where a color of the dump has two values, the dump has both, and hydroid always gives the first
+(`ColorStateList.h`), so that nothing depends on what was asked before. To have the color of the
+theme, name `?attr/x` in the item itself. Android keeps the list only until memory is collected, so
+another dump can have the later value in other places.
 
 ```sh
 python scripts/golden/pull_golden.py --app trees
