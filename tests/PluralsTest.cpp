@@ -37,7 +37,9 @@ struct App {
     EXPECT_TRUE(id) << name;
     const std::optional<ResolvedValue> v = resources.getQuantityText(id.value_or(0), quantity);
     if (!v) return "none";
-    if (v->value.kind() == ValueKind::String) return v->package->strings.at(v->value.index());
+    if (v->value.kind() == ValueKind::String) {
+      return std::string(v->package->strings.at(v->value.index()));
+    }
     if (v->value.kind() == ValueKind::StyledString) {
       return "styled " + v->package->styledStrings.at(v->value.index()).text;
     }

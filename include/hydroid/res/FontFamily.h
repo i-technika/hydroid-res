@@ -33,7 +33,7 @@ struct FontFamily {
     std::string path;               // in the APK: "res/font/sans.ttf"
     const FileRef* file = nullptr;  // with its file in the res/ folder; nullptr for a path that is
                                     // written as a text. It goes when the table changes or goes, as
-                                    // any pointer into it (ResourceTable::addPackage)
+                                    // any pointer into it (ResourceTable)
     // The resource `file` is of, the last that a reference led to: its package is the one whose
     // res/ folder has the file. 0 for a path that is written as a text, in a string too.
     ResId id = 0;

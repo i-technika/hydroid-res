@@ -211,8 +211,8 @@ void setOptional(const char*& data, size_t& length, const std::optional<std::str
   length = s ? s->size() : 0;
 }
 
-void setString(hydroid_res_value& out, const std::string& s) {
-  out.string = s.c_str();
+void setString(hydroid_res_value& out, std::string_view s) {
+  out.string = s.data();
   out.string_length = s.size();
 }
 
@@ -399,21 +399,22 @@ std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
   return out.str();
 }
 
-// Loads the res/ folder at `folder` into `table` by `add`, which is given its path and where its
-// errors go: 1 if it loads, and 0 if not, with why in `table->error`, which also has what `add`
-// tells of a folder that loads. Once `add` has loaded it, it is 1 whatever fails after.
+// Loads `what`, the res/ folder or .hrt file at `from`, into `table` by `add`, which is given its
+// path and where its errors go: 1 if it loads, and 0 if not, with why in `table->error`, which also
+// has what `add` tells of a folder that loads. Once `add` has loaded it, it is 1 whatever fails
+// after.
 template <typename F>
-int addTo(hydroid_res_table* table, const char* folder, F&& add) {
+int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
   table->error.clear();
   bool loaded = false;
   try {
-    // A path that is not UTF-8 names no folder: u8path throws on it on Windows, and elsewhere
-    // takes its bytes as they are, which is a folder of its own.
+    // A path that is not UTF-8 names nothing: u8path throws on it on Windows, and elsewhere
+    // takes its bytes as they are, which is a path of its own.
     std::filesystem::path path;
     try {
-      path = std::filesystem::u8path(folder);
+      path = std::filesystem::u8path(from);
     } catch (const std::system_error&) {
-      table->error = "the path of the res/ folder is not UTF-8\n";
+      table->error = std::string("the path of the ") + what + " is not UTF-8\n";
       return 0;
     }
     std::vector<res::Diagnostic> errors;
@@ -462,27 +463,36 @@ int hydroid_res_table_add_package_with_flags(hydroid_res_table* table, const cha
 int hydroid_res_table_add_package_with_options(hydroid_res_table* table, const char* folder,
                                                const char* name, uint8_t id,
                                                const hydroid_res_load_options* options) {
-  return addTo(table, folder, [&](const auto& path, std::vector<res::Diagnostic>* errors) {
-    res::LoadOptions with;
-    if (options) {
-      hydroid_res_load_options of;
-      std::string why;
-      if (!readOptions(options, of, why) ||
-          (of.feature_flags &&
-           !res::parseFeatureFlags(of.feature_flags, with.featureFlags, &why))) {
-        errors->push_back({{}, 0, why});
-        return false;
-      }
-      with.minSdk = of.min_sdk;
-    }
-    return table->table.addPackage(path, name, id, with, errors);
-  });
+  return addTo(table, "res/ folder", folder,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 res::LoadOptions with;
+                 if (options) {
+                   hydroid_res_load_options of;
+                   std::string why;
+                   if (!readOptions(options, of, why) ||
+                       (of.feature_flags &&
+                        !res::parseFeatureFlags(of.feature_flags, with.featureFlags, &why))) {
+                     errors->push_back({{}, 0, why});
+                     return false;
+                   }
+                   with.minSdk = of.min_sdk;
+                 }
+                 return table->table.addPackage(path, name, id, with, errors);
+               });
 }
 
 int hydroid_res_table_add_framework(hydroid_res_table* table, const char* folder) {
-  return addTo(table, folder, [&](const auto& path, std::vector<res::Diagnostic>* errors) {
-    return table->table.addFramework(path, errors);
-  });
+  return addTo(table, "res/ folder", folder,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 return table->table.addFramework(path, errors);
+               });
+}
+
+int hydroid_res_table_add_hrt(hydroid_res_table* table, const char* file) {
+  return addTo(table, ".hrt file", file,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 return table->table.addHrt(path, errors);
+               });
 }
 
 const char* hydroid_res_table_error(const hydroid_res_table* table) { return table->error.c_str(); }
@@ -506,9 +516,9 @@ int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id, con
   if (!entry || entry->candidates.empty()) return 0;
   const res::Value& value = entry->candidates.front().value;
   if (value.kind() != ValueKind::StyleableDecl) return 0;
-  const std::vector<res::ResId>& of =
+  const res::List<res::ResId>& of =
       table->table.package(res::packageId(id))->styleables[value.index()].attrs;
-  *attrs = of.data();
+  if (!of.empty()) *attrs = of.data();
   *count = of.size();
   return 1;
 }

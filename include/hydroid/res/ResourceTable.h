@@ -2,26 +2,31 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <iosfwd>
-#include <limits>
+#include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "hydroid/res/Config.h"
 #include "hydroid/res/Export.h"
+#include "hydroid/res/Packed.h"
 #include "hydroid/res/ResId.h"
 #include "hydroid/res/Value.h"
 
 // The resource table: what a res/ folder holds, as aapt2 compiles and links it (`aapt2 compile
 // --dir res` then `aapt2 link`), with the same ids. A package holds types, a type entries, and an
 // entry one value for each configuration it has. golden/aapt2/ holds what aapt2 makes of the
-// res/ folders and values the tests load, and Aapt2TableTest checks these against it.
+// res/ folders and values the tests load, and Aapt2TableTest checks these against it. A package
+// can also be compiled before, to a .hrt file, and used from that without being read
+// (ResourceTable::addHrt).
 //
 // Loading follows aapt2:
 //   - Every folder of res/ is <type>[-<qualifiers>] (see parseResDir), and every file in it a
@@ -136,15 +141,15 @@ HYDROID_RES_API std::optional<ResType> parseResType(std::string_view name);
 // it starts, as in aapt2, which makes <b></b> at the start end at 0xffffffff. One can end, or start
 // too, past the end of a text that was too large for aapt2 (Diagnostic).
 struct Span {
-  std::string name;
-  uint32_t firstChar = 0;
-  uint32_t lastChar = 0;
+  Text name;
+  uint32_t firstChar;
+  uint32_t lastChar;
 };
 
 // The value of a StyledString.
 struct StyledString {
-  std::string text;         // UTF-8, as Package::strings has it
-  std::vector<Span> spans;  // in the order their tags open
+  Text text;         // UTF-8, as Package::strings has it
+  List<Span> spans;  // in the order their tags open
 };
 
 // What aapt2 makes of a file: it compiles XML and PNGs, and keeps the rest as they are.
@@ -160,17 +165,18 @@ enum class FileType : uint8_t {
 // drawable-hdpi-v4/) and gives the name what follows the file name's first '.' (raw/a.b.txt is
 // res/raw/a.b.b.txt).
 struct FileRef {
-  std::string path;
-  FileType type = FileType::Other;
-  std::string source;  // UTF-8, its folder and name in res/ with '/': "drawable-hdpi/icon.png"
+  Text path;
+  Text source;  // UTF-8, its folder and name in res/ with '/': "drawable-hdpi/icon.png"
   // Where in `source` it is, for the XML an <aapt:attr> holds, the one element in it: empty for the
   // file itself, {1} for the second <aapt:attr> of it in document order, {1, 0} for the first in
   // that one. Those in another are counted in that one, not in the file. Of the xmlns that name a
   // package, the references in such a file see those on the elements under its root, and, in place
   // of its root's own, those on the root of the whole file.
-  std::vector<uint32_t> inlined;
-  // For an Xml file, its place in Package::xmlTrees, of which there are no more than its files.
-  uint32_t xmlTree = 0xffffffff;
+  List<uint32_t> inlined;
+  // For an Xml file, its place in Package::xmlTrees, of which there are no more than its files, and
+  // for any other 0xffffffff.
+  uint32_t xmlTree;
+  FileType type;
 };
 
 // An XML file, or the XML an <aapt:attr> holds, as aapt2 compiles it: its elements and text in the
@@ -203,9 +209,9 @@ struct XmlTree {
     uint32_t firstNamespace = 0;
     uint32_t firstAttribute = 0;
   };
-  std::vector<Node> nodes;  // the root first
-  std::vector<Namespace> namespaces;
-  std::vector<Attribute> attributes;
+  List<Node> nodes;  // the root first
+  List<Namespace> namespaces;
+  List<Attribute> attributes;
 };
 
 // The value of a Style. Its items are in the order of their attribute ids; aapt2 keeps an
@@ -215,20 +221,20 @@ struct Style {
     ResId attr = 0;
     Value value;
   };
-  ResId parent = 0;  // 0: none
-  std::vector<Item> items;
+  ResId parent;  // 0: none
+  List<Item> items;
 };
 
 // The value of an Array: <array>, <string-array> or <integer-array>.
 struct Array {
-  std::vector<Value> items;
+  List<Value> items;
 };
 
 enum class Quantity : uint8_t { Zero, One, Two, Few, Many, Other };
 
 // The value of Plurals, by Quantity.
 struct Plurals {
-  std::array<std::optional<Value>, 6> items;
+  std::array<OptionalValue, 6> items;
 };
 
 // The value of an AttrDecl: what an <attr> accepts. `formats` has the FormatBits of its
@@ -240,52 +246,55 @@ struct AttrDecl {
     uint32_t value = 0;
     IntFormat format = IntFormat::Dec;  // how value="" was written
   };
-  uint32_t formats = 0;
-  int32_t min = std::numeric_limits<int32_t>::min();
-  int32_t max = std::numeric_limits<int32_t>::max();
-  std::vector<Symbol> symbols;  // in the order of their names
+  uint32_t formats;
+  int32_t min;           // the least int32_t for none
+  int32_t max;           // the greatest for none
+  List<Symbol> symbols;  // in the order of their names
 };
 
 // The value of a StyleableDecl: the attributes of a <declare-styleable>, in the order written.
 struct StyleableDecl {
-  std::vector<ResId> attrs;
+  List<ResId> attrs;
 };
 
 // One value of an entry, for one configuration.
 struct Candidate {
-  Config config;
+  ConfigRef config;
   Value value;
 };
 
 struct Entry {
-  uint16_t id = 0;  // its entry id
-  std::string name;
-  bool isPublic = false;  // <public>, or a <declare-styleable>
-  bool isStaged = false;  // in a <staging-public-group>
+  Text name;
+  // In the order of compareConfigs, one for each configuration.
+  List<Candidate> candidates;
   // The id it had while staged, as a <staging-public-group-final> gives it, or 0. The table does
   // not find the entry by it.
-  ResId stagedId = 0;
-  // In the order of compareConfigs, one for each configuration.
-  std::vector<Candidate> candidates;
+  ResId stagedId;
+  uint16_t id;    // its entry id
+  bool isPublic;  // <public>, or a <declare-styleable>
+  bool isStaged;  // in a <staging-public-group>
 };
 
 struct TypeTable {
-  ResType type = ResType::Anim;
-  uint8_t id = 0;
   // In the order of their ids, which leave out those no entry has: those before an id a <public>
   // gives, or between two, and that of an entry whose every value is of a flag that is off, which
   // takes an id but is not here.
-  std::vector<Entry> entries;
+  List<Entry> entries;
+  // The positions of them all in `entries`, in the order of their names, as bytes, and those of one
+  // name in that of their ids: what ResourceTable::find looks a name up in.
+  List<uint16_t> byName;
+  ResType type;
+  uint8_t id;
 };
 
-// One package of the table. A pooled Value (Value::index) is a position in the pool of its kind
-// in the package that holds it.
+// One package of the table, which is one piece of memory with all it holds (Packed.h), and so is
+// neither made nor copied but by a table. A pooled Value (Value::index) is a position in the pool
+// of its kind in the package that holds it.
 struct Package {
-  uint8_t id = 0;
-  std::string name;
+  Text name;
   // In the order of their ids, as the entries of one. A type with no entry left, as every value in
   // it is of a flag that is off, takes an id but is not here.
-  std::vector<TypeTable> types;
+  List<TypeTable> types;
 
   // String, in UTF-8. Of one with a \u0000, all after the first NUL is NUL too, as in the APK aapt2
   // makes: as many as the bytes the rest would have there, 6 for a code point past U+FFFF, so
@@ -293,15 +302,17 @@ struct Package {
   // as a C string does: "x". The text of a styled string is alike, and its spans stay where they
   // were in the text as written: Android throws for one that ends past that first NUL, if it is of
   // a tag that Android makes a span of, as <b>.
-  std::vector<std::string> strings;
-  std::vector<StyledString> styledStrings;
-  std::vector<FileRef> files;
-  std::vector<XmlTree> xmlTrees;
-  std::vector<Style> styles;
-  std::vector<Array> arrays;
-  std::vector<Plurals> plurals;
-  std::vector<AttrDecl> attrs;  // AttrDecl
-  std::vector<StyleableDecl> styleables;
+  List<Text> strings;
+  List<StyledString> styledStrings;
+  List<FileRef> files;
+  List<XmlTree> xmlTrees;
+  List<Style> styles;
+  List<Array> arrays;
+  List<Plurals> plurals;
+  List<AttrDecl> attrs;  // AttrDecl
+  List<StyleableDecl> styleables;
+
+  uint8_t id;
 
   // The first of type `t`, that with the lowest id, or nullptr: a type with staged resources has
   // more than one, each with an id of its own.
@@ -407,20 +418,68 @@ struct LoadOptions {
 HYDROID_RES_API bool parseFeatureFlags(std::string_view text, std::map<std::string, bool>& flags,
                                        std::string* error = nullptr);
 
+// The packages of a table, read as a const std::vector<Package> is.
+class PackageList {
+ public:
+  class const_iterator {
+   public:
+    using iterator_category = std::forward_iterator_tag;
+    using value_type = Package;
+    using difference_type = ptrdiff_t;
+    using pointer = const Package*;
+    using reference = const Package&;
+
+    const_iterator() = default;
+
+    const Package& operator*() const { return **at_; }
+    const Package* operator->() const { return at_->get(); }
+    const_iterator& operator++() {
+      ++at_;
+      return *this;
+    }
+    const_iterator operator++(int) { return const_iterator(at_++); }
+    friend bool operator==(const_iterator a, const_iterator b) { return a.at_ == b.at_; }
+    friend bool operator!=(const_iterator a, const_iterator b) { return a.at_ != b.at_; }
+
+   private:
+    friend class PackageList;
+    explicit const_iterator(const std::shared_ptr<const Package>* at) : at_(at) {}
+
+    const std::shared_ptr<const Package>* at_ = nullptr;
+  };
+  using iterator = const_iterator;
+  using value_type = Package;
+
+  const_iterator begin() const { return const_iterator(packages_.data()); }
+  const_iterator end() const { return const_iterator(packages_.data() + packages_.size()); }
+  size_t size() const { return packages_.size(); }
+  bool empty() const { return packages_.empty(); }
+  const Package& operator[](size_t index) const { return *packages_[index]; }
+  const Package& front() const { return *packages_.front(); }
+  const Package& back() const { return *packages_.back(); }
+
+ private:
+  friend class ResourceTable;
+
+  std::vector<std::shared_ptr<const Package>> packages_;
+};
+
+// A copy of a table shares its packages, which nothing changes, with it. A pointer into a package
+// is good for as long as a table has the package, that it was got from or a copy, whatever is
+// added to it.
 class ResourceTable {
  public:
   // Loads the res/ folder at `res` as the package `name` with the id `id`, after those already
   // here, which its references may name by their package name, as aapt2 link takes them with -I:
   // what such a package makes <public>, and anything else only by a private reference.
   // On failure the table is left as it was, as it is by a std::bad_alloc, and the problems are
-  // added to `errors` if it is not null. Pointers into the table do not survive a call that adds a
-  // package. A name in the folder that is not Unicode text (on Windows) is read as aapt2 reads it:
-  // a folder of res/ so named has nothing in it, and a file or folder so named in a type folder is
-  // an error, "file not found".
-  // Nothing about the folder throws: a folder that cannot be opened or read, a file that cannot be
-  // read, is an error in `errors` too, where aapt2 on Windows leaves a folder it cannot open out.
-  // A folder that loads can add to `errors` too, for its strings too large for an APK (Diagnostic),
-  // so only what this returns says whether it did.
+  // added to `errors` if it is not null. A name in the folder that is not Unicode text (on Windows)
+  // is read as aapt2 reads it: a folder of res/ so named has nothing in it, and a file or folder so
+  // named in a type folder is an error, "file not found". Nothing about the folder throws: a folder
+  // that cannot be opened or read, a file that cannot be read, is an error in `errors` too, where
+  // aapt2 on Windows leaves a folder it cannot open out. A folder that loads can add to `errors`
+  // too, for its strings too large for an APK (Diagnostic), so only what this returns says whether
+  // it did.
   HYDROID_RES_API bool addPackage(const std::filesystem::path& res, std::string_view name,
                                   uint8_t id, std::vector<Diagnostic>* errors = nullptr);
   HYDROID_RES_API bool addPackage(const std::filesystem::path& res, std::string_view name,
@@ -436,7 +495,24 @@ class ResourceTable {
   HYDROID_RES_API bool addFramework(const std::filesystem::path& res,
                                     std::vector<Diagnostic>* errors = nullptr);
 
-  const std::vector<Package>& packages() const { return packages_; }
+  // Loads the .hrt file at `file`, which `hydroid-rc compile` and toHrt make of a package, after
+  // those already here: the package is as addPackage made it, with its name and id, with nothing
+  // of its res/ folder read, nor there any more. The file has where the files of the folder are
+  // (FileRef), and what the XML files hold, but not the images, fonts and raw files themselves.
+  // The file is mapped into memory, and used from there for as long as a table has the package:
+  // until then nothing may write to it, which on Linux and macOS ends the program that reads what
+  // is no longer there. To replace one that is in use, a new one is put in its place by a rename,
+  // as hydroid-rc does, which Windows may refuse while it is mapped.
+  // The packages it was compiled with, whose resources it names, must be loaded before it, and be
+  // the same: compiled from the same folder, with the same options, by a hydroid-res that makes the
+  // same of it, whether from a .hrt file or not. On failure the table is left as it was, as it is
+  // by a std::bad_alloc, and why is added to `errors` if it is not null: also of a file that is of
+  // the format of another version of hydroid-res, which reads only its own, or that is damaged,
+  // which is looked for in all of it first.
+  HYDROID_RES_API bool addHrt(const std::filesystem::path& file,
+                              std::vector<Diagnostic>* errors = nullptr);
+
+  const PackageList& packages() const { return packages_; }
   HYDROID_RES_API const Package* package(uint8_t id) const;
   HYDROID_RES_API const Package* package(std::string_view name) const;
 
@@ -463,6 +539,9 @@ class ResourceTable {
   // What addPackage and addFramework do. Without `mayBeEmpty` a folder with no resources fails.
   bool load(const std::filesystem::path& res, std::string_view name, uint8_t id,
             const LoadOptions& options, bool mayBeEmpty, std::vector<Diagnostic>* errors);
+  // Puts in `package`, and `notices` in `errors`, or neither where that throws.
+  void add(std::shared_ptr<const Package> package, const std::vector<Diagnostic>& notices,
+           std::vector<Diagnostic>* errors);
 
   // Holds the revision through the table's implicit copies and moves: a table copied or moved
   // into takes the revision of the one it is made from, and one assigned to, or moved from, goes
@@ -487,8 +566,7 @@ class ResourceTable {
   // First, so that the implicit assignments change it before what it holds: one that throws
   // part of the way has changed it all the same.
   Revision revision_;
-  std::vector<Package> packages_;
-  std::unordered_map<std::string, ResId> byName_;  // "package:type/name"
+  PackageList packages_;
 };
 
 // The table as `aapt2 dump resources` prints an APK, from its "Package name=" line on: what aapt2
@@ -510,5 +588,10 @@ HYDROID_RES_API void dump(std::ostream& os, const Package& package);
 // indent. The type matters to a string that starts with res/, which aapt2 reads back from an APK
 // as a file anywhere but in a string resource.
 HYDROID_RES_API std::string describe(const Package& package, ResType type, const Value& value);
+
+// The .hrt file of a package of a table, whole, to be written as it is: what
+// ResourceTable::addHrt reads. The same folder, options and packages before it make the same bytes
+// on every platform. They are good for as long as `package` is.
+HYDROID_RES_API std::string_view toHrt(const Package& package);
 
 }  // namespace hydroid::res

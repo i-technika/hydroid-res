@@ -67,10 +67,13 @@ std::optional<Resolved> resolve(const std::optional<ResolvedValue>& found) {
   if (!found) return std::nullopt;
   const Value& v = found->value;
   switch (v.kind()) {
-    case ValueKind::String: return Resolved{kTypeString, 0, found->package->strings.at(v.index())};
+    case ValueKind::String:
+      return Resolved{kTypeString, 0, std::string(found->package->strings.at(v.index()))};
     case ValueKind::StyledString:
-      return Resolved{kTypeString, 0, found->package->styledStrings.at(v.index()).text};
-    case ValueKind::File: return Resolved{kTypeString, 0, found->package->files.at(v.index()).path};
+      return Resolved{kTypeString, 0,
+                      std::string(found->package->styledStrings.at(v.index()).text)};
+    case ValueKind::File:
+      return Resolved{kTypeString, 0, std::string(found->package->files.at(v.index()).path)};
     case ValueKind::AttrRef: return Resolved{kTypeAttribute, v.ref(), {}};
     case ValueKind::Color: return Resolved{static_cast<int>(v.colorFormat()), v.argb(), {}};
     case ValueKind::Dimension: return Resolved{kTypeDimension, v.complexData(), {}};
@@ -230,9 +233,9 @@ TEST(GoldenMatch, EveryFolderIsPickedSomewhere) {
   for (const Entry& entry : package.type(ResType::String)->entries) {
     const auto picked = golden.find("string/" + entry.name);
     for (const Candidate& candidate : entry.candidates) {
-      const std::string& text = package.strings.at(candidate.value.index());
+      const std::string text(package.strings.at(candidate.value.index()));
       if (picked == golden.end() || picked->second.count(text) == 0) {
-        never[entry.name].insert(text);
+        never[std::string(entry.name)].insert(text);
       }
     }
   }

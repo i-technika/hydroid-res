@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "core/PackageData.h"
 #include "hydroid/res/Config.h"
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/Value.h"
@@ -139,7 +140,7 @@ struct ParsedItem {
   Value literal;
   ResName ref;
   std::string text;
-  std::vector<Span> spans;
+  std::vector<SpanData> spans;
   Source source;
 };
 
@@ -190,7 +191,7 @@ struct ParsedStyleable {
 };
 
 using ParsedValue = std::variant<ParsedItem, ParsedStyle, ParsedArray, ParsedPlurals, ParsedAttr,
-                                 ParsedStyleable, FileRef>;
+                                 ParsedStyleable, FileData>;
 // A load holds one for each value, nearly all of them a ParsedItem, and a variant is as large as
 // the largest of its types: what would be larger than that goes on the heap (#310). The room is for
 // the variant's own index.

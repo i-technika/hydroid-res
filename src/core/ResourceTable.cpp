@@ -1,11 +1,14 @@
 #include "hydroid/res/ResourceTable.h"
 
+#include <algorithm>
 #include <iterator>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "core/PackageImage.h"
 #include "core/Parsed.h"
 #include "core/PathUtf8.h"
 #include "core/ResScanner.h"
@@ -90,7 +93,7 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
     diag.error({}, "a package named " + std::string(name) + " or with the id " +
                        std::to_string(id) + " is already loaded");
   }
-  std::optional<Package> loaded;
+  std::shared_ptr<const Package> loaded;
   if (!diag.failed()) {
     detail::ParsedFolder folder;
     // Compile goes on past an error of reading, which it gives among those of each file's table,
@@ -99,42 +102,54 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
     const std::string packageName(name);
     detail::scanResFolder(res, packageName, options, folder, diag);
     diag.track(nullptr);
-    loaded = detail::buildPackage(std::move(folder), packageName, id, options, *this, diag);
-    if (loaded && loaded->types.empty() && !mayBeEmpty) {
+    const std::optional<detail::PackageData> built =
+        detail::buildPackage(std::move(folder), packageName, id, options, *this, diag);
+    if (built && built->types.empty() && !mayBeEmpty) {
       diag.error({res, 0}, "no resources; expected the framework's res/ folder");
-      loaded.reset();
+    } else if (built) {
+      loaded = detail::pack(*built, *this);
+      if (!loaded) diag.error({res, 0}, "the resources take 2 GB or more, which no package can");
     }
   }
   if (!loaded) {
     if (errors) errors->insert(errors->end(), diag.errors().begin(), diag.errors().end());
     return false;
   }
-  // What changes the table is undone if an allocation fails, so that a std::bad_alloc leaves it as
-  // it was too (#257): the names are made first, then put in, and the package is put in last, as
-  // a push_back that fails leaves packages_ where it was, and the pointers into it. None of the
-  // names is in byName_ yet, as the package's name is new, so that taking out those put in takes
-  // out nothing else.
-  std::vector<std::pair<std::string, ResId>> names;
-  for (const TypeTable& type : loaded->types) {
-    for (const Entry& e : type.entries) {
-      names.emplace_back(key(loaded->name, type.type, e.name), makeResId(id, type.id, e.id));
-    }
+  add(std::move(loaded), diag.notices(), errors);
+  return true;
+}
+
+bool ResourceTable::addHrt(const std::filesystem::path& file, std::vector<Diagnostic>* errors) {
+  std::string why;
+  std::shared_ptr<const Package> loaded = detail::openHrt(file, &why);
+  if (loaded && (package(loaded->name) || package(loaded->id))) {
+    why = "a package named " + loaded->name + " or with the id " + std::to_string(loaded->id) +
+          " is already loaded";
+  } else if (loaded) {
+    why = detail::unmetDependency(*loaded, *this);
   }
-  size_t added = 0;
+  if (!why.empty()) {
+    if (errors) errors->push_back({file, 0, std::move(why)});
+    return false;
+  }
+  add(std::move(loaded), {}, errors);
+  return true;
+}
+
+void ResourceTable::add(std::shared_ptr<const Package> package,
+                        const std::vector<Diagnostic>& notices, std::vector<Diagnostic>* errors) {
+  // The package last, as a push_back that fails leaves packages_ as it was (#257).
   const size_t given = errors ? errors->size() : 0;
   try {
     if (errors) {
-      for (const Diagnostic& d : diag.notices()) errors->push_back(d);
+      for (const Diagnostic& d : notices) errors->push_back(d);
     }
-    for (; added < names.size(); added++) byName_.insert(names[added]);
-    packages_.push_back(std::move(*loaded));
+    packages_.packages_.push_back(std::move(package));
   } catch (...) {
-    while (added > 0) byName_.erase(names[--added].first);
     while (errors && errors->size() > given) errors->pop_back();
     throw;
   }
   revision_.value++;
-  return true;
 }
 
 const Package* ResourceTable::package(uint8_t id) const {
@@ -153,8 +168,18 @@ const Package* ResourceTable::package(std::string_view name) const {
 
 std::optional<ResId> ResourceTable::find(std::string_view package, ResType type,
                                          std::string_view name) const {
-  const auto it = byName_.find(key(package, type, name));
-  if (it != byName_.end()) return it->second;
+  const Package* const p = this->package(package);
+  if (!p) return std::nullopt;
+  // Staged resources are of tables of their own, in which no name of another is.
+  for (const TypeTable& t : p->types) {
+    if (t.type != type) continue;
+    const auto it = std::lower_bound(
+        t.byName.begin(), t.byName.end(), name,
+        [&](uint16_t at, std::string_view n) { return t.entries[at].name.view() < n; });
+    if (it != t.byName.end() && t.entries[*it].name == name) {
+      return makeResId(p->id, t.id, t.entries[*it].id);
+    }
+  }
   // AssetManager2::GetResourceId, and aapt2's symbol table.
   if (type == ResType::Attr) return find(package, ResType::AttrPrivate, name);
   return std::nullopt;

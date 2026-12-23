@@ -91,7 +91,7 @@ std::string show(const ResolvedValue& v, ResId source, std::string_view text = {
       break;
     case ValueKind::String:
       type = "3";
-      data = v.package != nullptr ? v.package->strings.at(value.index()) : std::string(text);
+      data = v.package != nullptr ? v.package->strings.at(value.index()).view() : text;
       break;
     case ValueKind::StyledString:
       type = "3";
@@ -135,7 +135,7 @@ std::string show(const ResolvedValue& v, ResId source, std::string_view text = {
       break;
     default: return "a value no TypedValue has";
   }
-  const int density = v.candidate != nullptr ? v.candidate->config.density : 0;
+  const int density = v.candidate != nullptr ? v.candidate->config->density : 0;
   return type + " " + nameOf(v.id) + " " + nameOf(source) + " " + std::to_string(density) + " " +
          data;
 }
@@ -506,8 +506,9 @@ TEST(GoldenStyle, GivesWhatAndroidGave) {
       const std::optional<ResId> id = table().find(package, ResType::Styleable, name);
       ASSERT_TRUE(id) << name;
       const Package& of = *table().package(package);
-      std::vector<ResId> declared =
+      const List<ResId>& attributes =
           of.styleables.at(of.entry(*id)->candidates.at(0).value.index()).attrs;
+      std::vector<ResId> declared(attributes.begin(), attributes.end());
       std::sort(declared.begin(), declared.end());
       EXPECT_EQ(declared, ids) << name;
     }

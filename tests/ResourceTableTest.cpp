@@ -457,7 +457,7 @@ TEST(ResourceTable, FileSaysWhereItIsInRes) {
       const FileRef& file = p.files[entry.candidates[0].value.index()];
       EXPECT_EQ(file.path, f.apk);
       EXPECT_EQ(file.source, f.folder);
-      std::ifstream in(res / fs::u8path(file.source), std::ios::binary);
+      std::ifstream in(res / fs::u8path(file.source.view()), std::ios::binary);
       const std::string text((std::istreambuf_iterator<char>(in)),
                              std::istreambuf_iterator<char>());
       EXPECT_EQ(text, f.folder);

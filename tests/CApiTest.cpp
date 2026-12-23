@@ -180,8 +180,8 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
   ASSERT_EQ(static_cast<int>(got.kind), static_cast<int>(want.kind()));
   uint32_t data = 0;
   uint8_t format = 0;
-  const std::string* string = nullptr;
-  const std::string* source = nullptr;
+  const Text* string = nullptr;
+  const Text* source = nullptr;
   std::vector<uint32_t> part;
   switch (want.kind()) {
     case ValueKind::Reference:
@@ -208,13 +208,14 @@ void expectSameValue(const Package& package, const Value& want, const hydroid_re
       string = &package.files[want.index()].path;
       format = static_cast<uint8_t>(package.files[want.index()].type);
       source = &package.files[want.index()].source;
-      part = package.files[want.index()].inlined;
+      part.assign(package.files[want.index()].inlined.begin(),
+                  package.files[want.index()].inlined.end());
       break;
     default: break;
   }
   EXPECT_EQ(got.data, data);
   EXPECT_EQ(got.format, format);
-  const auto expectText = [](const char* text, size_t length, const std::string* expected) {
+  const auto expectText = [](const char* text, size_t length, const Text* expected) {
     if (expected) {
       ASSERT_NE(text, nullptr);
       EXPECT_EQ(std::string(text, length), *expected);

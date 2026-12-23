@@ -71,8 +71,8 @@ class Reader {
     if (value.value.kind() != ValueKind::File || value.package == nullptr) return std::nullopt;
     const FileRef& file = value.package->files[value.value.index()];
     constexpr std::string_view kXml = ".xml";
-    if (file.path.size() < kXml.size() ||
-        file.path.compare(file.path.size() - kXml.size(), kXml.size(), kXml) != 0) {
+    const std::string_view path = file.path;
+    if (path.size() < kXml.size() || path.substr(path.size() - kXml.size()) != kXml) {
       return std::nullopt;
     }
     // One that is being read has no list yet, and so no list has it in it.

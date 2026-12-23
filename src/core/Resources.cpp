@@ -675,7 +675,7 @@ std::optional<ResolvedValue> Resources::getQuantityText(ResId id, int32_t quanti
   const Plurals& plurals = found->package->plurals[found->candidate->value.index()];
   // AssetManager.getResourceBagText.
   const auto text = [&](Quantity of) -> std::optional<ResolvedValue> {
-    const std::optional<Value>& value = plurals.items[static_cast<size_t>(of)];
+    const OptionalValue& value = plurals.items[static_cast<size_t>(of)];
     if (!value) return std::nullopt;
     ResolvedValue out{*value, found->package, 0, nullptr};
     if (isReference(*value)) {

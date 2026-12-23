@@ -1,13 +1,13 @@
 /* Stable C API over hydroid-res, used by the Swift (UIKit) adapter.
  *
- * What it gives: a table loaded from res/ folders, the attributes of a <declare-styleable>, the
- * configuration of a device, the value of a resource for it, with its references followed or as it
- * is in the table, themes and the attributes of a view, the XML files as trees, and what Android
- * makes of some: the colors of a <selector>, the text of a <plurals>, the fonts of a <font-family>;
- * all as the C++ API has them (hydroid/res/ResourceTable.h, Resources.h, Theme.h, XmlTree.h,
- * ColorStateList.h, FontFamily.h). The items of an array are not reachable yet, nor what an
- * attribute may hold (AttrDecl), nor the items of a style but by a theme or a view. The API is not
- * fixed before step 10, and may change.
+ * What it gives: a table loaded from res/ folders or .hrt files, the attributes of a
+ * <declare-styleable>, the configuration of a device, the value of a resource for it, with its
+ * references followed or as it is in the table, themes and the attributes of a view, the XML files
+ * as trees, and what Android makes of some: the colors of a <selector>, the text of a <plurals>,
+ * the fonts of a <font-family>; all as the C++ API has them (hydroid/res/ResourceTable.h,
+ * Resources.h, Theme.h, XmlTree.h, ColorStateList.h, FontFamily.h). The items of an array are not
+ * reachable yet, nor what an attribute may hold (AttrDecl), nor the items of a style but by a theme
+ * or a view. The API is not fixed before step 10, and may change.
  *
  * Text is UTF-8 everywhere, paths too. No function throws or stops the program on what it is
  * given: one that fails says so by what it returns. Every pointer argument must be valid, but
@@ -32,7 +32,8 @@ HYDROID_RES_API const char* hydroid_res_version(void);
 
 /* ---- The table ----
  *
- * As ResourceTable: the packages loaded from res/ folders, with the ids aapt2 gives them. It may
+ * As ResourceTable: the packages loaded from res/ folders, or from the .hrt files that hydroid-rc
+ * makes of those, with the ids aapt2 gives them. It may
  * not change, by one of the hydroid_res_table_add_ functions, while another thread uses it or a
  * hydroid_res_resources of it. */
 typedef struct hydroid_res_table hydroid_res_table;
@@ -92,6 +93,16 @@ HYDROID_RES_API int hydroid_res_table_add_package_with_options(
  * hydroid_res_table_add_package: only the 1 or 0 says whether it loaded, not
  * hydroid_res_table_error. */
 HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, const char* res);
+
+/* Loads the .hrt file at `file`, which `hydroid-rc compile` makes of a res/ folder, after those
+ * already loaded, as ResourceTable::addHrt does: with the name and the id it was compiled with.
+ * What it was compiled with, as the framework, must be loaded before it, and be the same. The file
+ * is mapped, and nothing may write to it until the table is destroyed: to replace it, a new one is
+ * renamed to it. A file of the format of another version of hydroid-res fails, and so does one that
+ * is damaged. In all else it is as hydroid_res_table_add_package. The `source` of a FILE is then of
+ * the folder the file was compiled from, which hydroid-rc can copy the images, fonts and raw files
+ * of to where `string` says (--files). */
+HYDROID_RES_API int hydroid_res_table_add_hrt(hydroid_res_table* table, const char* file);
 
 /* What the last of the hydroid_res_table_add_ functions to be called has to tell. If it failed,
  * that is why. If it loaded, it is each string too large for an APK, which is STRING_TOO_LARGE in
@@ -200,20 +211,19 @@ typedef enum hydroid_res_value_kind {
  *     string's spans are not given.
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
  *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
- *     XML, 2 a PNG. `source` is its file in the res/ folder that a hydroid_res_table_add_ function
- *     read for the package of the resource (the high byte of its id), which is `resolved_id` from
- *     a function that gives one, and else `id`: the folder and name in UTF-8
- *     with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined
- *     to that folder. `inlined`, `inlined_count` numbers, says which part of that file the value
- *     is: NULL and 0 for all of it. Otherwise it is only the XML that an <aapt:attr> of the file
- *     holds, the one element in it: drawable/$icon__0 has the `source` drawable/icon.xml, and to
- *     open all of that for it gives drawable/icon, which names drawable/$icon__0 again. {1} is the
- *     second <aapt:attr> of the file in document order, and {1, 0} the first in that one: those in
- *     another are counted in that one, not in the file. FileRef::inlined
- *     (hydroid/res/ResourceTable.h) says which xmlns such XML sees.
- * `data` and `format` are 0 for the other kinds, and `string` NULL. `source` and `inlined` are NULL
- * but for FILE. What `string`, `source` and `inlined` point to is the table's, and stays until the
- * table changes (the hydroid_res_table_add_ functions) or goes; but some texts are of a
+ *     XML, 2 a PNG. `source` is its file in the res/ folder that a hydroid_res_table_add_ function,
+ *     or hydroid-rc, read for the package of the resource (the high byte of its id), which is
+ * `resolved_id` from a function that gives one, and else `id`: the folder and name in UTF-8 with
+ * '/' ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined to that
+ * folder. `inlined`, `inlined_count` numbers, says which part of that file the value is: NULL and 0
+ * for all of it. Otherwise it is only the XML that an <aapt:attr> of the file holds, the one
+ * element in it: drawable/$icon__0 has the `source` drawable/icon.xml, and to open all of that for
+ * it gives drawable/icon, which names drawable/$icon__0 again. {1} is the second <aapt:attr> of the
+ * file in document order, and {1, 0} the first in that one: those in another are counted in that
+ * one, not in the file. FileRef::inlined (hydroid/res/ResourceTable.h) says which xmlns such XML
+ * sees. `data` and `format` are 0 for the other kinds, and `string` NULL. `source` and `inlined`
+ * are NULL but for FILE. What `string`, `source` and `inlined` point to is the table's, and stays
+ * until the table changes (the hydroid_res_table_add_ functions) or goes; but some texts are of a
  * hydroid_res_typed_array, as hydroid_res_typed_array_value says. */
 typedef struct hydroid_res_value {
   hydroid_res_value_kind kind;

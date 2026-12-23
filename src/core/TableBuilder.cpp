@@ -323,7 +323,7 @@ std::string expectedFormats(uint32_t formats) {
 
 class Linker {
  public:
-  Linker(Package& package, const std::map<Key, std::vector<PendingValue>>& entries,
+  Linker(PackageData& package, const std::map<Key, std::vector<PendingValue>>& entries,
          const std::map<Key, ResId>& ids, const ResourceTable& deps, Diagnostics& diag)
       : package_(package), entries_(entries), ids_(ids), deps_(deps), diag_(diag) {}
 
@@ -339,7 +339,7 @@ class Linker {
       std::optional<Value> operator()(const ParsedStyleable& v) {
         return l.linkStyleable(v, source);
       }
-      std::optional<Value> operator()(const FileRef& v) {
+      std::optional<Value> operator()(const FileData& v) {
         l.package_.files.push_back(v);
         return Value::file(static_cast<uint32_t>(l.package_.files.size() - 1));
       }
@@ -393,7 +393,7 @@ class Linker {
     for (const Diagnostic& d : file.flagErrors) diag_.error({d.file, d.line}, d.message);
     if (!file.flagErrors.empty()) return;
     callSite_ = file.package;
-    XmlTree tree;
+    XmlTreeData tree;
     tree.nodes.reserve(file.nodes.size() + 1);
     tree.attributes.reserve(file.attributes.size());
     auto attribute = file.attributes.begin();
@@ -448,9 +448,9 @@ class Linker {
       parent.end = std::max(parent.end, node.end);
     }
     const auto id = ids_.find({file.type, file.name});
-    const Entry* entry = id == ids_.end() ? nullptr : std::as_const(package_).entry(id->second);
+    const EntryData* entry = id == ids_.end() ? nullptr : package_.entry(id->second);
     if (!entry) return;
-    for (const Candidate& c : entry->candidates) {
+    for (const CandidateData& c : entry->candidates) {
       if (c.config != file.config || c.value.kind() != ValueKind::File) continue;
       package_.files[c.value.index()].xmlTree = static_cast<uint32_t>(package_.xmlTrees.size());
       package_.xmlTrees.push_back(std::move(tree));
@@ -523,7 +523,9 @@ class Linker {
   // file names in it, as the attribute android:text, is then left alone. A reference of a values
   // file is not, as it becomes a value of the table, which needs its id.
   bool linksInto(const std::string& package) const {
-    return own(package) || package != "android" || deps_.package(package);
+    if (own(package) || package != "android" || deps_.package(package)) return true;
+    package_.leftAndroidAlone = true;
+    return false;
   }
 
   // What a reference resolve() fails to find stands for, which its error names as aapt2 does.
@@ -679,7 +681,7 @@ class Linker {
       case ParsedItem::Kind::String: return Value::string(pooled(item.text, item.source));
       case ParsedItem::Kind::StyledString:
         checkSize(item.text, item.source.file, item.source.line);
-        for (const Span& span : item.spans) {
+        for (const SpanData& span : item.spans) {
           checkSize(span.name, item.source.file, item.source.line);
         }
         package_.styledStrings.push_back({item.text, item.spans});
@@ -728,11 +730,13 @@ class Linker {
       info.max = attr.max;
       // aapt2 reads it from the bag of an APK, which has the symbols in the order of their ids, not
       // of their names as one of this package has them (#297).
-      std::vector<AttrDecl::Symbol> symbols = attr.symbols;
+      std::vector<AttrDecl::Symbol> symbols(attr.symbols.begin(), attr.symbols.end());
       std::sort(symbols.begin(), symbols.end(),
                 [](const AttrDecl::Symbol& a, const AttrDecl::Symbol& b) { return a.id < b.id; });
       for (const AttrDecl::Symbol& s : symbols) {
-        info.symbols.push_back({deps_.entry(s.id)->name, s.value, s.format});
+        // One made by addPackage has them all, but a .hrt file may have been made to have others.
+        const Entry* const named = deps_.entry(s.id);
+        if (named) info.symbols.push_back({std::string(named->name), s.value, s.format});
       }
       return info;
     }
@@ -837,7 +841,7 @@ class Linker {
   }
 
   std::optional<Value> linkStyle(const ParsedStyle& parsed, const Source& source) {
-    Style out;
+    StyleData out;
     bool ok = true;
     // aapt2 links the references among the values of the items before the parent and the attributes
     // (#330). It links one again once it has its attribute, and so gives its error twice, which
@@ -895,7 +899,7 @@ class Linker {
   }
 
   std::optional<Value> linkArray(const ParsedArray& parsed) {
-    Array out;
+    ArrayData out;
     bool ok = true;
     for (const ParsedArray::Item& i : parsed.items) {
       if (i.disabled) {
@@ -913,7 +917,7 @@ class Linker {
   }
 
   std::optional<Value> linkPlurals(const ParsedPlurals& parsed) {
-    Plurals out;
+    PluralsData out;
     bool ok = true;
     for (size_t i = 0; i < parsed.items.size(); i++) {
       if (!parsed.items[i]) continue;
@@ -926,7 +930,7 @@ class Linker {
   }
 
   std::optional<Value> linkAttr(const ParsedAttr& parsed, const Source& source) {
-    AttrDecl out;
+    AttrData out;
     out.formats = parsed.formats;
     out.min = parsed.min;
     out.max = parsed.max;
@@ -940,7 +944,7 @@ class Linker {
   }
 
   std::optional<Value> linkStyleable(const ParsedStyleable& parsed, const Source& source) {
-    StyleableDecl out;
+    StyleableData out;
     bool ok = true;
     for (const ParsedStyleable::Attr& attr : parsed.attrs) {
       const std::optional<ResId> id = resolve(attr.name, {source.file, attr.line});
@@ -952,7 +956,7 @@ class Linker {
     return Value::styleableDecl(static_cast<uint32_t>(package_.styleables.size() - 1));
   }
 
-  Package& package_;
+  PackageData& package_;
   const std::map<Key, std::vector<PendingValue>>& entries_;
   const std::map<Key, ResId>& ids_;
   const ResourceTable& deps_;
@@ -1108,9 +1112,9 @@ class IdAssigner {
 
 }  // namespace
 
-std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name, uint8_t id,
-                                    const LoadOptions& options, const ResourceTable& deps,
-                                    Diagnostics& diag) {
+std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& name, uint8_t id,
+                                        const LoadOptions& options, const ResourceTable& deps,
+                                        Diagnostics& diag) {
   // The ids XML files make in other packages, by package, type (typeOrder, then otherType) and
   // name, each where first made.
   using ExternalId = std::tuple<std::string, std::pair<ResType, bool>, std::string, std::string>;
@@ -1258,7 +1262,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       skipChildren();
       continue;
     }
-    const FileKey key(std::holds_alternative<FileRef>(r.value) ? i : kNotAFile, r.package,
+    const FileKey key(std::holds_alternative<FileData>(r.value) ? i : kNotAFile, r.package,
                       Key(r.type, r.name));
     PendingEntry& entry = files.back()[key];
     // ParseDeclareStyleable makes every <declare-styleable> public, one of a disabled flag too.
@@ -1439,17 +1443,17 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     ids[key] = *given;
   }
 
-  Package package;
+  PackageData package;
   package.id = id;
   package.name = name;
   // A type has a table for each type id of its entries, as staged ones are of others.
-  std::map<uint8_t, TypeTable> types;
+  std::map<uint8_t, TypeData> types;
   for (const auto& [key, resId] : ids) {
-    TypeTable& type = types[typeId(resId)];
+    TypeData& type = types[typeId(resId)];
     type.type = key.first;
     type.id = typeId(resId);
     const PendingEntry& pending = entries[key];
-    Entry entry;
+    EntryData entry;
     entry.id = entryId(resId);
     entry.name = key.second;
     entry.isPublic = pending.visibility == Visibility::Public;
@@ -1459,7 +1463,7 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   }
   for (auto& [number, type] : types) {
     std::sort(type.entries.begin(), type.entries.end(),
-              [](const Entry& a, const Entry& b) { return a.id < b.id; });
+              [](const EntryData& a, const EntryData& b) { return a.id < b.id; });
     package.types.push_back(std::move(type));
   }
 
@@ -1467,13 +1471,12 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   // What ProductFilter leaves out, and the values of disabled flags, are linked into a package of
   // its own, for their errors only: aapt2 flattens only what is kept, so none of it is in the
   // table, nor its strings in the pool.
-  Package left;
+  PackageData left;
   left.id = id;
   left.name = name;
   Linker leftLinker(left, all, ids, deps, diag);
   for (const auto& [key, values] : all) {
-    // The package is not const, only the lookup.
-    Entry& entry = const_cast<Entry&>(*std::as_const(package).entry(ids[key]));
+    EntryData& entry = *package.entry(ids[key]);
     // ReferenceLinker gives this of each entry before it links its values, so it comes after the
     // errors of ids, and among those of references in the order of the entries (#182): once for
     // an entry, where the first declaration of its visibility is written.
@@ -1504,24 +1507,24 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   // An entry left with no value, as every one it has is of a disabled flag, is not in the table,
   // though its id is taken, and no XML file finds it. In aapt2 one can, where a value named it
   // before: link still has it among the last symbols it looked up. hydroid does not copy that.
-  for (TypeTable& type : package.types) {
+  for (TypeData& type : package.types) {
     const auto valueless =
         std::remove_if(type.entries.begin(), type.entries.end(),
-                       [](const Entry& entry) { return entry.candidates.empty(); });
+                       [](const EntryData& entry) { return entry.candidates.empty(); });
     type.entries.erase(valueless, type.entries.end());
   }
   package.types.erase(std::remove_if(package.types.begin(), package.types.end(),
-                                     [](const TypeTable& t) { return t.entries.empty(); }),
+                                     [](const TypeData& t) { return t.entries.empty(); }),
                       package.types.end());
   for (auto it = ids.begin(); it != ids.end();) {
-    it = std::as_const(package).entry(it->second) ? std::next(it) : ids.erase(it);
+    it = package.entry(it->second) ? std::next(it) : ids.erase(it);
   }
   // aapt2 link links only the XML files that are in the table, not one a value of an enabled flag
   // has taken the place of (#329). The ids it makes and what its <aapt:attr>s hold stay.
   const auto replaced = [&](const ParsedXmlFile& xml) {
     const std::vector<PendingValue>& values = all[{xml.type, xml.name}];
     return std::none_of(values.begin(), values.end(), [&](const PendingValue& v) {
-      return v.config == xml.config && std::holds_alternative<FileRef>(v.value);
+      return v.config == xml.config && std::holds_alternative<FileData>(v.value);
     });
   };
   folder.xmlFiles.erase(std::remove_if(folder.xmlFiles.begin(), folder.xmlFiles.end(), replaced),
@@ -1540,9 +1543,9 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
   // aapt2 link writes the table last: its values, and the names of its resources, but for those of
   // styleables, which it has none of.
   for (const Diagnostic& d : tooLarge) diag.notice({d.file, d.line}, d.message);
-  for (TypeTable& type : package.types) {
+  for (TypeData& type : package.types) {
     if (type.type == ResType::Styleable) continue;
-    for (Entry& entry : type.entries) {
+    for (EntryData& entry : type.entries) {
       if (!isTooLarge(entry.name)) continue;
       const std::string what = std::string("the name of the ") + toString(type.type);
       diag.notice(all.at({type.type, entry.name}).front().source,
@@ -1551,9 +1554,9 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
     }
   }
   for (std::string& s : package.strings) writeToPool(s);
-  for (StyledString& s : package.styledStrings) {
+  for (StyledStringData& s : package.styledStrings) {
     writeToPool(s.text);
-    for (Span& span : s.spans) writeToPool(span.name);
+    for (SpanData& span : s.spans) writeToPool(span.name);
   }
   return package;
 }

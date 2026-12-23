@@ -69,7 +69,7 @@ struct App {
       case ValueKind::AttrRef: return "?" + name(v.ref());
       case ValueKind::Int: return std::to_string(v.intValue());
       case ValueKind::String:
-        return package != nullptr ? package->strings.at(v.index()) : "of the set";
+        return package != nullptr ? std::string(package->strings.at(v.index())) : "of the set";
       default: return "kind " + std::to_string(static_cast<int>(v.kind()));
     }
   }

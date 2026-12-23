@@ -73,7 +73,7 @@ std::string where(const Resources& resources, const ResourceTable& table,
   if (!id) return "no resource";
   const Candidate* c = resources.candidate(*id);
   if (c == nullptr) return "none";
-  return table.package(package)->strings.at(c->value.index());
+  return std::string(table.package(package)->strings.at(c->value.index()));
 }
 
 // Whether `candidate` is one of the values `table` holds now for `id`, and not one of a table that
@@ -478,7 +478,7 @@ std::string whereFor(const Resources& resources, const ResourceTable& table, uin
   if (!id) return "no resource";
   const Candidate* c = resources.candidateForDensity(*id, density);
   if (c == nullptr) return "none";
-  return table.package("com.example")->strings.at(c->value.index());
+  return std::string(table.package("com.example")->strings.at(c->value.index()));
 }
 
 // As getDrawableForDensity asks for one (#204): the configuration with only the density changed,
@@ -1140,7 +1140,7 @@ std::string from(const Resources& resources, const ResourceTable& table, const s
   if (!id) return "no resource";
   const Candidate* c = resources.candidateForDensity(*id, density);
   if (c == nullptr) return "none";
-  return table.package("com.example")->strings.at(c->value.index());
+  return std::string(table.package("com.example")->strings.at(c->value.index()));
 }
 
 LocaleConfig localeConfig(const std::vector<const char*>& supported, const char* defaultLocale) {

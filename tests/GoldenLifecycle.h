@@ -72,7 +72,7 @@ inline std::string pickedText(const ResourceTable& table, const Resources& resou
   if (!id) return "no resource";
   const Candidate* c = resources.candidate(*id);
   if (c == nullptr) return "none";
-  return table.package(package)->strings.at(c->value.index());
+  return std::string(table.package(package)->strings.at(c->value.index()));
 }
 
 // The locale of `c` alone, under the code a LocaleList gives it.
