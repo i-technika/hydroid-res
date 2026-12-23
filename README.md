@@ -188,10 +188,11 @@ The emulator does not have all of the framework as AOSP's `res/` has it, so thes
 the style or file it is written in. They are the attributes of the framework's `View` and
 `TextView`, with the default styles of `TextView`, `Button`, `EditText` and `CheckBox`, under eight
 of the framework's themes and those of the app's `values*/styles.xml`. Under the app's themes it
-also dumps each element of `res/xml/golden_views.xml`, with what every get function of `TypedArray`
-makes of its values, and `Theme.resolveAttribute` of each of the app's attributes.
-`GoldenStyleTest` makes the same themes and elements and compares all of it, and fails if a
-condition, a theme or a view is missing from the dump.
+also dumps each element of `res/xml/golden_views.xml`, with what the get functions that hydroid's
+`TypedArray` has make of its values in Android's, and `Theme.resolveAttribute` of each of the app's
+attributes. `GoldenStyleTest` makes the same themes and elements and compares all of it, and fails
+if a condition, a theme or a view is missing from the dump, or if a file is of another condition or
+a theme of other styles than its name says.
 
 `remade_<condition>.json` are of themes that were there before the device changed to that
 condition, from the one in `from`, and that `Theme.rebase()` then made again, as Android does for

@@ -387,10 +387,62 @@ Names namesOf(const json& object) {
   return out;
 }
 
-// What StyleDumpTest.kt dumps, so that nothing of it can go missing unseen. A file remade_* is of
-// themes made for the condition `from`, and made again for `condition`.
-const Names kConditions = {"default", "night", "sw600dp_land", "160dpi", "480dpi", "ko-KR"};
-const Names kRemade = {"remade_default", "remade_night", "remade_sw600dp_land"};
+// What the conditions differ in, from the configuration in the JSON, as
+// "night port 320dpi sw320dp en-US".
+std::string describe(const json& condition) {
+  const json& c = condition.at("configuration");
+  const auto at = [&](const char* key) { return c.at(key).get<int>(); };
+  return std::string((at("uiMode") & 0x30) == 0x20 ? "night" : "day") +
+         (at("orientation") == 2 ? " land " : " port ") + std::to_string(at("densityDpi")) +
+         "dpi sw" + std::to_string(at("smallestScreenWidthDp")) + "dp " +
+         c.at("locales").get<std::string>();
+}
+
+// The styles of a theme of the dump, those of the app without its package, "!" before one by force.
+std::vector<std::string> stylesOf(const json& theme) {
+  const std::string app = std::string(kPackage) + ":style/";
+  std::vector<std::string> out = theme.at("styles").get<std::vector<std::string>>();
+  for (std::string& style : out) {
+    const size_t at = style.find(app);
+    if (at != std::string::npos) style.erase(at, app.size());
+  }
+  return out;
+}
+
+// What StyleDumpTest.kt dumps, so that nothing of it can go missing, or be of something else,
+// unseen. First the files: the condition each is of, and of a remade_*, the one its themes were
+// made for before they were made again.
+struct Dump {
+  std::string condition;
+  std::string from;
+};
+const std::map<std::string, Dump> kFiles = {
+    {"default", {"day port 320dpi sw320dp en-US", ""}},
+    {"night", {"night port 320dpi sw320dp en-US", ""}},
+    {"sw600dp_land", {"day land 320dpi sw600dp en-US", ""}},
+    {"160dpi", {"day port 160dpi sw320dp en-US", ""}},
+    {"480dpi", {"day port 480dpi sw320dp en-US", ""}},
+    {"ko-KR", {"day port 320dpi sw320dp ko-KR", ""}},
+    {"remade_default", {"day port 320dpi sw320dp en-US", "night port 320dpi sw320dp en-US"}},
+    {"remade_night", {"night port 320dpi sw320dp en-US", "day port 320dpi sw320dp en-US"}},
+    {"remade_sw600dp_land", {"day land 320dpi sw600dp en-US", "day port 320dpi sw320dp en-US"}},
+};
+const std::map<std::string, std::vector<std::string>> kStyles = {
+    {"Material", {"!android:style/Theme.Material"}},
+    {"Material.Light", {"!android:style/Theme.Material.Light"}},
+    {"DeviceDefault", {"!android:style/Theme.DeviceDefault"}},
+    {"DeviceDefault.Light", {"!android:style/Theme.DeviceDefault.Light"}},
+    {"DeviceDefault.DayNight", {"!android:style/Theme.DeviceDefault.DayNight"}},
+    {"Holo.Light", {"!android:style/Theme.Holo.Light"}},
+    {"Theme", {"!android:style/Theme"}},
+    {"Material+Dialog",
+     {"!android:style/Theme.Material", "!android:style/ThemeOverlay.Material.Dialog"}},
+    {"Golden", {"!Theme.Golden"}},
+    {"Golden, overlaid", {"!Theme.Golden", "Overlay.Golden", "Overlay.Land"}},
+    {"Golden, overlaid by force", {"!Theme.Golden", "!Overlay.Golden", "!Overlay.Land"}},
+    {"none", {}},
+    {"Golden, overlaid, Golden again", {"Theme.Golden", "Overlay.Golden", "Theme.Golden"}},
+};
 const Names kFrameworkThemes = {"Material",
                                 "Material.Light",
                                 "DeviceDefault",
@@ -421,10 +473,19 @@ TEST(GoldenStyle, GivesWhatAndroidGave) {
     if (file.path().extension() != ".json") continue;
     const std::string condition = file.path().stem().string();
     SCOPED_TRACE(condition);
+    const auto dump = kFiles.find(condition);
+    if (dump == kFiles.end()) {
+      ADD_FAILURE() << "a file StyleDumpTest does not write";
+      continue;
+    }
     files.insert(condition);
     std::ifstream in(file.path());
     const json golden = json::parse(in);
-    const bool remade = kRemade.count(condition) != 0;
+    const bool remade = !dump->second.from.empty();
+    EXPECT_EQ(describe(golden.at("condition")), dump->second.condition);
+    if (remade) {
+      EXPECT_EQ(describe(golden.at("from")), dump->second.from);
+    }
     const Names& appThemes = remade ? kRemadeAppThemes : kAppThemes;
     EXPECT_EQ(namesOf(golden.at("themes")),
               both(remade ? kRemadeFrameworkThemes : kFrameworkThemes, appThemes));
@@ -456,6 +517,7 @@ TEST(GoldenStyle, GivesWhatAndroidGave) {
     configure(golden.at(remade ? "from" : "condition"));
     std::map<std::string, Theme> themes;
     for (const auto& [name, goldenTheme] : golden.at("themes").items()) {
+      EXPECT_EQ(stylesOf(goldenTheme), kStyles.at(name)) << name;
       Theme& theme = themes.try_emplace(name, resources).first->second;
       for (const json& s : goldenTheme.at("styles")) {
         const std::string style = s.get<std::string>();
@@ -491,7 +553,9 @@ TEST(GoldenStyle, GivesWhatAndroidGave) {
       }
     }
   }
-  EXPECT_EQ(files, both(kConditions, kRemade));
+  Names expected;
+  for (const auto& [name, dump] : kFiles) expected.insert(name);
+  EXPECT_EQ(files, expected);
   EXPECT_GT(comparison.values(), 45000u);  // of 45,427
 }
 
