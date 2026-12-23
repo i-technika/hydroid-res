@@ -1350,6 +1350,7 @@ CASES = {
     "attr-empty-format": values("<attr name='a' format=''/>"),
     "attr-limits": values("<attr name='a' format='integer' min=' -5 ' max='0x10'/>"),
     "attr-bad-min": values("<attr name='a' format='integer' min='abc'/>"),
+    "attr-negative-hex-min": values("<attr name='a' format='integer' min='-0x10'/>"),
     "attr-empty-min": values("<attr name='a' format='integer' min=''/>"),
     "attr-limits-no-integer": values("<attr name='a' format='color' min='1'/>"),
     "attr-limits-no-format": values("<attr name='a' max='1'/>"),
@@ -1445,6 +1446,18 @@ CASES = {
     "enum-values": values("<attr name='a'><enum name='x' value=' 5 '/><enum name='y' value='0x7fffffff'/>"
                           "<enum name='z' value='-2147483648'/></attr>"),
     "enum-bad-value": values("<attr name='a'><enum name='x' value='q'/></attr>"),
+    "enum-negative-hex-value": values("<attr name='a'><enum name='x' value='-0x10'/></attr>"),
+    # In values files too a hex number is a float where no integer is taken or it has a sign (#386).
+    "hex-numbers": values("<dimen name='a'>0x10px</dimen><dimen name='b'>0x10</dimen>"
+                          "<item type='dimen' name='c'>-0x10</item><item type='dimen' name='d' format='float'>0X1f</item>"
+                          "<integer-array name='e'><item>0x10</item></integer-array>"
+                          "<array name='f'><item>-0x10</item><item>0x10</item><item>0x10%p</item><item>0x10dp</item></array>"
+                          "<attr name='g' format='float'/><attr name='h' format='dimension|string'/><attr name='i'/>"
+                          "<style name='S'><item name='g'>0x10</item><item name='h'>0x1.8p1dp</item>"
+                          "<item name='i'>-0x10</item></style>"),
+    "hex-number-integer": values("<integer name='a'>-0x10</integer>"),
+    "hex-number-style-integer": values("<attr name='a' format='integer'/>"
+                                       "<style name='S'><item name='a'>-0x10</item></style>"),
     "enum-no-value": values("<attr name='a'><enum name='x'/></attr>"),
     "enum-no-name": values("<attr name='a'><enum value='1'/></attr>"),
     "enum-twice": values("<attr name='a'><enum name='x' value='1'/><enum name='x' value='2'/></attr>"),
@@ -2358,7 +2371,8 @@ CASES = {
     # are read, and no more.
     "tree-literals": {
         "xml/a.xml": "<a a='16dp' b=' 16dp ' c='#fff' d='0x10' e='1.5' f='50%' g='10%p' h='true' i='FALSE'"
-                     " j='@null' k='@empty' l='-7' m='@layout/a' n='?attr/x' o='07' p='1e3' q='#12'/>",
+                     " j='@null' k='@empty' l='-7' m='@layout/a' n='?attr/x' o='07' p='1e3' q='#12'"
+                     " r='-0x10' s='0X1f' t='0x1.8p1dp' u='0x10%' v='0x10dp' w='1e39'/>",
         "layout/a.xml": "<b/>", **values("<attr name='x'/>")},
     "tree-strings": {
         "xml/a.xml": "<a a='' b=' ' c='  x  y ' d='\\n' e='\"q  q\"' f='\\u0041' g='\\@x' h='\\?x' i=\"it's\""
@@ -2378,6 +2392,17 @@ CASES = {
                  "<attr name='d' format='dimension'/><attr name='p' format='fraction'/><attr name='any'/>"
                  "<attr name='es' format='string'><enum name='two' value='2'/></attr>"
                  "<attr name='r' format='reference'/><attr name='se' format='string|integer'/>")},
+    # A hex number is an integer where the attribute takes one and it has no sign, else a float (#386).
+    "tree-hex-numbers": {
+        "xml/a.xml": f"<a {AUTO} app:f='-0x10' app:d='0x10px' app:p='0x10%' app:fs='0x10' app:fi='0x10'"
+                     " app:fi2='-0x10' app:is='-0x10' app:ds='0x10dp' app:ds2='0x1p4dp'/>",
+        **values("<attr name='f' format='float'/><attr name='d' format='dimension'/>"
+                 "<attr name='p' format='fraction'/><attr name='fs' format='float|string'/>"
+                 "<attr name='fi' format='float|integer'/><attr name='fi2' format='float|integer'/>"
+                 "<attr name='is' format='integer|string'/><attr name='ds' format='dimension|string'/>"
+                 "<attr name='ds2' format='dimension|string'/>")},
+    "tree-hex-number-integer": {
+        "xml/a.xml": f"<a {AUTO} app:i='-0x10'/>", **values("<attr name='i' format='integer'/>")},
     "tree-attr-strings": {
         "xml/a.xml": f"<a {AUTO} app:a='  x  y ' app:b='\\u0041\\n' app:c='\"q\"' app:d='@string/s' app:e='' app:f='#x'/>",
         **values("".join(f"<attr name='{n}' format='string'/>" for n in "abcdef") + "<string name='s'>s</string>")},

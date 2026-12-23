@@ -100,7 +100,9 @@ struct AttributeSet {
 };
 
 // The values of a list of attributes, as android.content.res.TypedArray, by their place in the
-// list. What it points to is of the table, and goes as a ResolvedValue's does (Resources.h).
+// list. What it points to is of the table, and goes as a ResolvedValue's does (Resources.h), but
+// for the texts of the AttributeSet, those of an element of an XML file too (attributeSet,
+// XmlTree.h), which it has copies of.
 //
 // The get functions give nullopt where Android's take their default, for a value that is @null,
 // @empty or not there, and also where they throw, for a value of a kind they do not read. So
@@ -135,7 +137,7 @@ class TypedArray {
 
   // getString, of a String, a StyledString without its spans, or a File, whose path it is, as in
   // Android. Android also gives a value that is no text one, "16.0dip", which this does not.
-  // What it points to goes with the TypedArray or the table.
+  // A text of the AttributeSet itself goes with the TypedArray, and any other with the table.
   HYDROID_RES_API std::optional<std::string_view> getString(size_t index) const;
   // getBoolean: whether an Int, a Bool or a Color is not 0, or a text is "1", "true" or "TRUE".
   // Any other value is false, but an empty text is none.
@@ -144,7 +146,7 @@ class TypedArray {
   // text read as an integer, decimal, 0x or # hex, or octal after a 0. getInteger: not a text.
   HYDROID_RES_API std::optional<int32_t> getInt(size_t index) const;
   HYDROID_RES_API std::optional<int32_t> getInteger(size_t index) const;
-  // getFloat: a Float, what getInteger gives, or a text that is a decimal number.
+  // getFloat: a Float, what getInteger gives, or a text that is a number, decimal or as 0x1p4.
   HYDROID_RES_API std::optional<float> getFloat(size_t index) const;
   // getColor: 0xAARRGGBB, of what getInteger reads. A color that is a file, a <selector> of
   // colors, is nullopt: to read one takes the theme, and a TypedArray keeps values only.
@@ -199,8 +201,8 @@ class TypedArray {
 // says. `attrs` may be in any order, as that of a <declare-styleable> is (StyleableDecl). Android's
 // must be in that of their ids, and it finds only some of others. Resources.obtainAttributes, of a
 // view without a theme, is this of a Theme with no style and of a `set` with no `style`, which it
-// does not look at. `generation`, if given, is set to the generation of the Resources the values
-// are of.
+// does not look at. `set` is not needed once it returns. `generation`, if given, is set to the
+// generation of the Resources the values are of.
 HYDROID_RES_API TypedArray obtainStyledAttributes(const Theme& theme, const AttributeSet* set,
                                                   const std::vector<ResId>& attrs,
                                                   ResId defStyleAttr = 0, ResId defStyleRes = 0,
