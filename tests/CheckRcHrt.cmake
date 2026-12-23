@@ -1,8 +1,9 @@
 # Fails unless hydroid-rc compile writes a .hrt file that dump, xmltree and pick print as they do
 # the folder it is of, and copies the files of the folder to where the APK has them, and unless
 # what is wrong is an error that leaves the file before as it was (#101). RC is hydroid-rc, RES the
-# golden app's res/, FRAMEWORK framework/res, GOLDEN and TREES what aapt2 dumps of the app, and DIR
-# a folder of the build tree to write in, all from tests/CMakeLists.txt.
+# golden app's res/, FRAMEWORK framework/res, GOLDEN and TREES what aapt2 dumps of the app,
+# TABLE_RES golden/table/res, which has files that are no XML, TABLE_GOLDEN what aapt2 dumps of it,
+# and DIR a folder of the build tree to write in, all from tests/CMakeLists.txt.
 
 set(package com.itechnika.hydroid.golden)
 file(REMOVE_RECURSE "${DIR}")
@@ -42,7 +43,7 @@ endfunction()
 set(framework "${DIR}/framework.hrt")
 set(app "${DIR}/app.hrt")
 run(0 compile "${FRAMEWORK}" -o "${framework}" android)
-run(0 compile "${RES}" -o "${app}" --files "${DIR}/files" --framework "${framework}" ${package})
+run(0 compile "${RES}" -o "${app}" --framework "${framework}" ${package})
 if(NOT out STREQUAL "")
   message(FATAL_ERROR "hydroid-rc compile prints:\n${out}")
 endif()
@@ -65,7 +66,11 @@ foreach(device IN ITEMS port ko-rKR-land-night-xhdpi)
 endforeach()
 
 # Every file of the APK but the XML ones, whole.
-run(0 dump "${app}" --framework "${framework}")
+set(table "${DIR}/table.hrt")
+run(0 compile "${TABLE_RES}" -o "${table}" --files "${DIR}/files" --framework "${framework}"
+  com.itechnika.hydroid.table)
+run(0 dump "${table}" --framework "${framework}")
+expect_golden("${TABLE_GOLDEN}")
 string(REGEX MATCHALL "\\(file\\) res/[^\n]+" files "${out}")
 set(expected "")
 foreach(file IN LISTS files)
@@ -81,6 +86,16 @@ list(SORT copied)
 if(NOT copied STREQUAL expected OR expected STREQUAL "")
   message(FATAL_ERROR "hydroid-rc compile copies:\n${copied}\nnot:\n${expected}")
 endif()
+foreach(path IN LISTS expected)
+  # In golden/table/res only the densities are implied to need a version, and that is 4.
+  string(REGEX REPLACE "^res/([^/]+dpi)-v4/" "res/\\1/" source "${path}")
+  string(REGEX REPLACE "^res/" "${TABLE_RES}/" source "${source}")
+  file(SHA256 "${source}" of_source)
+  file(SHA256 "${DIR}/files/${path}" of_copy)
+  if(NOT of_copy STREQUAL of_source)
+    message(FATAL_ERROR "hydroid-rc compile copies ${source} to ${path}, but not whole")
+  endif()
+endforeach()
 
 # A folder of one file, whose path in the APK is not the one it has, and which is copied over what
 # is there; what else is there stays.

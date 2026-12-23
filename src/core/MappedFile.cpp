@@ -32,7 +32,7 @@ bool MappedFile::map(const std::filesystem::path& path) {
   const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (file == INVALID_HANDLE_VALUE) return false;
-  LARGE_INTEGER size;
+  LARGE_INTEGER size{};
   bool mapped = GetFileType(file) == FILE_TYPE_DISK && GetFileSizeEx(file, &size) &&
                 size.QuadPart <= std::numeric_limits<int32_t>::max();
   if (mapped && size.QuadPart > 0) {

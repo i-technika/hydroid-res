@@ -306,7 +306,7 @@ TEST(Hrt, TheSameOnEveryPlatform) {
   EXPECT_TRUE(toHrt(all.app()) == toHrt(again.app()));
   const std::string_view bytes = toHrt(all.app());
   const uint64_t hash = detail::xxh64(bytes.data(), bytes.size());
-  EXPECT_EQ(hash, 0x0u) << "0x" << std::hex << hash;
+  EXPECT_EQ(hash, 0x5f3f7d2aa9e1eef4u) << "0x" << std::hex << hash;
   EXPECT_EQ(detail::kHrtVersion, 1u);
 }
 

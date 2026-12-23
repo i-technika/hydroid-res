@@ -216,6 +216,8 @@ if(TARGET hydroid-rc)
       "-DFRAMEWORK=${PROJECT_SOURCE_DIR}/framework/res"
       "-DGOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/app_table.txt"
       "-DTREES=${PROJECT_SOURCE_DIR}/golden/aapt2/app_trees.txt"
+      "-DTABLE_RES=${PROJECT_SOURCE_DIR}/golden/table/res"
+      "-DTABLE_GOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/table.txt"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-hrt"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcHrt.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
