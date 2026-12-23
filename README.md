@@ -13,7 +13,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
-| `tools/hydroid-rc/` | `res/` → `.hrt` binary table compiler; for now `hydroid-rc dump <res>`, `hydroid-rc pick <res> <qualifiers>` and `hydroid-rc xmltree <res>` |
+| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
 | `tests/` | GoogleTest unit and golden tests |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
@@ -369,6 +369,39 @@ python scripts/get_framework.py
 downloads it again, after the pinned commit has moved. The `locale tables` job of the full CI does
 too, and fails when it is not what the repository has.
 
+## Compiled tables
+
+Reading a `res/` folder takes time, seconds for the framework's, and needs the folder. `hydroid-rc`
+does it beforehand, and writes the package to a `.hrt` file:
+
+```sh
+hydroid-rc compile framework/res -o framework.hrt android
+hydroid-rc compile app/src/main/res -o app.hrt --framework framework.hrt --files app-files com.example
+```
+
+```cpp
+hydroid::res::ResourceTable table;
+std::vector<hydroid::res::Diagnostic> errors;
+if (!table.addHrt("framework.hrt", &errors) || !table.addHrt("app.hrt", &errors)) {
+  for (const hydroid::res::Diagnostic& e : errors) std::cerr << e << '\n';
+}
+```
+
+The table is then the one the folders give, with the same ids. The file is mapped into memory and
+used from there, so nothing may write to it while a table has it; to replace it, a new one is
+renamed to it, as `hydroid-rc` does. In C it is `hydroid_res_table_add_hrt`.
+
+- **A file for each package.** It has the package's name and id, and what `--min-sdk` and
+  `--feature-flags` made of it, so none of these is given again.
+- **The packages it names** something of, as the framework, are loaded before it, and are the ones
+  it was compiled with: with another, or a changed one, it does not load, and is to be compiled
+  again. From a folder or from a `.hrt` file is the same.
+- **Images, fonts and raw files are not in it**, only where they are. `--files <folder>` copies them
+  to the paths they have in an APK (`res/drawable-hdpi-v4/icon.png`), which is what
+  `FileRef::path` says. XML files are in it, as trees.
+- **One version of hydroid-res reads it**, that of the `hydroid-rc` that made it, or another of the
+  same format. A file of another format, or one that is damaged, is an error that says so.
+
 ## Themes and views
 
 `Theme` holds the styles applied to it, and `obtainStyledAttributes` gives a view its attributes as
@@ -441,7 +474,7 @@ if (!hydroid_res_table_add_package_with_options(table, "app/src/main/res", "com.
 }
 ```
 
-Only the 1 or 0 of a `hydroid_res_table_add_` function says whether the folder loaded.
+Only the 1 or 0 of a `hydroid_res_table_add_` function says whether the folder or file loaded.
 `hydroid_res_table_error` has why it did not, but also what there is to tell of one that did: its
 strings too large for an APK, which are `STRING_TOO_LARGE` in the table, as aapt2 writes them.
 `hydroid-rc` writes those to stderr too, and goes on.
