@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Run the golden dump on a connected device/emulator and copy the JSON into golden/data/.
+"""Run the golden dump on a connected device/emulator and copy the JSON into golden/data/, and that
+of its themes and views into golden/styles/data/.
 
 Usage: python scripts/golden/pull_golden.py [--serial SERIAL] [--skip-run] [--app APP]
 Needs adb on PATH (or ANDROID_HOME set) and a debuggable build of the golden app.
@@ -20,13 +21,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN_PROJECT = ROOT / "golden"
-# By --app: the Gradle module, its package, and where its JSON goes.
+# By --app: the Gradle module, its package, and where the JSON of each folder of its files/ goes.
 APPS = {
-    "app": ("app", "com.itechnika.hydroid.golden", GOLDEN_PROJECT / "data"),
+    "app": ("app", "com.itechnika.hydroid.golden",
+            {"golden": GOLDEN_PROJECT / "data", "golden-styles": GOLDEN_PROJECT / "styles" / "data"}),
     "localeconfig": ("localeconfig", "com.itechnika.hydroid.golden.localeconfig",
-                     GOLDEN_PROJECT / "localeconfig" / "data"),
+                     {"golden": GOLDEN_PROJECT / "localeconfig" / "data"}),
     "nolocale": ("nolocale", "com.itechnika.hydroid.golden.nolocale",
-                 GOLDEN_PROJECT / "nolocale" / "data"),
+                 {"golden": GOLDEN_PROJECT / "nolocale" / "data"}),
 }
 # How long to wait for the mcc and mnc; an emulator has them some seconds after sys.boot_completed.
 MCC_TIMEOUT_SECONDS = 60
@@ -81,13 +83,56 @@ def check_no_dpad(config: str) -> None:
                  f"am get-config: {config}")
 
 
+def pull(adb: list[str], package: str, folder: str, out_dir: Path) -> None:
+    """Replaces the JSON of `out_dir` with that in `folder` of the app's files/."""
+    listing = subprocess.run(
+        adb + ["shell", "run-as", package, "ls", f"files/{folder}"],
+        check=True, capture_output=True, text=True).stdout.split()
+    # The JSON of the dump, and system_locales.txt of the app with no locales (#252).
+    names = [n for n in listing if n.endswith((".json", ".txt"))]
+    if not names:
+        sys.exit("no golden JSON on device; run the dump first")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in [*out_dir.glob("*.json"), *out_dir.glob("*.txt")]:  # keep README.md and the rest
+        old.unlink()
+    for name in names:
+        data = subprocess.run(
+            adb + ["exec-out", "run-as", package, "cat", f"files/{folder}/{name}"],
+            check=True, capture_output=True).stdout
+        (out_dir / name).write_bytes(data)
+    print(f"pulled {len(names)} files into {out_dir.relative_to(ROOT)}")
+
+
+def pull_overlaid(adb: list[str], out_dir: Path) -> None:
+    """Writes to overlaid.txt the framework resources in the JSON of `out_dir` that an overlay (RRO)
+    of the device gives another value than the framework has: those of the emulator's own look and of
+    the colors of its wallpaper. Where Android gave the value of one, GoldenStyleTest wants the one
+    AOSP has for it."""
+    named = set()
+    for file in out_dir.glob("*.json"):
+        text = file.read_text("utf-8").replace("\\/", "/")
+        named |= set(re.findall(r"android:[a-z]+/[\w.]+", text))
+    names = sorted(n for n in named if not n.startswith(("android:attr/", "android:style/")))
+    script = "\n".join(f"echo '## {n}'; cmd overlay lookup --verbose android {n} 2>&1" for n in names)
+    # By stdin: too long for a command line.
+    lookup = subprocess.run(adb + ["shell"], input=script + "\nexit\n", check=True,
+                            capture_output=True, text=True, encoding="utf-8").stdout
+    found = lookup.split("## ")[1:]
+    if len(found) != len(names):
+        sys.exit(f"cmd overlay lookup told of {len(found)} resources of {len(names)}")
+    overlaid = [f.split()[0] for f in found if "Overlaid" in f]
+    (out_dir / "overlaid.txt").write_text("".join(f"{n}\n" for n in overlaid), "utf-8", newline="\n")
+    print(f"{len(overlaid)} of {len(names)} framework resources are overlaid")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", help="adb device serial")
     parser.add_argument("--skip-run", action="store_true", help="only pull existing dump")
     parser.add_argument("--app", choices=sorted(APPS), default="app", help="which golden app")
     args = parser.parse_args()
-    module, package, out_dir = APPS[args.app]
+    module, package, folders = APPS[args.app]
 
     adb = [find_adb()] + (["-s", args.serial] if args.serial else [])
 
@@ -109,30 +154,18 @@ def main() -> None:
             subprocess.run(adb + ["shell", "cmd", "locale", "set-app-locales", package, "--locales", "''"],
                            check=True)
         result = subprocess.run(
-            adb + ["shell", "am", "instrument", "-w",
+            # StyleDumpTest reads com.android.internal.R, which is hidden from apps.
+            adb + ["shell", "am", "instrument", "-w", "--no-hidden-api-checks",
                    f"{package}.test/androidx.test.runner.AndroidJUnitRunner"],
             check=True, capture_output=True, text=True)
         print(result.stdout.strip())
         if "OK (" not in result.stdout:
             sys.exit("golden dump test failed")
 
-    listing = subprocess.run(
-        adb + ["shell", "run-as", package, "ls", "files/golden"],
-        check=True, capture_output=True, text=True).stdout.split()
-    # The JSON of the dump, and system_locales.txt of the app with no locales (#252).
-    names = [n for n in listing if n.endswith((".json", ".txt"))]
-    if not names:
-        sys.exit("no golden JSON on device; run the dump first")
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for old in [*out_dir.glob("*.json"), *out_dir.glob("*.txt")]:  # keep README.md and the rest
-        old.unlink()
-    for name in names:
-        data = subprocess.run(
-            adb + ["exec-out", "run-as", package, "cat", f"files/golden/{name}"],
-            check=True, capture_output=True).stdout
-        (out_dir / name).write_bytes(data)
-    print(f"pulled {len(names)} files into {out_dir.relative_to(ROOT)}")
+    for folder, out_dir in folders.items():
+        pull(adb, package, folder, out_dir)
+    if args.app == "app":
+        pull_overlaid(adb, folders["golden-styles"])
 
 
 if __name__ == "__main__":

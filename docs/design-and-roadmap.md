@@ -235,7 +235,7 @@ For example, if the device is xxhdpi (480) and the only candidates are xhdpi (32
 
 **Choosing the language.** The device's list of preferred languages (say ko-KR, en-US) is gone through from the front, and the first language that the table (leaving out the `android` package) has resources of, in that language and script, becomes the device's language; then matching goes on (`Resources::setConfiguration`). If the packages other than `android` have no value that specifies a language (or only the pseudo-locales en-XA and ar-XB), the `android` package is looked at too. English (but not the pseudo-locale en-XA) counts as having resources even when it has none, because Android takes resources of no language to be English. As Android does, the `tl` of the table is compared as `fil` and the device's `tl` is left as it is, so `values-tl/` is no ground for choosing tl-PH (in the matching after the choice, the two are one language). If no language fits, or the list has only one, it is the first language. The choice is for the whole table and not for each resource, so a resource that has no value in the chosen language takes its value of no language (`values/`), not that of the next language. Falling back to a parent locale (es-MX → es-419 → es) is done by the locale matching above. From Android 15, if the app declares a default locale with its `LocaleConfig` (`Resources::setLocaleConfig`), this rule changes. All the languages of the list that the app supports are read in, in order, and each resource takes the value of the first of them that has one. So a resource that has no value in the first language takes that of the next. A value of no language (`values/`) counts as a value of the default locale. As on Android, the `LocaleConfig` takes effect from the next `setConfiguration` (golden `localeconfig`).
 
-**Cache.** `Resources` caches the result for each `ResId` and throws it away when the generation (`generation()`) changes. The generation goes up when `setConfiguration` changes the device's Config (rotation, dark mode, a change of scale) or when the table changes. Values made from the results can be cached by this number too.
+**Cache.** `Resources` caches the result for each `ResId` and throws it away when the generation (`generation()`) changes. The generation goes up when `setConfiguration` changes the device's Config (rotation, dark mode, a change of scale) or when the table changes. Values made from the results can be cached by this number too. Only numbers of the same `Resources` can be compared: after another is assigned to it or moved into it, what was kept has to go.
 
 ## Resolving values: references, themes and styles
 
@@ -245,7 +245,7 @@ Once a candidate is picked, references are followed to the end, and attribute va
 
 - `@type/name`: resolved again in the table. A reference may point to another reference, so this repeats. Cycles are ended as Android's `AssetManager2::ResolveReference` ends them, by a limit on the number of steps (twenty after the first reference) and by checking whether a resource names itself; the value is then the reference it stopped at. There is no visited set.
 - `@android:type/name`: looked up in the framework package (0x01).
-- `?attr/name`, `?android:attr/name`: looked up in the current Theme, and if the value found is another reference, the rules above repeat.
+- `?attr/name`, `?android:attr/name`: looked up in the current Theme, and if the value found is another reference, the rules above repeat. If following an `@` reference ends at a `?attr/`, it stops there, as Android does.
 - `@null` is an empty value, and `@+id/name` is registered as an entry of the id type at load.
 
 **The framework resource bundle.** Most of an app's resources lean on `@android:` and `?android:attr/`, so all of AOSP's `frameworks/base/core/res/res`, translations and images too, is in the repository's `framework/` (android17-release, 11,201 files, about 62 MB), and `ResourceTable::addFramework` reads it. The ids are those of the `android.jar` of android-37.0. AOSP is under Apache 2.0, so it can be bundled; the notice is `framework/NOTICE`. The `app:` attributes and themes of AppCompat and Material Components are added later, as packages of their own.
@@ -257,14 +257,14 @@ Once a candidate is picked, references are followed to the end, and attribute va
 - With `parent=""` there is no parent.
 - A flattened map of `attr → Value` is made by overwriting from the parent down to the child, and cached.
 
-**Theme.** A flattened map of the styles applied (`applyStyle`, forced or not), merged in order. It is made again when the device's Config changes.
+**Theme.** A flattened map of the styles applied (`applyStyle`, forced or not), merged in order. It is made again when the generation (`generation()`) changes, that is with the device's Config or the table, and when another `Resources` is assigned to its own.
 
 **The priority of obtainStyledAttributes.** For each attribute asked for, the first value found, from the top:
 
 1. An attribute written directly in the layout XML
 2. The `style="@style/X"` of that element
 3. defStyleAttr: the style that attribute (say `?android:attr/textViewStyle`) points to in the theme
-4. defStyleRes: only when 3 is 0 or not in the theme
+4. defStyleRes: only when 3 is 0, not in the theme, or points to no style (or other bag, such as an array) that the table has, with all its parents, for the current configuration
 5. The same attribute directly in the theme
 
 A value found is resolved through the theme if it is `?attr`, and through the table if it is `@`, and then put in the TypedArray. Attributes a view handles by itself, such as `android:textAppearance`, are implemented on the view's side, at a lower priority than direct attributes.
@@ -272,12 +272,20 @@ A value found is resolved through the theme if it is `?attr`, and through the ta
 ```cpp
 class Theme {
 public:
-  void applyStyle(ResId style, bool force);
-  std::optional<Value> attr(ResId attr) const;
+  explicit Theme(const Resources& resources);
+  bool applyStyle(ResId style, bool force);
+  std::optional<ResolvedValue> attr(ResId attr) const;
+};
+
+// The attributes of one element of a layout XML. R8 makes it of an XML element.
+struct AttributeSet {
+  std::vector<Attribute> attributes;  // (attribute id, value)
+  Value style;                        // style="...", @null if none
+  ResId source;                       // the resource id of that XML file
 };
 
 TypedArray obtainStyledAttributes(const Theme& theme,
-                                  const XmlElement* element,      // nullptr if none
+                                  const AttributeSet* set,         // nullptr if none
                                   const std::vector<ResId>& attrs, // the declare-styleable list
                                   ResId defStyleAttr, ResId defStyleRes);
 ```
@@ -314,10 +322,10 @@ There are two repositories. `hydroid-res` is a C++ library that depends on no UI
 | R3 | Config, the parser of folder names | Every folder of AOSP's framework res/ parses |  |
 | R4 | The scanner, the values parser, ResourceTable | Equal to `aapt2 dump resources` |  |
 | R5 | Qualifier matching, the choice of language, the cache of results | Equal to the golden data over the combined conditions | v0.1 · value lookup |
-| R6 | Resolving references, the framework resource bundle | Equal to the golden data, `@android:` included |  |
-| R7 | Styles, themes, obtainStyledAttributes | Equal to the dump of TextView and Button attributes | v0.2 · styles |
-| R8 | Color state lists, plurals, the XML trees of layout, drawable and font | The dump of a tree equals the original XML | v0.3 · trees |
-| R9 | The `hydroid-rc` build tool, the `.hrt` loader | A `.hrt` gives the same as loading res/ directly | v0.4 · binary |
+| R6 | Resolving references, the framework resource bundle | Equal to the golden data, `@android:` included | v0.2 · references |
+| R7 | Styles, themes, obtainStyledAttributes | Equal to the dump of TextView and Button attributes | v0.3 · styles |
+| R8 | Color state lists, plurals, the XML trees of layout, drawable and font | The dump of a tree equals the original XML | v0.4 · trees |
+| R9 | The `hydroid-rc` build tool, the `.hrt` loader | A `.hrt` gives the same as loading res/ directly | v0.5 · binary |
 | R10 | Freezing the API, packaging (XCFramework, CMake), documentation | view builds with binary dependencies alone | v1.0 |
 
 ### hydroid-view steps
@@ -327,11 +335,11 @@ There are two repositories. `hydroid-res` is a C++ library that depends on no UI
 | V1 | Filling in the iOS views: RTL, baseline alignment, ConstraintLayout and the other items left in the README | None (mock values) | A sample made in code is laid out as on Android |
 | V2 | The iOS adapter: collecting the Config, notifying of changes, the Swift wrapper | v0.1 | Values are resolved again on rotation and dark mode |
 | V3 | Bitmap and nine-patch drawables | v0.1 | Picking an image by density and stretching it are as on Android |
-| V4 | LayoutInflater (iOS) | v0.3 | A sample layout XML is laid out at the coordinates Android gives |
-| V5 | XML drawables (shape, selector, layer-list, vector), color state lists applied | v0.3 | Screenshots compare equal |
-| V6 | The GTK4 view hierarchy and adapter | v0.3 | The V4 and V5 samples give the same result |
-| V7 | The WinUI 3 view hierarchy and adapter | v0.3 | The V4 and V5 samples give the same result |
-| V8 | Switching shipped builds to loading `.hrt` | v0.4 | Startup time measured on the three platforms |
+| V4 | LayoutInflater (iOS) | v0.4 | A sample layout XML is laid out at the coordinates Android gives |
+| V5 | XML drawables (shape, selector, layer-list, vector), color state lists applied | v0.4 | Screenshots compare equal |
+| V6 | The GTK4 view hierarchy and adapter | v0.4 | The V4 and V5 samples give the same result |
+| V7 | The WinUI 3 view hierarchy and adapter | v0.4 | The V4 and V5 samples give the same result |
+| V8 | Switching shipped builds to loading `.hrt` | v0.5 | Startup time measured on the three platforms |
 
 R1\~R5 and V1 can go on at the same time. After that, view follows the res releases. GTK4 and WinUI 3 are both C++, so gathering the measure/layout logic into a C++ view core the two platforms share, before V6, makes V7 much lighter.
 

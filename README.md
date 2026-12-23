@@ -17,6 +17,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `tests/` | GoogleTest unit and golden tests |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
+| `golden/styles/data/` | What Android's themes and `obtainStyledAttributes` gave views, dumped by the same app |
 | `golden/localeconfig/` | A second app, with a LocaleConfig and a default locale, and `data/`, what Android picked for it ([Golden data](#golden-data)) |
 | `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
 | `golden/table/res/` | A `res/` folder with every kind of value and file, for the table tests |
@@ -116,7 +117,8 @@ Open `golden/` in Android Studio, or build it with `golden/gradlew`. Then:
 python scripts/golden/pull_golden.py
 ```
 
-This runs `GoldenDumpTest` over 380 conditions and writes `golden/data/*.json`: a matrix of 252
+This runs `StyleDumpTest` ([Themes and styles](#themes-and-styles)) and `GoldenDumpTest`, which
+goes over 380 conditions and writes `golden/data/*.json`: a matrix of 252
 (7 densities × 3 languages × night × orientation × 3 smallest widths), 125 more that each
 change one thing the matrix leaves alone, such as a locale of another region or script, a list
 of languages, the screen's size or shape, the UI mode, the input devices or the mcc, and one for
@@ -161,8 +163,8 @@ The resources of its `values*/framework.xml` are references: `fw_` ones to the f
 resources, directly, through an alias of an alias, to another one by night, or to one that is a
 reference itself, and `attr_` ones to attributes. `GoldenMatchTest` loads `framework/` for them
 and follows each as Android did; a drawable is compared by the path of its file. An attribute
-takes a theme to follow, which hydroid does not have yet (#41), so the app reads them without one,
-and what is compared is that both leave the reference and name the same attribute.
+takes a theme to follow: without one, both must leave the reference and name the same attribute,
+and in each of three themes find the same color, or none (#41).
 
 The emulator does not have all of the framework as AOSP's `res/` has it, so these are left out:
 
@@ -178,6 +180,40 @@ The emulator does not have all of the framework as AOSP's `res/` has it, so thes
 - `system_accent1_500` and the other dynamic colors, which lead to colors overlaid with those of
   the wallpaper. No other public color has another value by night, so `fw_night` leads to a private
   one, with `@*android:`, whose id and values are the same on the emulator.
+
+### Themes and styles
+
+`StyleDumpTest` dumps, under six conditions into `golden/styles/data/*.json`, what a view gets from
+`Theme.obtainStyledAttributes`: of each attribute the value, the resource it is of, its density and
+the style or file it is written in. They are the attributes of the framework's `View` and
+`TextView`, with the default styles of `TextView`, `Button`, `EditText` and `CheckBox`, under eight
+of the framework's themes and those of the app's `values*/styles.xml`. Under the app's themes it
+also dumps each element of `res/xml/golden_views.xml`, with what Android's `TypedArray` gives for
+its values by each get function that hydroid's has, and `Theme.resolveAttribute` of each of the
+app's attributes. `GoldenStyleTest` makes the same themes and elements and compares all of it, and
+fails if a condition, a theme or a view is missing from the dump, or if a file is of another
+condition or a theme of other styles than its name says.
+
+`remade_<condition>.json` are of themes that were there before the device changed to that
+condition, from the one in `from`, and that `Theme.rebase()` then made again, as Android does for
+an activity it keeps: with a style forced over another, with one that has a value only after the
+change, and with a style applied, another, and the first again. That one Android applies once,
+where it was applied last, so the other comes to be before it and its values win
+(`Resources.ThemeKey`). The test changes the configuration under one `Theme` in the same way.
+
+- It reads `com.android.internal.R.styleable`, so `pull_golden.py` runs the tests with
+  `--no-hidden-api-checks`.
+- `xml/golden_land` and `style/Overlay.Land` have a value in landscape alone, so that a reference
+  to one leads to nothing elsewhere. aapt2 takes a resource with no value in `values/` out of an
+  app, so the golden app is built with `--no-resource-removal`.
+- `overlaid.txt`, which `pull_golden.py` writes, lists the framework's resources in the dump that an
+  overlay of the emulator gives another value: the look of a Pixel, and the colors of the
+  wallpaper. Where Android gives the value of one, hydroid must give what AOSP has for it.
+- Two things are not compared: the text `getString` makes of a value that is none, "16.0dip",
+  which hydroid does not, and the color `getColor` takes from a `<selector>`, whose file hydroid
+  does not read yet (#100).
+
+### The other golden apps
 
 An app whose LocaleConfig (`android:localeConfig`) has a default locale (`android:defaultLocale`,
 Android 15) may have its resources read in more than one locale, each resource taking the first
@@ -229,6 +265,8 @@ pseudo-locales, whether the app's count with the system's the dump does not tell
 ```sh
 python scripts/golden/pull_golden.py --app nolocale
 ```
+
+### What aapt2 makes
 
 The plugin (9.5.1) compiles values and most files (raw, layout, xml) with a compiler of its own,
 not aapt2, and that writes the variant of a locale with no script as empty (#198). An app it
@@ -291,6 +329,30 @@ python scripts/get_framework.py
 
 downloads it again, after the pinned commit has moved. The `locale tables` job of the full CI does
 too, and fails when it is not what the repository has.
+
+## Themes and views
+
+`Theme` holds the styles applied to it, and `obtainStyledAttributes` gives a view its attributes as
+Android's does: from the element of the layout, its `style=""`, the default style of the theme or
+of the code, and the theme itself.
+
+```cpp
+hydroid::res::Resources resources(table);
+hydroid::res::Theme theme(resources);
+theme.applyStyle(*table.find("com.example:style/Theme.App"), true);
+
+const hydroid::res::ResId minHeight = *table.find("android:attr/minHeight");
+const hydroid::res::ResId buttonStyle = *table.find("android:attr/buttonStyle");
+const hydroid::res::TypedArray a =
+    hydroid::res::obtainStyledAttributes(theme, nullptr, {minHeight}, buttonStyle);
+const auto metrics = hydroid::res::DisplayMetrics::forDensity(320);
+const int height = a.getDimensionPixelSize(0, metrics).value_or(0);  // 96: 48dp in Material
+```
+
+The attributes of an element are given as an `AttributeSet`, a list of ids and values: hydroid does
+not read layout files yet (#100). A theme follows its `Resources`: after `setConfiguration` it has
+the values of the new configuration, with the same styles. The C API has the same, from
+`hydroid_res_theme_create` on.
 
 ## Feature flags
 

@@ -60,7 +60,8 @@ struct ResolvedValue {
   // The resource `value` is of: the last that a reference led to, or 0 for a value given to
   // Resources::resolve that needed none followed. As Android's TypedValue.resourceId.
   ResId id = 0;
-  // Of its values the one picked, for its configuration. nullptr where `id` is 0.
+  // Of its values the one picked, for its configuration. nullptr where `id` is 0, and for a
+  // reference to nothing that a TypedArray has as it is written (TypedArray::Item, Theme.h).
   const Candidate* candidate = nullptr;
 };
 
@@ -155,6 +156,9 @@ class Resources {
   // worst is older than they are, and has them thrown away at the next look. Not by one read
   // after them: setConfiguration may have been called in between, on another thread, and the
   // values of the configuration before would be kept as those of the new one.
+  // Each Resources counts its own, so only two of the same one can be compared. One that another is
+  // assigned to, or moved into, goes on with the number of that one, which may be what it was
+  // before with other values: throw away what is kept, and read the number again.
   HYDROID_RES_API uint32_t generation() const;
 
   // The value of the resource `id` for the configuration, or nullptr if the table has no such
@@ -178,7 +182,8 @@ class Resources {
   // it: aapt2 writes none to an APK, so to Android @styleable/x leads to nothing.
   //   - A reference to a bag stays a reference, to the bag itself, as Android leaves it: @style/A
   //     that is @style/B gives @style/B, and `id` the id of B.
-  //   - A reference to an attribute, ?attr/x, is left as it is. It takes a theme (step 7).
+  //   - A reference to an attribute, ?attr/x, is left as it is. It takes a theme: Theme::attr
+  //     (Theme.h) gives what one says.
   //   - @null and @empty are values as any other.
   //   - A resource that names itself gives the reference to itself. Resources that name each other,
   //     and references that go on after the first and twenty more, give the reference Android stops
@@ -197,14 +202,13 @@ class Resources {
 
   // `value`, of an item of a style, array or plurals of `package`, which is of the table, with
   // every reference followed as getValue follows them. nullopt if one leads to nothing, the
-  // first or a later one. Android differs there for an item of a style and an attribute of an XML
-  // file: it takes the last reference it read as the value (ResolveAttrs, ApplyStyle and
-  // RetrieveAttributes in AttributeResolution.cpp). What the items of a style need is decided with
-  // themes (step 7, #99).
+  // first or a later one. For an item of a style and an attribute of an XML file Android takes the
+  // last reference it read as the value there, as obtainStyledAttributes (Theme.h) does.
   HYDROID_RES_API std::optional<ResolvedValue> resolve(const Package& package, const Value& value,
                                                        uint32_t* generation = nullptr) const;
 
  private:
+  friend class ResourcesLock;  // of the library alone: reads it for Theme.h
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

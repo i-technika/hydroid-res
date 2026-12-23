@@ -1,6 +1,8 @@
 #include "hydroid/res/Resources.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <mutex>
 #include <optional>
@@ -8,9 +10,11 @@
 #include <tuple>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "core/LocaleData.h"
 #include "core/LocalePack.h"
+#include "core/ResourcesLock.h"
 #include "hydroid/res/Version.h"
 
 namespace hydroid::res {
@@ -252,7 +256,31 @@ bool isBag(const Value& value) {
   }
 }
 
+// ResourcesLock::serial of the next Resources::Impl. An address would not do, as that of one that
+// is gone may be given to another.
+uint64_t nextSerial() noexcept {
+  static std::atomic<uint64_t> last{0};
+  return ++last;
+}
+
 bool isReference(const Value& value) { return value.kind() == ValueKind::Reference; }
+
+// The items of `style`, of the resource `id`, merged with those of `parent` as
+// AssetManager2::GetBag merges them: the style's before the parent's of the same attribute, each of
+// which takes the place of one.
+std::vector<StyleBag::Item> mergeStyle(const Style& style, ResId id, const Package* package,
+                                       const std::vector<StyleBag::Item>& parent) {
+  std::vector<StyleBag::Item> out;
+  out.reserve(style.items.size() + parent.size());
+  auto inherited = parent.begin();
+  for (const Style::Item& item : style.items) {
+    while (inherited != parent.end() && inherited->attr < item.attr) out.push_back(*inherited++);
+    out.push_back({item.attr, id, item.value, package});
+    if (inherited != parent.end() && inherited->attr == item.attr) ++inherited;
+  }
+  out.insert(out.end(), inherited, parent.end());
+  return out;
+}
 
 }  // namespace
 
@@ -400,6 +428,7 @@ struct Resources::Impl {
   void clearCaches() {
     cache.clear();
     densityCaches.clear();
+    bags.clear();
   }
 
   // AssetManager2::FindEntry: the value of `entry` for `matchConfigs` with the density `density`,
@@ -459,19 +488,74 @@ struct Resources::Impl {
   }
 
   // AssetManager2::ResolveReference: what `value`, a reference, leads to.
-  std::optional<ResolvedValue> follow(const Value& value) {
+  ResourcesLock::Followed follow(const Value& value) {
     constexpr int kMaxIterations = 20;
+    ResourcesLock::Followed out{{value, nullptr, 0, nullptr}, false};
     ResId id = value.ref();
     for (int i = 0;; i++) {
-      std::optional<ResolvedValue> found = get(id, 0);
-      if (!found || !isReference(found->value) || found->value.ref() == id || i == kMaxIterations) {
-        return found;
+      const std::optional<ResolvedValue> found = get(id, 0);
+      if (!found) {
+        out.value.id = id;
+        out.broken = true;
+        return out;
       }
+      out.value = *found;
+      if (!isReference(found->value) || found->value.ref() == id || i == kMaxIterations) return out;
       id = found->value.ref();
     }
   }
 
+  // As ResourcesLock::bag.
+  const StyleBag* bag(ResId id) {
+    // The styles from `id` up to one that is kept already, that has no parent, or whose parent is
+    // one of these: that one's own items are then all it has.
+    struct Link {
+      ResId id;
+      const Value* value;
+    };
+    std::vector<Link> chain;
+    const StyleBag* parent = nullptr;
+    bool circular = false;
+    for (ResId at = id;;) {
+      if (const auto kept = bags.find(at); kept != bags.end()) {
+        parent = &kept->second;
+        break;
+      }
+      const std::optional<ResolvedValue> found = get(at, 0);
+      if (!found || !isBag(found->candidate->value)) return nullptr;
+      const Value& value = found->candidate->value;
+      chain.push_back({at, &value});
+      if (value.kind() != ValueKind::Style) break;
+      at = found->package->styles[value.index()].parent;
+      if (at == 0) break;
+      circular = std::any_of(chain.begin(), chain.end(), [&](const Link& l) { return l.id == at; });
+      if (circular) break;
+    }
+    std::vector<StyleBag::Item> unkept;  // of a parent that is not
+    const std::vector<StyleBag::Item>* inherited = parent != nullptr ? &parent->items : &unkept;
+    for (auto link = chain.rbegin(); link != chain.rend(); ++link) {
+      StyleBag next;
+      next.isStyle = link->value->kind() == ValueKind::Style;
+      if (next.isStyle) {
+        const Package* package = table.package(packageId(link->id));
+        next.items =
+            mergeStyle(package->styles[link->value->index()], link->id, package, *inherited);
+      }
+      // What a circle gives a style hangs on where it is entered, so only the one asked for is
+      // kept.
+      if (circular && link->id != id) {
+        unkept = std::move(next.items);
+        inherited = &unkept;
+      } else {
+        parent = &bags.emplace(link->id, std::move(next)).first->second;
+        inherited = &parent->items;
+      }
+    }
+    return parent;
+  }
+
   const ResourceTable& table;
+  const uint64_t serial = nextSerial();
   std::mutex mutex;             // guards all that follows
   uint64_t tableRevision;       // of the table as the choice, `configs` and `cache` were made of it
   Config device;                // as setConfiguration was given it
@@ -494,6 +578,7 @@ struct Resources::Impl {
   std::unordered_map<ResId, const Candidate*> cache;  // of `configs`, in the table as it is
   // As `cache`, of `configs` with another density, by the density.
   std::unordered_map<uint16_t, std::unordered_map<ResId, const Candidate*>> densityCaches;
+  std::unordered_map<ResId, StyleBag> bags;  // as `cache`, of the styles bag() was asked for
   // The locales of the table at `tableLocalesRevision`, made when a choice first needs them.
   std::optional<TableLocales> tableLocales;
   uint64_t tableLocalesRevision = 0;
@@ -575,7 +660,8 @@ std::optional<ResolvedValue> Resources::getValue(ResId id, uint16_t density, uin
   std::optional<ResolvedValue> found = impl_->get(id, density);
   if (!found || isBag(found->candidate->value)) return std::nullopt;
   if (references == References::Keep || !isReference(found->value)) return found;
-  return impl_->follow(found->value);
+  const ResourcesLock::Followed followed = impl_->follow(found->value);
+  return followed.broken ? std::nullopt : std::make_optional(followed.value);
 }
 
 std::optional<ResolvedValue> Resources::resolve(const Package& package, const Value& value,
@@ -584,7 +670,29 @@ std::optional<ResolvedValue> Resources::resolve(const Package& package, const Va
   impl_->syncWithTable();
   if (generation != nullptr) *generation = impl_->generation;
   if (!isReference(value)) return ResolvedValue{value, &package, 0, nullptr};
-  return impl_->follow(value);
+  const ResourcesLock::Followed followed = impl_->follow(value);
+  return followed.broken ? std::nullopt : std::make_optional(followed.value);
+}
+
+const StyleBag::Item* StyleBag::find(ResId attr) const {
+  const auto it = std::lower_bound(items.begin(), items.end(), attr,
+                                   [](const Item& item, ResId id) { return item.attr < id; });
+  return it != items.end() && it->attr == attr ? &*it : nullptr;
+}
+
+ResourcesLock::ResourcesLock(const Resources& resources)
+    : impl_(*resources.impl_), lock_(impl_.mutex) {
+  impl_.syncWithTable();
+}
+
+uint64_t ResourcesLock::serial() const { return impl_.serial; }
+
+uint32_t ResourcesLock::generation() const { return impl_.generation; }
+
+const StyleBag* ResourcesLock::bag(ResId id) const { return impl_.bag(id); }
+
+ResourcesLock::Followed ResourcesLock::follow(const Value& reference) const {
+  return impl_.follow(reference);
 }
 
 }  // namespace hydroid::res

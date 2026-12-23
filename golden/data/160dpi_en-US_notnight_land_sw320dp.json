@@ -43,13 +43,13 @@
     "string\/app_name": {
       "id": "0x7f080000",
       "type": 3,
-      "data": 1,
+      "data": 2,
       "string": "Hydroid Golden"
     },
     "string\/density_bucket": {
       "id": "0x7f080001",
       "type": 3,
-      "data": 3,
+      "data": 6,
       "string": "none"
     },
     "string\/fw_cancel": {
@@ -61,320 +61,326 @@
     "string\/greeting": {
       "id": "0x7f080003",
       "type": 3,
-      "data": 0,
+      "data": 1,
       "string": "Hello"
     },
     "string\/pick_ar": {
       "id": "0x7f080004",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_de": {
       "id": "0x7f080005",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_density": {
       "id": "0x7f080006",
       "type": 3,
-      "data": 67,
+      "data": 74,
       "string": "mdpi"
     },
     "string\/pick_density_any": {
       "id": "0x7f080007",
       "type": 3,
-      "data": 74,
+      "data": 81,
       "string": "anydpi"
     },
     "string\/pick_density_none": {
       "id": "0x7f080008",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_density_sparse": {
       "id": "0x7f080009",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_en": {
       "id": "0x7f08000a",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_en_lang": {
       "id": "0x7f08000b",
       "type": 3,
-      "data": 84,
+      "data": 91,
       "string": "en"
     },
     "string\/pick_en_pseudo": {
       "id": "0x7f08000c",
       "type": 3,
-      "data": 84,
+      "data": 91,
       "string": "en"
     },
     "string\/pick_en_us": {
       "id": "0x7f08000d",
       "type": 3,
-      "data": 114,
+      "data": 121,
       "string": "en-rUS"
     },
     "string\/pick_es": {
       "id": "0x7f08000e",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_es_mx": {
       "id": "0x7f08000f",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_fil": {
       "id": "0x7f080010",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_fr": {
       "id": "0x7f080011",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_gamut": {
       "id": "0x7f080012",
       "type": 3,
-      "data": 36,
+      "data": 43,
       "string": "nowidecg"
     },
     "string\/pick_gender": {
       "id": "0x7f080013",
       "type": 3,
-      "data": 29,
+      "data": 36,
       "string": "ldltr"
     },
     "string\/pick_hdr": {
       "id": "0x7f080014",
       "type": 3,
-      "data": 38,
+      "data": 45,
       "string": "lowdr"
     },
     "string\/pick_he": {
       "id": "0x7f080015",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_height": {
       "id": "0x7f080016",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_id": {
       "id": "0x7f080017",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_in": {
       "id": "0x7f080018",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_iw": {
       "id": "0x7f080019",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_keyboard": {
       "id": "0x7f08001a",
       "type": 3,
-      "data": 50,
+      "data": 57,
       "string": "qwerty"
     },
     "string\/pick_keys_exposed": {
       "id": "0x7f08001b",
       "type": 3,
-      "data": 56,
+      "data": 63,
       "string": "keysexposed"
     },
     "string\/pick_keys_hidden": {
       "id": "0x7f08001c",
       "type": 3,
-      "data": 56,
+      "data": 63,
       "string": "keysexposed"
     },
     "string\/pick_layout_dir": {
       "id": "0x7f08001d",
       "type": 3,
-      "data": 29,
+      "data": 36,
       "string": "ldltr"
     },
     "string\/pick_locale_or_width": {
       "id": "0x7f08001e",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_long": {
       "id": "0x7f08001f",
       "type": 3,
-      "data": 9,
+      "data": 16,
       "string": "long"
     },
     "string\/pick_mcc": {
       "id": "0x7f080020",
       "type": 3,
-      "data": 121,
+      "data": 128,
       "string": "mcc310-mnc260"
     },
     "string\/pick_minor_version": {
       "id": "0x7f080021",
       "type": 3,
-      "data": 42,
+      "data": 49,
       "string": "v36.1"
     },
     "string\/pick_nav_hidden": {
       "id": "0x7f080022",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_navigation": {
       "id": "0x7f080023",
       "type": 3,
-      "data": 52,
+      "data": 59,
       "string": "nonav"
     },
     "string\/pick_night": {
       "id": "0x7f080024",
       "type": 3,
-      "data": 12,
+      "data": 19,
       "string": "notnight"
     },
     "string\/pick_orientation": {
       "id": "0x7f080025",
       "type": 3,
-      "data": 62,
+      "data": 69,
       "string": "land"
     },
     "string\/pick_pixels": {
       "id": "0x7f080026",
       "type": 3,
-      "data": 47,
+      "data": 54,
       "string": "1920x1080"
     },
     "string\/pick_precedence": {
       "id": "0x7f080027",
       "type": 3,
-      "data": 62,
+      "data": 69,
       "string": "land"
     },
     "string\/pick_pt": {
       "id": "0x7f080028",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_qaa": {
       "id": "0x7f080029",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_round": {
       "id": "0x7f08002a",
       "type": 3,
-      "data": 33,
+      "data": 40,
       "string": "notround"
     },
     "string\/pick_size": {
       "id": "0x7f08002b",
       "type": 3,
-      "data": 5,
+      "data": 12,
       "string": "normal"
     },
     "string\/pick_size_small": {
       "id": "0x7f08002c",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_sr": {
       "id": "0x7f08002d",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_sw": {
       "id": "0x7f08002e",
       "type": 3,
-      "data": 23,
+      "data": 30,
       "string": "sw320dp"
     },
     "string\/pick_tl": {
       "id": "0x7f08002f",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_tl_fil": {
       "id": "0x7f080030",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_touch": {
       "id": "0x7f080031",
       "type": 3,
-      "data": 65,
+      "data": 72,
       "string": "finger"
     },
     "string\/pick_ui_mode": {
       "id": "0x7f080032",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_version": {
       "id": "0x7f080033",
       "type": 3,
-      "data": 43,
+      "data": 50,
       "string": "v37"
     },
     "string\/pick_width": {
       "id": "0x7f080034",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/pick_width_height": {
       "id": "0x7f080035",
       "type": 3,
-      "data": 14,
+      "data": 21,
       "string": "w500dp"
     },
     "string\/pick_zh": {
       "id": "0x7f080036",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
     },
     "string\/qualifier_hint": {
       "id": "0x7f080037",
       "type": 3,
-      "data": 2,
+      "data": 5,
       "string": "default"
+    },
+    "string\/styled_text": {
+      "id": "0x7f080038",
+      "type": 3,
+      "data": 0,
+      "string": "12"
     },
     "color\/accent": {
       "id": "0x7f030000",
@@ -645,6 +651,38 @@
       "type": 3,
       "data": 6674,
       "string": "res\/drawable-mdpi-v4\/popup_full_dark.9.png"
+    }
+  },
+  "themes": {
+    "Theme.Golden": {
+      "color\/attr_alias": {
+        "type": 29,
+        "data": -10354450
+      },
+      "color\/attr_android": {
+        "type": 28,
+        "data": -16743049
+      },
+      "color\/attr_app": {
+        "type": 29,
+        "data": -10354450
+      }
+    },
+    "android:Theme.Material": {
+      "color\/attr_alias": null,
+      "color\/attr_android": {
+        "type": 28,
+        "data": -8336444
+      },
+      "color\/attr_app": null
+    },
+    "android:Theme.Material.Light": {
+      "color\/attr_alias": null,
+      "color\/attr_android": {
+        "type": 28,
+        "data": -16743049
+      },
+      "color\/attr_app": null
     }
   }
 }

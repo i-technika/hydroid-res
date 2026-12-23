@@ -109,6 +109,9 @@ function(check_golden name locale out)
     if(value MATCHES "^\\(file\\) (.+) type=[A-Z]+$")
       set(value "\"${CMAKE_MATCH_1}\"")  # a string to Android, the path
     endif()
+    if(value MATCHES "^\\(styled string\\) (\".*\")( [^\"]*)?$")
+      set(value "${CMAKE_MATCH_1}")  # its text, without its spans
+    endif()
     if(type EQUAL 3)  # TypedValue.TYPE_STRING
       string(JSON text GET "${values}" "${key}" string)
       set(expected "\"${text}\"")
@@ -145,8 +148,8 @@ function(check_golden name locale out)
     endif()
     math(EXPR compared "${compared} + 1")
   endforeach()
-  # Every resource but the app's <attr>, which has no value to dump.
-  string(REGEX REPLACE "\nresource [^ ]+ attr/" "" resources "${out}")
+  # Every resource but those golden/data does not have: the attributes, styles and XML files.
+  string(REGEX REPLACE "\nresource [^ ]+ (attr|style|xml)/" "" resources "${out}")
   string(REGEX MATCHALL "\nresource " lines "${resources}")
   list(LENGTH lines printed)
   if(NOT printed EQUAL count)

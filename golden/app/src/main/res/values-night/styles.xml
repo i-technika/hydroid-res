@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Golden" parent="@android:style/Theme.Material">
+        <item name="golden_attr">@android:color/holo_blue_light</item>
+        <item name="golden_color">@color/attr_app</item>
+        <item name="golden_dimen">3dp</item>
+        <item name="golden_string">night</item>
+        <item name="golden_style">@style/Golden.View</item>
+    </style>
+</resources>

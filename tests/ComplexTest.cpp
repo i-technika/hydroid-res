@@ -184,6 +184,26 @@ TEST(ComplexToDimension, Units) {
   EXPECT_EQ(complexToDimension(0x106, m), 0.0f);  // unknown unit
 }
 
+TEST(ComplexToDimension, PixelOffsetAndSize) {
+  const DisplayMetrics m = DisplayMetrics::forDensity(240);  // 1.5
+  const auto dp = [](float value) { return *floatToComplex(value, 1); };
+  EXPECT_EQ(complexToDimensionPixelOffset(dp(5), m), 7);  // 7.5px
+  EXPECT_EQ(complexToDimensionPixelSize(dp(5), m), 8);
+  EXPECT_EQ(complexToDimensionPixelOffset(dp(-5), m), -7);
+  EXPECT_EQ(complexToDimensionPixelSize(dp(-5), m), -8);
+  EXPECT_EQ(complexToDimensionPixelSize(dp(1), m), 2);
+  EXPECT_EQ(complexToDimensionPixelOffset(dp(0.25f), m), 0);  // 0.375px
+  EXPECT_EQ(complexToDimensionPixelSize(dp(0.25f), m), 1);
+  EXPECT_EQ(complexToDimensionPixelSize(dp(-0.25f), m), -1);
+  EXPECT_EQ(complexToDimensionPixelSize(dp(0), m), 0);
+  // Out of the range of an int, as Java's cast has it.
+  const DisplayMetrics huge{1e9f, 1e9f, 1};
+  EXPECT_EQ(complexToDimensionPixelSize(dp(100), huge), INT32_MAX);
+  EXPECT_EQ(complexToDimensionPixelOffset(dp(-100), huge), INT32_MIN);
+  EXPECT_EQ(complexToDimensionPixelOffset(0x106, m), 0);  // unknown unit
+  EXPECT_EQ(complexToDimensionPixelSize(0x106, m), 1);
+}
+
 TEST(ComplexToFraction, BaseAndParentBase) {
   EXPECT_EQ(complexToFraction(0x40000030, 200, 1000), 100.0f);  // 50%
   EXPECT_EQ(complexToFraction(0x40000031, 200, 1000), 500.0f);  // 50%p
