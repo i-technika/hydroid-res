@@ -152,6 +152,7 @@ if(TARGET hydroid-rc)
     COMMAND ${CMAKE_COMMAND}
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DRES=${PROJECT_SOURCE_DIR}/golden/app/src/main/res"
+      "-DFRAMEWORK=${PROJECT_SOURCE_DIR}/framework/res"
       "-DGOLDEN=${PROJECT_SOURCE_DIR}/golden/data"
       "-DTABLE=${PROJECT_SOURCE_DIR}/golden/table/res"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcPick.cmake)

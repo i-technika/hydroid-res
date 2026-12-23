@@ -137,7 +137,7 @@ first, for a folder that names what is in it, `--feature-flags` gives the
 value it leads to on the device:
 
 ```sh
-hydroid-rc pick golden/app/src/main/res ko-rKR-land-night-xhdpi --locales ko-KR com.itechnika.hydroid.golden
+hydroid-rc pick golden/app/src/main/res ko-rKR-land-night-xhdpi --locales ko-KR com.itechnika.hydroid.golden --framework framework/res --resolve
 ```
 
 A device whose qualifiers name no version is of `kEmulatedSdkVersion`, not the one `parseConfig`
@@ -156,6 +156,28 @@ and no script. A variant with a script the plugin keeps, so `values-b+sr+Latn+RS
 first, only because its variant matches. `sr-Latn-RS` and `sr-Latn-RS-ijekavsk` take the
 second, which they would take anyway as the first of two equal folders in the table, so that a
 device with no variant prefers a folder with none only `ConfigMatchTest` checks.
+
+The resources of its `values*/framework.xml` are references: `fw_` ones to the framework's
+resources, directly, through an alias of an alias, to another one by night, or to one that is a
+reference itself, and `attr_` ones to attributes. `GoldenMatchTest` loads `framework/` for them
+and follows each as Android did; a drawable is compared by the path of its file. An attribute
+takes a theme to follow, which hydroid does not have yet (#41), so the app reads them without one,
+and what is compared is that both leave the reference and name the same attribute.
+
+The emulator does not have all of the framework as AOSP's `res/` has it, so these are left out:
+
+- The strings of the pseudo-locales en-XA and ar-XB, which the Android build makes and `res/` does
+  not have. The app has an `fw_cancel` of its own for them. Those of `values-en/` and `values-ar/`,
+  which lead to the framework as that of `values/` does, are not needed: AOSP's locale tables give
+  en-XA and ar-XB scripts of their own, so no other device of en or ar takes their folders.
+- What a runtime resource overlay of the emulator replaces, such as
+  `bool/config_sendPackageName`, false in AOSP and true there. `adb shell cmd overlay lookup
+  --verbose android android:<type>/<name>` says where a value comes from: that of a resource the
+  app leads to, and of each one that leads to in turn, must be
+  `/system/framework/framework-res.apk`.
+- `system_accent1_500` and the other dynamic colors, which lead to colors overlaid with those of
+  the wallpaper. No other public color has another value by night, so `fw_night` leads to a private
+  one, with `@*android:`, whose id and values are the same on the emulator.
 
 An app whose LocaleConfig (`android:localeConfig`) has a default locale (`android:defaultLocale`,
 Android 15) may have its resources read in more than one locale, each resource taking the first
