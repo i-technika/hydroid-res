@@ -72,6 +72,7 @@ struct Package {
   std::vector<std::string> strings;
   std::vector<StyledString> styledStrings;
   std::vector<FileRef> files;
+  std::vector<XmlTree> xmlTrees;
   std::vector<Style> styles;
   std::vector<Array> arrays;
   std::vector<Plurals> plurals;
@@ -90,7 +91,7 @@ Strings and compound values are kept in the pools of the `Package`, one per kind
 | attr declaration | The format bits, the minimum and maximum, and the list of enums or flags (the ResId of the name's id resource → value, in the order of the names) |
 | declare-styleable | A list of attr ResIds, which an inflater passes to obtainStyledAttributes |
 | color/ state list | A list of (list of state conditions, color). Added in step 8. For now only a FileRef in the files pool (the path inside the APK, the kind of file, the original in `res/` as `source`, and the place in it as `inlined`) |
-| layout, drawable and xml files | The parsed XML tree, with attribute values already turned into Values. Added in step 8. For now only a FileRef in the files pool (the path inside the APK, the kind of file, the original in `res/` as `source`, and the place in it as `inlined`). `inlined` is there only for a part of a file, as the XML in an `<aapt:attr>` |
+| layout, drawable and xml files | The parsed XML tree (`XmlTree`), with attribute values already turned into Values. The FileRef in the files pool (the path inside the APK, the kind of file, the original in `res/` as `source`, and the place in it as `inlined`) points to the tree in the xmlTrees pool. `inlined` is there only for a part of a file, as the XML in an `<aapt:attr>` |
 
 A string is stored once, in the strings pool of its package. The binary table for shipping (`.hrt`) serializes this structure with offsets in place of pointers, so that the file can be mapped with mmap in one go and used as it is.
 
@@ -277,7 +278,7 @@ public:
   std::optional<ResolvedValue> attr(ResId attr) const;
 };
 
-// The attributes of one element of a layout XML. R8 makes it of an XML element.
+// The attributes of one XML element. attributeSet (XmlTree.h) makes it of an element of a tree
 struct AttributeSet {
   std::vector<Attribute> attributes;  // (attribute id, value)
   Value style;                        // style="...", @null if none

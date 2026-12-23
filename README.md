@@ -284,7 +284,8 @@ into `golden/trees/data/`, which `GoldenTreeTest` compares hydroid with:
 
 Android keeps a `ColorStateList` it has read, and applies the theme to it again whenever it is asked
 for. For a few files that is not what it first gave: a color the theme has no value for has the
-alpha of its item twice. The dump has both, and hydroid gives the first (`ColorStateList.h`).
+alpha of its item twice. The dump has both, and hydroid gives the first (`ColorStateList.h`). It
+keeps the list only until memory is collected, so another dump can have the two in other places.
 
 ```sh
 python scripts/golden/pull_golden.py --app trees
