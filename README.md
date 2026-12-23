@@ -397,12 +397,17 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
 - **The packages it names** something of, as the framework, are loaded before it, and are the ones
   it was compiled with: with another, or a changed one, it does not load, and is to be compiled
   again. From a folder or from a `.hrt` file is the same. Nor does one compiled without
-  `--framework`, whose XML files name something in `android`, load into a table that has `android`.
+  `--framework`, whose XML files name something in `android`, load into a table that has `android`:
+  `compile` warns of that, and of a folder with no resources.
 - **Images, fonts and raw files are not in it**, only where they are. `--files <folder>` copies them
   to the paths they have in an APK (`res/drawable-hdpi-v4/icon.png`), which is what
-  `FileRef::path` says. They are copied as they are in the folder, where an APK can have others:
-  aapt2 compresses a PNG again, and takes the border off a `.9.png` and writes what it says as a
-  chunk, `npTc`. XML files are in the `.hrt` file, as trees.
+  `FileRef::path` says. They are copied as they are in the folder, but for their permissions, where
+  an APK can have others: outside `raw/`, aapt2 compresses a PNG again, and takes the border off a
+  `.9.png` and writes what it says as chunks, `npTc` and others. `<folder>` can be neither the
+  `res/` folder, nor in it, nor the folder that has it as `res/`. XML files are in the `.hrt` file,
+  as trees.
+- **Several runs may write the same file at once**: it is then that of one of them, whole. One that
+  is killed can leave a `hydroid-rc-*.tmp` beside what it was writing.
 - **One version of hydroid-res reads it**, that of the `hydroid-rc` that made it, or another of the
   same format. A file of another format, or one that is damaged, is an error that says so.
 

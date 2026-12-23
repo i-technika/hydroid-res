@@ -213,12 +213,12 @@ typedef enum hydroid_res_value_kind {
  *     NUL before the one that ends it. All after the first NUL is NUL then, as in the APK, and is
  *     in `string_length`; read as a C string it ends where Android's own String does. A styled
  *     string's spans are not given.
- *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
- *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
- *     XML, 2 a PNG. `source` is its file in the res/ folder that a hydroid_res_table_add_ function,
- *     or hydroid-rc, read for the package of the resource: the folder and name in UTF-8 with '/'
- *     ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined to that
- *     folder. The package is the high byte of the id of the resource, the `resolved_id` of a
+ *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", `string_length`
+ *     bytes long, which is not where it is in the res/ folder, and `format` what aapt2 makes of it:
+ *     0 kept as it is, 1 compiled XML, 2 a PNG. `source` is its file in the res/ folder that a
+ *     hydroid_res_table_add_ function, or hydroid-rc, read for the package of the resource: the
+ *     folder and name in UTF-8 with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long,
+ *     which opens the file joined to that folder. The package is the high byte of the id of the resource, the `resolved_id` of a
  *     function that gives one, and else the `id`. `inlined`, `inlined_count` numbers, says which
  *     part of that file the value is: NULL and 0 for all of it. Otherwise it is only the XML that
  *     an <aapt:attr> of the file holds, the one element in it: drawable/$icon__0 has the `source`
