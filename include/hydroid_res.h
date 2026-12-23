@@ -9,11 +9,13 @@
  * What an attribute may hold (AttrDecl) is not reachable, nor are the items of a style but by a
  * theme or a view.
  *
- * What 1.x keeps: a program compiled with this header runs with the shared library of any later
- * 1.x as it is, and compiles with the header of one. So in 1.x
+ * What 1.x keeps: a program compiled with this header need not be compiled again for a later 1.x.
+ * With the DLL of one, on Windows, it runs as it is. On Linux and macOS it is linked again, as the
+ * name it finds the shared library by, the soname, has the minor version in it. In 1.x nothing that
+ * is here changes:
  *   - no function goes, or changes what it takes and gives.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
- *     size and may have more of them. What is new comes in new functions, and new structs.
+ *     size and may have more of them. What needs more comes as a new function and a new struct.
  *   - an enum may have new values: a value that is none of those here is one of a later 1.x.
  *
  * What a function returns: an int that says whether there is something, or whether something was
@@ -133,9 +135,9 @@ HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, co
  * compiled without the package android, whose XML files name something in that, fails where the
  * table has an android: it is to be compiled again with it. The file is mapped, and nothing may
  * write to it until the table is destroyed: to replace it, a new one is renamed to it. A file of
- * the format of another version of hydroid-res fails, and so does one that is damaged. Of one that
- * loads there is nothing to tell: its strings too large for an APK are STRING_TOO_LARGE, but only
- * hydroid-rc tells of them, as it compiles the folder. In all else it is as
+ * another format than the one this version reads fails, and so does one that is damaged. Of one
+ * that loads there is nothing to tell: its strings too large for an APK are STRING_TOO_LARGE, but
+ * only hydroid-rc tells of them, as it compiles the folder. In all else it is as
  * hydroid_res_table_add_package. The `source` of a FILE is then of the folder the file was compiled
  * from, which hydroid-rc can copy the images, fonts and raw files of to where `string` says
  * (--files). */
@@ -294,15 +296,17 @@ typedef struct hydroid_res_value {
 
 /* The subset of android.util.DisplayMetrics that turns a dimension into pixels. */
 typedef struct hydroid_res_display_metrics {
-  float density;        /* dp to px: dpi / 160 */
-  float scaled_density; /* sp to px */
-  float xdpi;           /* pt, in and mm to px */
+  float density; /* dp to px: dpi / 160 */
+  /* sp to px, for every size alike: Android 14 and later scales sp by a curve instead, where the
+   * fontScale is 1.03 or more. */
+  float scaled_density;
+  float xdpi; /* pt, in and mm to px */
 } hydroid_res_display_metrics;
 
 /* The pixels of a DIMENSION, given its `data`, as complexToDimension and the like in Complex.h, and
- * as Android's Resources.getDimension, getDimensionPixelOffset and getDimensionPixelSize have it:
- * _pixel_offset with the fraction cut off, and _pixel_size rounded, to 1 or -1 at least if it is
- * not 0. The `data` of any other kind is none to give here. */
+ * as Android's Resources.getDimension, getDimensionPixelOffset and getDimensionPixelSize have it,
+ * but for sp, as `scaled_density` says: _pixel_offset with the fraction cut off, and _pixel_size
+ * rounded, to 1 or -1 at least if it is not 0. The `data` of any other kind is none to give here. */
 HYDROID_RES_API float hydroid_res_complex_to_dimension(uint32_t data,
                                                        const hydroid_res_display_metrics* metrics);
 HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_offset(
@@ -567,7 +571,14 @@ hydroid_res_obtain_styled_attributes_of_xml(const hydroid_res_theme* theme,
  * ?attr/x is left as it is, as no theme is given. 1 if there is one; 0 if the table has no such
  * array for the configuration, `id` is of anything else, or an item is a reference that leads to
  * nothing; -1 if there was no memory for it; and `out` is NULL but on 1. `generation` is as
- * hydroid_res_resources_value has it. */
+ * hydroid_res_resources_value has it.
+ *
+ * Two of these 0 are not as in Android:
+ *   - Where an item leads to nothing, Android throws nothing. It gives an array with a length of
+ *     -1, of which the items before that one can still be read by their place. Here that is told
+ *     from no array, for which Android throws, by hydroid_res_resources_value: it is 1, with the
+ *     kind ARRAY, only if the array is there.
+ *   - Of a style, plurals or an attribute, Android gives the entries as those of an array. */
 HYDROID_RES_API int hydroid_res_resources_obtain_typed_array(
     const hydroid_res_resources* resources, uint32_t id,
     hydroid_res_typed_array* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL out,
@@ -656,7 +667,10 @@ HYDROID_RES_API int hydroid_res_resources_color(const hydroid_res_resources* res
                                                 uint32_t* out,
                                                 uint32_t* HYDROID_RES_NULLABLE generation);
 /* The same of the value at `index` of `array`, which is of `theme`. The items of an array are of
- * none: a theme with no style gives what Android does. */
+ * no theme, and one with no style is not the same: with it, the style="" of an <item> of a
+ * <selector> counts. What Android gives of such an item is hydroid_res_resources_color, or
+ * hydroid_res_resources_color_state_list, of the `resolved_id` that hydroid_res_typed_array_value
+ * has for it, and of a color written in the array itself hydroid_res_typed_array_color. */
 HYDROID_RES_API int hydroid_res_typed_array_theme_color(const hydroid_res_typed_array* array,
                                                         size_t index,
                                                         const hydroid_res_theme* theme,

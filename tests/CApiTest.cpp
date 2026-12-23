@@ -1621,6 +1621,64 @@ TEST(CApi, GivesTheItemsOfAnArray) {
   }
 }
 
+// An array of which one item leads to nothing is 0, as what is no array. Its value tells the two
+// apart, as hydroid_res.h says.
+TEST(CApi, TellsABrokenArrayFromNone) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><attr name='a'/><string name='mid'>@string/land</string>"
+            "<style name='S'><item name='a'>1</item></style>"
+            "<plurals name='p'><item quantity='other'>1</item></plurals>"
+            "<array name='list'><item>1</item></array>"
+            "<item type='array' name='alias'>@array/list</item>"
+            "<array name='broken'><item>1</item><item>@string/land</item></array>"
+            "<array name='far'><item>@string/mid</item></array></resources>");
+  dir.write("values-land/v.xml",
+            "<resources><string name='land'>here</string>"
+            "<array name='land'><item>1</item></array></resources>");
+  CTable c;
+  ASSERT_EQ(
+      hydroid_res_table_add_package(c.table, dir.path().u8string().c_str(), "com.example", 0x7f), 1)
+      << hydroid_res_table_error(c.table);
+  CResources r(c.table);
+  const auto idOf = [&](const char* name) {
+    const uint32_t found = hydroid_res_table_find(c.table, name, "com.example");
+    EXPECT_NE(found, 0u) << name;
+    return found;
+  };
+  const auto obtained = [&](const char* name) {
+    hydroid_res_typed_array* array = nullptr;
+    const int result =
+        hydroid_res_resources_obtain_typed_array(r.resources, idOf(name), &array, nullptr);
+    EXPECT_EQ(array != nullptr, result == 1) << name;
+    hydroid_res_typed_array_destroy(array);
+    return result;
+  };
+  const auto isThere = [&](const char* name) {
+    hydroid_res_value v{};
+    return hydroid_res_resources_value(r.resources, idOf(name), &v, nullptr) == 1 &&
+           v.kind == HYDROID_RES_VALUE_ARRAY;
+  };
+  EXPECT_EQ(obtained("@array/list"), 1);
+  EXPECT_TRUE(isThere("@array/list"));
+  for (const char* broken : {"@array/broken", "@array/far"}) {
+    EXPECT_EQ(obtained(broken), 0) << broken;
+    EXPECT_TRUE(isThere(broken)) << broken;
+  }
+  for (const char* none :
+       {"@array/land", "@array/alias", "@style/S", "@plurals/p", "@attr/a", "@string/mid"}) {
+    EXPECT_EQ(obtained(none), 0) << none;
+    EXPECT_FALSE(isThere(none)) << none;
+  }
+
+  hydroid_res_config device{};
+  device.orientation = 2;  // land
+  ASSERT_EQ(hydroid_res_resources_set_configuration(r.resources, &device, nullptr, 0), 1);
+  for (const char* whole : {"@array/broken", "@array/far", "@array/land"}) {
+    EXPECT_EQ(obtained(whole), 1) << whole;
+  }
+}
+
 // All that may be done with an array whose table has changed or gone.
 TEST(CApi, DestroysAnArrayAfterItsTable) {
   auto app = std::make_unique<ThemedApp>();
@@ -1703,6 +1761,12 @@ struct TreeApp {
                                 " android:fontVariationSettings='axes'/></font-family>");
     dir.write("values/fonts.xml",
               "<resources><string name='path'>res/font/sans.ttf</string></resources>");
+    dir.write("color/styled.xml",
+              "<selector" + android + "><item style='@style/Colored'/></selector>");
+    dir.write("values/colors.xml",
+              "<resources><style name='Colored'><item name='android:color'>#112233</item></style>"
+              "<array name='colors'><item>@color/styled</item><item>#445566</item></array>"
+              "</resources>");
     dir.write("font/parts.xml",
               "<font-family xmlns:aapt='http://schemas.android.com/aapt'" + android +
                   "><font android:font='@string/path'/>"
@@ -1904,6 +1968,36 @@ TEST(CApi, GivesTheColorsOfASelector) {
   EXPECT_EQ(hydroid_res_color_state_list_color_for_state(list, &pressed, 1, &color), 1);
   EXPECT_EQ(color, 0u);
   hydroid_res_color_state_list_destroy(list);
+}
+
+// Android's TypedArray of an array has no theme, and so leaves the style="" of an <item> out, which
+// a theme with no style does not.
+TEST(CApi, GivesTheColorsOfTheItemsOfAnArray) {
+  const TreeApp app;
+  hydroid_res_resources* resources = app.resources.resources;
+  hydroid_res_typed_array* out = nullptr;
+  ASSERT_EQ(
+      hydroid_res_resources_obtain_typed_array(resources, app.id("@array/colors"), &out, nullptr),
+      1);
+  const CTypedArray array(out);
+  hydroid_res_value value{};
+  uint32_t of = 0;
+  ASSERT_EQ(hydroid_res_typed_array_value(array.array, 0, &value, &of, nullptr), 1);
+  EXPECT_EQ(of, app.id("@color/styled"));
+  uint32_t color = 0;
+  EXPECT_EQ(hydroid_res_resources_color(resources, of, &color, nullptr), 1);
+  EXPECT_EQ(color, 0xffff00ffu);
+  hydroid_res_color_state_list* list = nullptr;
+  ASSERT_EQ(hydroid_res_resources_color_state_list(resources, of, &list, nullptr), 1);
+  EXPECT_EQ(hydroid_res_color_state_list_default_color(list), 0xffff00ffu);
+  hydroid_res_color_state_list_destroy(list);
+
+  const CTheme none(hydroid_res_theme_create(resources));
+  EXPECT_EQ(hydroid_res_typed_array_theme_color(array.array, 0, none.theme, &color), 1);
+  EXPECT_EQ(color, 0xff112233u);
+
+  EXPECT_EQ(hydroid_res_typed_array_color(array.array, 1, &color), 1);
+  EXPECT_EQ(color, 0xff445566u);
 }
 
 TEST(CApi, GivesTheTextOfAQuantity) {

@@ -674,7 +674,6 @@ TEST(ObtainStyledAttributes, EndsTheSearchAtNullAndEmpty) {
   EXPECT_FALSE(array.getString(1));
 }
 
-// A view with the value `value` alone.
 TEST(ObtainTypedArray, GivesTheItemsOfAnArrayInTheirOrder) {
   const App app(
       "<attr name='a'/><string name='s'>text</string><string name='t'>@string/s</string>"
@@ -747,7 +746,8 @@ TEST(ObtainTypedArray, IsOfTheConfiguration) {
   EXPECT_EQ(app.show(*array), Strings{"4"});
 }
 
-// Of one item whose reference leads to nothing, AssetManager.getResourceArray gives -1 for all.
+// Where the reference of one item leads to nothing, there is none of the others either, but the
+// table still has the array.
 TEST(ObtainTypedArray, IsNoneOfWhatIsNoArrayOrLeadsToNothing) {
   App app(
       "<attr name='a'/><string name='s'>text</string><string name='mid'>@string/land</string>"
@@ -760,6 +760,11 @@ TEST(ObtainTypedArray, IsNoneOfWhatIsNoArrayOrLeadsToNothing) {
   for (const char* name :
        {"attr/a", "string/s", "style/S", "plurals/p", "array/alias", "array/broken", "array/far"}) {
     EXPECT_FALSE(obtainTypedArray(app.resources, app.id(name))) << name;
+    const Candidate* there = app.resources.candidate(app.id(name));
+    ASSERT_NE(there, nullptr) << name;
+    const std::string of = name;
+    EXPECT_EQ(there->value.kind() == ValueKind::Array, of == "array/broken" || of == "array/far")
+        << name;
   }
   const ResId list = app.id("array/list");
   EXPECT_TRUE(obtainTypedArray(app.resources, list));
@@ -774,6 +779,7 @@ TEST(ObtainTypedArray, IsNoneOfWhatIsNoArrayOrLeadsToNothing) {
   EXPECT_TRUE(obtainTypedArray(app.resources, app.id("array/far")));
 }
 
+// A view with the value `value` alone.
 struct Converted {
   explicit Converted(const Value& value) : app("<attr name='a'/>") {
     AttributeSet set;

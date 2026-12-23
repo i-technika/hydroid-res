@@ -159,7 +159,10 @@ class TypedArray {
   HYDROID_RES_API std::optional<uint32_t> getColor(size_t index) const;
   // The same, and of a <selector> its default color, and getColorStateList, of a Color or a
   // <selector> (ColorStateList.h). `theme` is the one this is of, which Android's TypedArray keeps,
-  // and the table and configuration are as they were.
+  // and the table and configuration are as they were. An item of an array is of no theme, and one
+  // with no style is not the same, as with it the style="" of an <item> of a <selector> counts:
+  // Android gives what getColor and getColorStateList of ColorStateList.h do of the Resources and
+  // the `id` of the item.
   HYDROID_RES_API std::optional<uint32_t> getColor(size_t index, const Theme& theme) const;
   HYDROID_RES_API std::optional<ColorStateList> getColorStateList(size_t index,
                                                                   const Theme& theme) const;
@@ -221,11 +224,15 @@ HYDROID_RES_API TypedArray obtainStyledAttributes(const Theme& theme, const Attr
 // <integer-array>, in the order written, for the configuration of `resources`. A reference is
 // followed as Resources::getValue follows it, and ?attr/x is left as it is.
 // nullopt if `id` is no array, or has none for the configuration, where Android throws; so too for
-// one that is written as a reference to an array, <item type="array">@array/x</item>. Android gives
-// the entries of a style, plurals or an attribute as those of an array; here they are none.
-// nullopt too if the reference of an item leads to nothing, for all of them: Android then gives a
-// TypedArray with a length of -1, of which nothing can be read. `generation`, if given, is set to
-// the generation of `resources` the items are of.
+// one that is written as a reference to an array, <item type="array">@array/x</item>. `generation`,
+// if given, is set to the generation of `resources` the items are of.
+// It is nullopt also in two cases where Android gives something:
+//   - The reference of an item leads to nothing. Android's TypedArray then has a length of -1, but
+//     the items before that one are in it, and are read by their place, as getString(0) does not
+//     look at the length. From that one on there is nothing, or what the TypedArray had when it was
+//     last used, as they are kept for that. Resources::candidate(id) has an Array here, and has not
+//     where there is none.
+//   - `id` is a style, plurals or an attribute, whose entries Android gives as those of an array.
 HYDROID_RES_API std::optional<TypedArray> obtainTypedArray(const Resources& resources, ResId id,
                                                            uint32_t* generation = nullptr);
 
