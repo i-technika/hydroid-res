@@ -1,7 +1,7 @@
 # Fails unless hydroid-rc compile writes what it is asked for and nothing else, also when several
 # write the same files at once, and says on stderr why it does not, or what the .hrt file it wrote
-# is not good for (#407 to #412, #423). RC is hydroid-rc and DIR a folder of the build tree to write in,
-# both from tests/CMakeLists.txt.
+# is not good for (#407 to #412, #423), and unless that reads it where it wrote it (#424). RC is
+# hydroid-rc and DIR a folder of the build tree to write in, both from tests/CMakeLists.txt.
 
 file(REMOVE_RECURSE "${DIR}")
 set(res "${DIR}/app/res")
@@ -38,6 +38,16 @@ function(expect_content file content)
   file(READ "${file}" read)
   if(NOT read STREQUAL content)
     message(FATAL_ERROR "${file} is not as it should be")
+  endif()
+endfunction()
+
+# Fails unless hydroid-rc dump, with the arguments given, prints what it does of alone.hrt.
+function(expect_dump)
+  execute_process(COMMAND "${RC}" dump "${DIR}/alone.hrt" OUTPUT_VARIABLE alone ENCODING UTF8)
+  execute_process(COMMAND "${RC}" dump ${ARGN}
+    RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err ENCODING UTF8)
+  if(NOT result EQUAL 0 OR NOT out MATCHES "string/s" OR NOT out STREQUAL alone)
+    message(FATAL_ERROR "hydroid-rc dump ${ARGN} ends with ${result}:\n${out}${err}")
   endif()
 endfunction()
 
@@ -201,6 +211,14 @@ if(length LESS 200)
     if(NOT hash STREQUAL alone)
       message(FATAL_ERROR "hydroid-rc compile writes another file to a path of ${size}")
     endif()
+    # It reads them there too, also one of another name, which is no res/ folder.
+    set(framework "${DIR}/long/${folder}/fwrk.hrt")
+    run(0 "" compile "${DIR}/fw/res" -o "${framework}" android)
+    run(0 "" compile "${res}" -o "${DIR}/long/${folder}/abcd.bin" --framework "${framework}")
+    expect_dump("${DIR}/long/${folder}/abcd.hrt" --framework "${framework}")
+    expect_dump("${DIR}/long/${folder}/abcd.bin" --framework "${framework}")
+    run(1 "the .hrt file would replace that of --framework"
+      compile "${res}" -o "${framework}" --framework "${framework}")
     math(EXPR pad "${size} - ${length} - 30")  # of /res/drawable-hdpi-v4/icon.png
     string(REPEAT "f" ${pad} folder)
     run(0 "" compile "${res}" -o "${DIR}/long/a.hrt" --files "${DIR}/long/${folder}")
@@ -226,6 +244,7 @@ if(CMAKE_HOST_WIN32)
     file(MAKE_DIRECTORY "${DIR}/form")
     run(0 "" compile "${res}" -o "${form}\\form\\a.hrt" --files "${form}\\form\\files")
     expect_files("${DIR}/form" a.hrt ${copies})
+    expect_dump("${form}\\form\\a.hrt" --framework "${form}\\fw.hrt")
     run(1 "would be put in the folder it is made from"
       compile "${res}" -o "${form}\\app\\res\\raw\\a.hrt")
     run(1 "${into}" compile "${res}" -o "${no}" --files "${form}\\app")

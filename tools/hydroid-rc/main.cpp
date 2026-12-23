@@ -6,7 +6,6 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -31,6 +30,7 @@
 #include <unistd.h>
 #endif
 
+#include "core/FullPath.h"
 #include "core/PackageImage.h"
 #include "hydroid/res/Config.h"
 #include "hydroid/res/ConfigParser.h"
@@ -43,6 +43,8 @@ namespace {
 
 namespace fs = std::filesystem;
 namespace res = hydroid::res;
+using res::detail::extended;
+using res::detail::fullPath;
 
 int usage() {
   std::fprintf(
@@ -130,9 +132,10 @@ struct Input {
 // Whether `path` is taken for a .hrt file: any file is, and what is named as one, that an error may
 // say it is not there.
 bool isHrt(const fs::path& path) {
+  const fs::path at = extended(path, res::detail::kLongestFile);
   std::error_code error;
-  if (fs::is_directory(path, error)) return false;
-  return path.extension() == ".hrt" || fs::is_regular_file(path, error);
+  if (fs::is_directory(at, error)) return false;
+  return path.extension() == ".hrt" || fs::is_regular_file(at, error);
 }
 
 // Gives `input` what the arguments say of its package: its name, the flags of each --feature-flags
@@ -265,42 +268,13 @@ std::FILE* createFile(const fs::path& path) {
 #endif
 }
 
-// `path` as an absolute one, or as it is if there is none. On Windows it is as the system reads it,
-// with no / or .. in it, nor the dots and spaces that end a name, which are no part of it.
-fs::path fullPath(const fs::path& path) {
-#ifdef _WIN32
-  // Not by fs::absolute, which in MinGW's libstdc++ takes \\server\share and \\?\ for folders of
-  // the current drive.
-  const std::unique_ptr<wchar_t, void (*)(void*)> full(_wfullpath(nullptr, path.c_str(), 0),
-                                                       &std::free);
-  return full ? fs::path(full.get()) : path;
-#else
-  std::error_code error;
-  fs::path full = fs::absolute(path, error);
-  return error ? path : full;
-#endif
-}
-
-// `path` as Windows takes it whatever its length, where it takes no more than 259 characters of
-// another: the temporary file's may be longer than that of the file it is for.
-fs::path extended(const fs::path& path) {
-#ifdef _WIN32
-  const fs::path full = fullPath(path);
-  const std::wstring& name = full.native();
-  if (name.rfind(L"\\\\?\\", 0) == 0 || name.rfind(L"\\\\.\\", 0) == 0) return full;
-  if (name.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC" + name.substr(1);  // \\server\share
-  return name.find(L':') == 1 ? fs::path(L"\\\\?\\" + name) : full;
-#else
-  return path;
-#endif
-}
-
 // A file that takes the place of the one at `to`, if any, once it is whole. Until then it is one
 // beside it, of a name that is this process's and that nothing had (#407). So a program that has
 // the one before mapped keeps it whole, and one that opens it finds one or the other, whole, also
 // where several processes write it. It has the permissions of any new file.
 class NewFile {
  public:
+  // With paths of any length, as that of the temporary file may be too long where `to` is not.
   explicit NewFile(const fs::path& to) : to_(extended(to)) {
 #ifdef _WIN32
     const int process = _getpid();
@@ -495,14 +469,10 @@ bool copyFiles(const res::Package& package, const fs::path& from, const fs::path
   for (const res::FileRef& file : package.files) {
     const std::optional<fs::path> target = copyOf(file, to);
     if (!target) continue;
-    fs::path folder = target->parent_path();
-#ifdef _WIN32
-    // Windows makes none of more than 247 characters otherwise. A shorter one is left as it is, as
-    // with that msvcrt.dll the file system finds none at a path of extended().
-    if (fullPath(folder).native().size() > 247) folder = extended(folder);
-#endif
+    // Only what is too long otherwise, as with that msvcrt.dll the file system finds no folder at a
+    // path as extended() gives it.
     std::error_code error;
-    fs::create_directories(folder, error);
+    fs::create_directories(extended(target->parent_path(), res::detail::kLongestFolder), error);
     if (error) return failed("copy the file here", *target, error);
     if (!copyFile(from / fs::u8path(file.source.view()), *target)) return false;
   }

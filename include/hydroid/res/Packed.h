@@ -27,7 +27,8 @@ struct PackedAccess;
 
 // A string of a package, in UTF-8, which is a std::string_view wherever one is taken. A NUL
 // follows it, so that c_str() is a C string of it, up to the first NUL it has itself. A copy is
-// std::string(text).
+// std::string(text). It turns into no std::string or path by itself where one is taken: a path of
+// it is std::filesystem::u8path(text.view()).
 class Text {
  public:
   Text(const Text&) = delete;

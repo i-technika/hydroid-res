@@ -221,7 +221,7 @@ if(TARGET hydroid-rc)
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-hrt"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcHrt.cmake)
   # It writes nothing but what it is asked for, also when several run at once, and says what is
-  # wrong with what it is asked for (#407 to #412, #423).
+  # wrong with what it is asked for (#407 to #412, #423, #424).
   add_test(NAME HydroidRc.WritesOnlyItsOwnFiles
     COMMAND ${CMAKE_COMMAND}
       "-DRC=$<TARGET_FILE:hydroid-rc>"
