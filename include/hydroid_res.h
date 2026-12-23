@@ -44,17 +44,18 @@ HYDROID_RES_API void hydroid_res_table_destroy(hydroid_res_table* table);
 
 /* Loads the res/ folder at `res` as the package `name` with the id `id` (0x7f for an app), after
  * those already loaded, as ResourceTable::addPackage does. 1 if it loaded; 0 if not, or if memory
- * ran out, and the table holds what it held, with the reasons in hydroid_res_table_error. Either
- * way, the strings and the XML nodes read from the table before are gone. */
+ * ran out, and the table holds what it held. Only the 1 or 0 says which: hydroid_res_table_error
+ * has the reasons it did not load, but what there is to tell of one that did too. Either way, the
+ * strings and the XML nodes read from the table before are gone. */
 HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, const char* res,
                                                   const char* name, uint8_t id);
 
 /* As hydroid_res_table_add_package, which fails on a folder that names a feature flag
  * (android:featureFlag=""), with the flags it may name and whether each is on: `flags` is the text
  * aapt2 takes after --feature-flags, "a.b=true,c.d=false", as parseFeatureFlags
- * (hydroid/res/ResourceTable.h) reads it. NULL or "" gives none. A text aapt2 refuses fails, with
- * why in hydroid_res_table_error, as "a.b=yes" does, or a comma at the end. Three things are not as
- * in aapt2:
+ * (hydroid/res/ResourceTable.h) reads it. NULL or "" gives none. Here too only the 1 or 0 says
+ * whether it loaded, not hydroid_res_table_error. A text aapt2 refuses fails, with why in that, as
+ * "a.b=yes" does, or a comma at the end. Three things are not as in aapt2:
  *   - "a.b=true" is as "a.b:ro=true". aapt2 leaves a flag without :ro to the app as it runs, and
  *     keeps what names it, but fails where an item of a style or an array names it.
  *   - A flag with no value, "a.b", is as one not given: an error where the folder names it.
@@ -63,15 +64,24 @@ HYDROID_RES_API int hydroid_res_table_add_package_with_flags(hydroid_res_table* 
                                                              const char* res, const char* name,
                                                              uint8_t id, const char* flags);
 
-/* How a package is loaded, as LoadOptions. All 0 is as hydroid_res_table_add_package has it. */
+/* How a package is loaded, as LoadOptions. Set all of it to 0, as memset does, then `size`, then
+ * what is wanted: an option that is 0 is as hydroid_res_table_add_package has it. `size` says which
+ * options the program was compiled with, as those of the library it runs with may be more or fewer,
+ * and nothing past it is read:
+ *   - An option that is not all within `size` is as 0.
+ *   - Within `size`, what is past the options the library knows must be 0. If a byte of it is not,
+ *     the load fails, rather than leave out what was asked for.
+ *   - A `size` that is less than its own, as the 0 of one that was not set, fails too. */
 typedef struct hydroid_res_load_options {
+  size_t size;               /* sizeof(hydroid_res_load_options) */
   const char* feature_flags; /* as hydroid_res_table_add_package_with_flags takes them, or NULL */
   /* The minSdkVersion of the app, 0 for none: up to 29, a <gradient> with no android:angle has one
    * of 0 in its tree, as aapt2 gives it. */
   int32_t min_sdk;
 } hydroid_res_load_options;
 
-/* As hydroid_res_table_add_package, with `options`, which may be NULL. */
+/* As hydroid_res_table_add_package, with `options`, which may be NULL for none. Here too only the 1
+ * or 0 says whether it loaded, not hydroid_res_table_error. */
 HYDROID_RES_API int hydroid_res_table_add_package_with_options(
     hydroid_res_table* table, const char* res, const char* name, uint8_t id,
     const hydroid_res_load_options* options);
@@ -79,14 +89,22 @@ HYDROID_RES_API int hydroid_res_table_add_package_with_options(
 /* Loads the res/ folder of the Android framework at `res`, as ResourceTable::addFramework does: the
  * package android with the id 1, which the packages loaded after it may name. A folder with no
  * resources fails, as framework/ in place of framework/res. In all else it is as
- * hydroid_res_table_add_package. */
+ * hydroid_res_table_add_package: only the 1 or 0 says whether it loaded, not
+ * hydroid_res_table_error. */
 HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, const char* res);
 
-/* Why the last of the hydroid_res_table_add_ functions to be called failed: one problem after
- * another, each ended with '\n', as "file:line: message", or "file: message" or "message"
- * where it has no line or no file. A message may run on to more lines, as that of an unescaped
- * apostrophe, which has the string on the next. "" if it loaded, or none was called. The string is
- * the table's, and stays until the next of these calls. */
+/* What the last of the hydroid_res_table_add_ functions to be called has to tell. If it failed,
+ * that is why. If it loaded, it is each string too large for an APK, which is STRING_TOO_LARGE in
+ * the table (Diagnostic in hydroid/res/ResourceTable.h). So this does not say whether it loaded,
+ * which only the 1 or 0 of that function does: "" is that there is nothing to tell, or that none
+ * was called.
+ *
+ * It is one problem after another, each ended with '\n', as "file:line: message", or
+ * "file: message" or "message" where it has no line or no file. A message may run on to more lines,
+ * as that of an unescaped apostrophe, which has the string on the next. Where memory ran out, it is
+ * "out of memory\n" alone, and that can come with a 1 too: the package loaded, and there was no
+ * memory for the text of what there is to tell. The string is the table's, and stays until the next
+ * of these calls. */
 HYDROID_RES_API const char* hydroid_res_table_error(const hydroid_res_table* table);
 
 /* The id of the resource `name`, "com.example:string/app_name", "@com.example:string/app_name",
@@ -177,7 +195,9 @@ typedef enum hydroid_res_value_kind {
  *   - FLOAT: `data` is the bits of the float.
  *   - DIMENSION, FRACTION: `data` is Android's complex data, with its unit (Complex.h).
  *   - STRING, STYLED_STRING: `string` is the text, `string_length` bytes long, which can hold a
- *     NUL before the one that ends it. A styled string's spans are not given.
+ *     NUL before the one that ends it. All after the first NUL is NUL then, as in the APK, and is
+ *     in `string_length`; read as a C string it ends where Android's own String does. A styled
+ *     string's spans are not given.
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
  *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
  *     XML, 2 a PNG. `source` is its file in the res/ folder that a hydroid_res_table_add_ function
@@ -591,6 +611,11 @@ typedef struct hydroid_res_font {
   size_t path_length;
   const char* source; /* as of a hydroid_res_value that is a FILE; NULL for a path that is a text */
   size_t source_length;
+  /* The resource the file is of, the last that a reference led to, or 0 for a path that is a text.
+   * Its high byte is the package whose res/ folder has `source`, and, until the generation changes,
+   * hydroid_res_resources_value gives the FILE it is, with the `inlined` of what an <aapt:attr>
+   * holds. */
+  uint32_t id;
   int32_t weight; /* 400, 700, ..., or -1 for what the file says */
   int32_t italic; /* 0 or 1, or -1 for what the file says */
   int32_t ttc_index;

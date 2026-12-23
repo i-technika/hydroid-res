@@ -143,7 +143,7 @@ struct Span {
 
 // The value of a StyledString.
 struct StyledString {
-  std::string text;         // UTF-8
+  std::string text;         // UTF-8, as Package::strings has it
   std::vector<Span> spans;  // in the order their tags open
 };
 
@@ -287,7 +287,13 @@ struct Package {
   // it is of a flag that is off, takes an id but is not here.
   std::vector<TypeTable> types;
 
-  std::vector<std::string> strings;  // String
+  // String, in UTF-8. Of one with a \u0000, all after the first NUL is NUL too, as in the APK aapt2
+  // makes: as many as the bytes the rest would have there, 6 for a code point past U+FFFF, so
+  // "x\u0000yz" is an x and 3 NULs (#396). Android's own String of one ends before the first NUL,
+  // as a C string does: "x". The text of a styled string is alike, and its spans stay where they
+  // were in the text as written: Android throws for one that ends past that first NUL, if it is of
+  // a tag that Android makes a span of, as <b>.
+  std::vector<std::string> strings;
   std::vector<StyledString> styledStrings;
   std::vector<FileRef> files;
   std::vector<XmlTree> xmlTrees;

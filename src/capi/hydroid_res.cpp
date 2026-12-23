@@ -1,6 +1,7 @@
 #include "hydroid_res.h"
 
 #include <array>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <locale>
@@ -28,9 +29,20 @@
 
 namespace res = hydroid::res;
 
+namespace hydroid::res {
+
+struct TypedArrayAccess {
+  // The text of a String of the attribute set, whole, where getString ends it at its first NUL.
+  static const std::string& text(const TypedArray& array, const Value& value) {
+    return array.strings_[value.index()];
+  }
+};
+
+}  // namespace hydroid::res
+
 struct hydroid_res_table {
   res::ResourceTable table;
-  std::string error;  // of the last addTo
+  std::string error;  // what the last addTo has to tell, even of a folder that loaded
 };
 
 struct hydroid_res_resources {
@@ -342,20 +354,58 @@ int giveNew(T** out, uint32_t* generation, Get get) {
   }
 }
 
+// Reads the options within the size of `given` into `out`, which has the others as 0. False, with
+// why in `error`, for a size that cannot be one, or an option that is not known here.
+bool readOptions(const hydroid_res_load_options* given, hydroid_res_load_options& out,
+                 std::string& error) {
+  // By its bytes, as there may be fewer of them than the struct has here.
+  const char* const bytes = reinterpret_cast<const char*>(given);
+  out = hydroid_res_load_options{};
+  // Every field, so that it fails to build once there are more: one added is read here too. It must
+  // start at the sizeof the struct had before, or later, and not in its padding, which a program
+  // compiled with that struct sets to nothing. Nor may there be padding anywhere past that sizeof,
+  // before the field, between two or at the end, on a 32-bit target too: a library from before the
+  // field reads it as options, and a compiler may leave it other than 0. A field that must be 0
+  // fills it.
+  auto& [size, featureFlags, minSdk] = out;
+  std::memcpy(&size, bytes, sizeof size);
+  if (out.size < sizeof out.size) {
+    error = "the size of the hydroid_res_load_options is " + std::to_string(out.size) +
+            ": set it to its sizeof";
+    return false;
+  }
+  const auto read = [&](auto& field, size_t offset) {
+    if (offset + sizeof field <= out.size) std::memcpy(&field, bytes + offset, sizeof field);
+  };
+  read(featureFlags, offsetof(hydroid_res_load_options, feature_flags));
+  read(minSdk, offsetof(hydroid_res_load_options, min_sdk));
+  for (size_t i = sizeof out; i < out.size; i++) {
+    if (bytes[i] == 0) continue;
+    error = std::string("the hydroid_res_load_options has an option that hydroid-res ") +
+            res::version() + " does not know, at byte " + std::to_string(i);
+    return false;
+  }
+  return true;
+}
+
 // What addPackage said, as hydroid_res_table_error gives it. The lines are the same in any
 // locale.
 std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
   std::ostringstream out;
+  // A stream that runs out of memory only stops writing, unless it is told to throw.
+  out.exceptions(std::ios_base::badbit);
   out.imbue(std::locale::classic());
   for (const res::Diagnostic& d : errors) out << d << '\n';
   return out.str();
 }
 
 // Loads the res/ folder at `folder` into `table` by `add`, which is given its path and where its
-// errors go: 1 if it loads, and 0, with why in `table->error`, if not.
+// errors go: 1 if it loads, and 0 if not, with why in `table->error`, which also has what `add`
+// tells of a folder that loads. Once `add` has loaded it, it is 1 whatever fails after.
 template <typename F>
 int addTo(hydroid_res_table* table, const char* folder, F&& add) {
   table->error.clear();
+  bool loaded = false;
   try {
     // A path that is not UTF-8 names no folder: u8path throws on it on Windows, and elsewhere
     // takes its bytes as they are, which is a folder of its own.
@@ -367,17 +417,17 @@ int addTo(hydroid_res_table* table, const char* folder, F&& add) {
       return 0;
     }
     std::vector<res::Diagnostic> errors;
-    if (add(path, &errors)) return 1;
-    table->error = describeErrors(errors);
-    return 0;
+    loaded = add(path, &errors);
+    if (!errors.empty()) table->error = describeErrors(errors);
   } catch (...) {
-    // Out of memory, so the error may not fit either; one that does says so.
+    // Out of memory, for the load or for the text of what it tells, so the error may not fit
+    // either; one that does says so.
     try {
       table->error = "out of memory\n";
     } catch (...) {
     }
-    return 0;
   }
+  return loaded ? 1 : 0;
 }
 
 }  // namespace
@@ -404,6 +454,7 @@ int hydroid_res_table_add_package(hydroid_res_table* table, const char* folder, 
 int hydroid_res_table_add_package_with_flags(hydroid_res_table* table, const char* folder,
                                              const char* name, uint8_t id, const char* flags) {
   hydroid_res_load_options options{};
+  options.size = sizeof options;
   options.feature_flags = flags;
   return hydroid_res_table_add_package_with_options(table, folder, name, id, &options);
 }
@@ -414,13 +465,15 @@ int hydroid_res_table_add_package_with_options(hydroid_res_table* table, const c
   return addTo(table, folder, [&](const auto& path, std::vector<res::Diagnostic>* errors) {
     res::LoadOptions with;
     if (options) {
+      hydroid_res_load_options of;
       std::string why;
-      if (options->feature_flags &&
-          !res::parseFeatureFlags(options->feature_flags, with.featureFlags, &why)) {
+      if (!readOptions(options, of, why) ||
+          (of.feature_flags &&
+           !res::parseFeatureFlags(of.feature_flags, with.featureFlags, &why))) {
         errors->push_back({{}, 0, why});
         return false;
       }
-      with.minSdk = options->min_sdk;
+      with.minSdk = of.min_sdk;
     }
     return table->table.addPackage(path, name, id, with, errors);
   });
@@ -759,10 +812,8 @@ int hydroid_res_typed_array_value(const hydroid_res_typed_array* array, size_t i
   const res::TypedArray::Item& item = array->array[index];
   *out = toC(item.value.package, item.value.value);
   if (item.value.value.kind() == ValueKind::String && !item.value.package) {
-    // Of the attribute set. A copy of the array, ended with a NUL as every std::string is.
-    const std::optional<std::string_view> text = array->array.getString(index);
-    out->string = text->data();
-    out->string_length = text->size();
+    // Of the attribute set: a copy of the array.
+    setString(*out, res::TypedArrayAccess::text(array->array, item.value.value));
   }
   if (resolved_id) *resolved_id = item.value.id;
   if (source) *source = item.source;
@@ -926,6 +977,7 @@ int hydroid_res_font_family_font(const hydroid_res_font_family* family, size_t i
   const res::FontFamily::Font& font = family->family.fonts[index];
   setString(out->path, out->path_length, font.path);
   if (font.file) setString(out->source, out->source_length, font.file->source);
+  out->id = font.id;
   out->weight = font.weight;
   out->italic = font.italic;
   out->ttc_index = font.ttcIndex;

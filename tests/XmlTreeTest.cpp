@@ -286,6 +286,16 @@ TEST_F(XmlTreeWalk, LeavesAndroidAsWrittenWithoutIt) {
   EXPECT_EQ(a.attribute(2).value.kind(), ValueKind::Dimension);
 }
 
+// As the bytes of the APK have it. `aapt2 dump xmltree` prints "" for this one, so that no golden
+// case has it (#396).
+TEST_F(XmlTreeWalk, ClearsAnAttributeAfterItsNul) {
+  const XmlNode a = root("<a x='x\\u0000\xea\xb0\x80y'>x\\u0000y</a>");
+  ASSERT_TRUE(a);
+  ASSERT_EQ(a.attributeCount(), 1u);
+  EXPECT_EQ(a.attribute(0).text, "x" + std::string(5, '\0'));
+  EXPECT_EQ(a.firstChild().text(), "x\\u0000y");
+}
+
 // What ValueParser.h rejects of the numbers aapt2 takes is a String where one is allowed, with no
 // diagnostic (root() fails on any), and an error where not.
 TEST_F(XmlTreeWalk, KeepsNumbersItDoesNotTakeAsStrings) {

@@ -136,8 +136,11 @@ class TypedArray {
   HYDROID_RES_API bool hasValueOrEmpty(size_t index) const;
 
   // getString, of a String, a StyledString without its spans, or a File, whose path it is, as in
-  // Android. Android also gives a value that is no text one, "16.0dip", which this does not.
-  // A text of the AttributeSet itself goes with the TypedArray, and any other with the table.
+  // Android. Android also gives a value that is no text one, "16.0dip", which this does not. A text
+  // ends before its first NUL, as Android's String does, here and in all that reads one below: of
+  // "12\u0000x", which the table has whole (Package::strings), it is "12", and getInt 12. That is
+  // so of a StyledString too, where Android throws for some spans that end past it. A text of the
+  // AttributeSet itself goes with the TypedArray, and any other with the table.
   HYDROID_RES_API std::optional<std::string_view> getString(size_t index) const;
   // getBoolean: whether an Int, a Bool or a Color is not 0, or a text is "1", "true" or "TRUE".
   // Any other value is false, but an empty text is none.
@@ -181,6 +184,7 @@ class TypedArray {
                                                            const std::vector<ResId>& attrs,
                                                            ResId defStyleAttr, ResId defStyleRes,
                                                            uint32_t* generation);
+  friend struct TypedArrayAccess;  // of the library alone: reads `strings_` for the C API
 
   std::vector<Item> items_;
   std::vector<size_t> indices_;

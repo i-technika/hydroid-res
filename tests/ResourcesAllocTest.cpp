@@ -652,6 +652,50 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
 #endif
 }
 
+// hydroid_res_table_add_package of a folder with a string too large for an APK, for each allocation
+// it makes, failing it (#394): it is 1 if the table holds the package, though there was no memory
+// for the text that tells of the string, and 0 if not. That text is given whole or not at all.
+TEST(ResourcesAllocations, TheCApiSaysItLoadedWithoutMemoryForWhatItTells) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  dir.write("values/strings.xml",
+            "<resources><string name=\"s\">" + std::string(32768, 'x') + "</string></resources>");
+  const std::string res = dir.path().u8string();
+  int added = 0;
+  bool found = false;
+  std::string error;
+  const auto run = [&](long failAt) {
+    hydroid_res_table* table = hydroid_res_table_create();
+    const long n = allocationsOf(
+        [&] { added = hydroid_res_table_add_package(table, res.c_str(), "com.example", 0x7f); },
+        failAt);
+    found = hydroid_res_table_find(table, "com.example:string/s", nullptr) != 0;
+    error = hydroid_res_table_error(table);
+    hydroid_res_table_destroy(table);
+    return n;
+  };
+
+  const long all = run(-1);
+  EXPECT_EQ(added, 1);
+  EXPECT_TRUE(found);
+  const std::string whole = error;
+  EXPECT_NE(whole.find("STRING_TOO_LARGE"), std::string::npos) << whole;
+  REQUIRE_COUNTED(all);
+  int untold = 0;  // the runs that loaded it, but could not tell
+  for (long failAt = 0; failAt < all; failAt++) {
+    SCOPED_TRACE(failAt);
+    run(failAt);
+    EXPECT_EQ(added, found ? 1 : 0);
+    if (added == 1 && error == whole) continue;
+    EXPECT_EQ(error, "out of memory\n");
+    untold += added;
+  }
+  EXPECT_GT(untold, 0);
+#endif
+}
+
 // And hydroid_res_table_add_package, where pugixml has no memory (#274): 0, "out of memory", and
 // the table holds what it held, the package loaded before and none of the one that failed. Fails
 // none of operator new's allocations, so it runs in MSVC's Debug build too.

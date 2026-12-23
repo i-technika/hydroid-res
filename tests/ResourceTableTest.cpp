@@ -1235,6 +1235,26 @@ TEST(ResourceTable, StringTooLarge) {
   EXPECT_FALSE(table.find("com.example:bool/" + more));
 }
 
+// All after the first NUL of a string is NUL, as in the APK aapt2 makes, a byte for each the text
+// has there: 6 for U+1F600. The spans stay (#396). The golden cases have where else one can be.
+TEST(ResourceTable, StringWithNul) {
+  TempDir dir;
+  ResourceTable table;
+  ASSERT_TRUE(
+      load(table, dir,
+           {{"values/v.xml",
+             "<resources><string name='s'>\xf0\x9f\x98\x80x\\u0000y\xf0\x9f\x98\x80</string>"
+             "<string name='styled'>a\\u0000\xea\xb0\x80<b>c</b></string></resources>"}}));
+  const Package& p = table.packages()[0];
+  EXPECT_EQ(p.strings[valueOf(table, "com.example:string/s").index()],
+            "\xf0\x9f\x98\x80x" + std::string(8, '\0'));
+  const StyledString& styled = p.styledStrings[valueOf(table, "com.example:string/styled").index()];
+  EXPECT_EQ(styled.text, "a" + std::string(5, '\0'));
+  ASSERT_EQ(styled.spans.size(), 1u);
+  EXPECT_EQ(styled.spans[0].firstChar, 3u);
+  EXPECT_EQ(styled.spans[0].lastChar, 3u);
+}
+
 // With a folder that fails it is given where aapt2 link has come to it: of an XML file that links,
 // among the errors of the others, but not of one that does not, nor of the table, which link writes
 // last. Without `errors` a folder with one loads all the same (#385).
