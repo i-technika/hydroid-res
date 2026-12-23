@@ -1,7 +1,8 @@
 // Golden check for themes and styled attributes: for every device condition of golden/styles/data,
 // what hydroid's Theme and obtainStyledAttributes give against what Android's gave on the emulator:
 // the attributes of TextView, Button and others of the framework's views under its themes, and
-// those of the elements of the golden app's xml/golden_views.xml under the app's.
+// those of the elements of the golden app's xml/golden_views.xml under the app's; and what themes
+// give that were made for another configuration.
 
 #include <gtest/gtest.h>
 #include <pugixml.hpp>
@@ -139,14 +140,18 @@ std::string show(const ResolvedValue& v, ResId source, std::string_view text = {
          data;
 }
 
-// Compares, and tells of the first differences alone, as one mistake makes thousands.
+// Compares, and tells of the first differences alone, as one mistake makes thousands, with how many
+// each theme has.
 class Comparison {
  public:
+  // Of what theme the comparisons that follow are.
+  void theme(const std::string& name) { theme_ = name; }
+
   // `golden` and `ours` as `show` has them. Of a resource that an overlay of the emulator gives
   // another value, ours must be the one that resource has without it, from the same source.
   void value(const std::string& where, const std::string& golden, const std::string& ours,
              const Resources& resources) {
-    count_++;
+    if (golden != "none") values_++;
     if (golden == ours) return;
     const size_t resource = golden.find(' ') + 1;
     const size_t source = golden.find(' ', resource) + 1;
@@ -160,20 +165,22 @@ class Comparison {
   }
 
   void same(const std::string& where, const std::string& golden, const std::string& ours) {
-    count_++;
     if (golden != ours) differ(where, golden, ours);
   }
 
-  size_t count() const { return count_; }
+  // How many values Android gave, without the attributes it had none for.
+  size_t values() const { return values_; }
 
   ~Comparison() {
-    if (differences_ != 0) {
-      ADD_FAILURE() << differences_ << " of " << count_ << " differ:\n" << first_;
-    }
+    if (differences_ == 0) return;
+    std::string themes;
+    for (const auto& [name, count] : byTheme_) themes += name + " " + std::to_string(count) + "\n";
+    ADD_FAILURE() << differences_ << " differ:\n" << themes << first_;
   }
 
  private:
   void differ(const std::string& where, const std::string& golden, const std::string& ours) {
+    byTheme_[theme_]++;
     if (++differences_ > 60) return;
     first_ += where + "\n  Android: " + golden + "\n  hydroid: " + ours + "\n";
   }
@@ -189,8 +196,10 @@ class Comparison {
   // The framework's resources that the emulator's own overlays give another value: those of its
   // look, and of the colors it makes of the wallpaper (pull_golden.py).
   const std::set<std::string> overlaid_ = readOverlaid();
-  size_t count_ = 0;
+  std::string theme_;
+  size_t values_ = 0;
   size_t differences_ = 0;
+  std::map<std::string, size_t> byTheme_;
   std::string first_;
 };
 
@@ -289,6 +298,8 @@ void compareConverted(Comparison& comparison, const std::string& where, std::str
   check("size", integer(array.getDimensionPixelSize(i, metrics)));
   check("layout", integer(array.getLayoutDimension(i, metrics)));
   check("fraction", floating(array.getFraction(i, 360, 1234)));
+  const std::optional<ResId> resource = array.getResourceId(i);
+  check("resource", resource ? std::make_optional(nameOf(*resource)) : std::nullopt);
   const ValueKind kind = array[i].value.value.kind();
   // A color that is a file is a <selector>, which is step 8 (#100).
   if (kind != ValueKind::File) {
@@ -340,7 +351,7 @@ void compareView(Comparison& comparison, const std::string& where, const json& g
     comparison.value(at, it != values.end() ? it->get<std::string>() : "none",
                      none ? "none" : show(item.value, item.source, array.getString(i).value_or("")),
                      theme.resources());
-    if (!golden.contains("converted")) continue;
+    if (set == nullptr) continue;
     const json& converted = golden.at("converted");
     comparison.same(at + " hasValueOrEmpty", converted.contains(name) ? "true" : "false",
                     array.hasValueOrEmpty(i) ? "true" : "false");
@@ -350,22 +361,139 @@ void compareView(Comparison& comparison, const std::string& where, const json& g
   }
 }
 
+// Theme.resolveAttribute of each of the app's attributes, with references followed and not.
+void compareAttributes(Comparison& comparison, const std::string& where, const json& golden,
+                       const Theme& theme) {
+  EXPECT_EQ(golden.size(), table().package(kPackage)->type(ResType::Attr)->entries.size()) << where;
+  for (const auto& [attr, values] : golden.items()) {
+    const ResId id = idOf(std::string(kPackage) + ":attr/" + attr);
+    for (const References references : {References::Follow, References::Keep}) {
+      const json& value = values.at(references == References::Follow ? 0 : 1);
+      std::string android = value.is_null() ? "none" : value.get<std::string>();
+      // @null, which resolveAttribute gives as the reference to 0 that aapt2 writes.
+      if (android == "1 - - 0 -") android = show(ResolvedValue(), 0);
+      const std::optional<ResolvedValue> ours = theme.attr(id, references);
+      comparison.value(where + " " + attr, android, ours ? show(*ours, 0) : "none",
+                       theme.resources());
+    }
+  }
+}
+
+using Names = std::set<std::string>;
+
+Names namesOf(const json& object) {
+  Names out;
+  for (const auto& [name, value] : object.items()) out.insert(name);
+  return out;
+}
+
+// What the conditions differ in, from the configuration in the JSON, as
+// "night port 320dpi sw320dp en-US".
+std::string describe(const json& condition) {
+  const json& c = condition.at("configuration");
+  const auto at = [&](const char* key) { return c.at(key).get<int>(); };
+  return std::string((at("uiMode") & 0x30) == 0x20 ? "night" : "day") +
+         (at("orientation") == 2 ? " land " : " port ") + std::to_string(at("densityDpi")) +
+         "dpi sw" + std::to_string(at("smallestScreenWidthDp")) + "dp " +
+         c.at("locales").get<std::string>();
+}
+
+// The styles of a theme of the dump, those of the app without its package, "!" before one by force.
+std::vector<std::string> stylesOf(const json& theme) {
+  const std::string app = std::string(kPackage) + ":style/";
+  std::vector<std::string> out = theme.at("styles").get<std::vector<std::string>>();
+  for (std::string& style : out) {
+    const size_t at = style.find(app);
+    if (at != std::string::npos) style.erase(at, app.size());
+  }
+  return out;
+}
+
+// What StyleDumpTest.kt dumps, so that nothing of it can go missing, or be of something else,
+// unseen. First the files: the condition each is of, and of a remade_*, the one its themes were
+// made for before they were made again.
+struct Dump {
+  std::string condition;
+  std::string from;
+};
+const std::map<std::string, Dump> kFiles = {
+    {"default", {"day port 320dpi sw320dp en-US", ""}},
+    {"night", {"night port 320dpi sw320dp en-US", ""}},
+    {"sw600dp_land", {"day land 320dpi sw600dp en-US", ""}},
+    {"160dpi", {"day port 160dpi sw320dp en-US", ""}},
+    {"480dpi", {"day port 480dpi sw320dp en-US", ""}},
+    {"ko-KR", {"day port 320dpi sw320dp ko-KR", ""}},
+    {"remade_default", {"day port 320dpi sw320dp en-US", "night port 320dpi sw320dp en-US"}},
+    {"remade_night", {"night port 320dpi sw320dp en-US", "day port 320dpi sw320dp en-US"}},
+    {"remade_sw600dp_land", {"day land 320dpi sw600dp en-US", "day port 320dpi sw320dp en-US"}},
+};
+const std::map<std::string, std::vector<std::string>> kStyles = {
+    {"Material", {"!android:style/Theme.Material"}},
+    {"Material.Light", {"!android:style/Theme.Material.Light"}},
+    {"DeviceDefault", {"!android:style/Theme.DeviceDefault"}},
+    {"DeviceDefault.Light", {"!android:style/Theme.DeviceDefault.Light"}},
+    {"DeviceDefault.DayNight", {"!android:style/Theme.DeviceDefault.DayNight"}},
+    {"Holo.Light", {"!android:style/Theme.Holo.Light"}},
+    {"Theme", {"!android:style/Theme"}},
+    {"Material+Dialog",
+     {"!android:style/Theme.Material", "!android:style/ThemeOverlay.Material.Dialog"}},
+    {"Golden", {"!Theme.Golden"}},
+    {"Golden, overlaid", {"!Theme.Golden", "Overlay.Golden", "Overlay.Land"}},
+    {"Golden, overlaid by force", {"!Theme.Golden", "!Overlay.Golden", "!Overlay.Land"}},
+    {"none", {}},
+    {"Golden, overlaid, Golden again", {"Theme.Golden", "Overlay.Golden", "Theme.Golden"}},
+};
+const Names kFrameworkThemes = {"Material",
+                                "Material.Light",
+                                "DeviceDefault",
+                                "DeviceDefault.Light",
+                                "DeviceDefault.DayNight",
+                                "Holo.Light",
+                                "Theme",
+                                "Material+Dialog"};
+const Names kAppThemes = {"Golden", "Golden, overlaid", "Golden, overlaid by force", "none"};
+const Names kRemadeFrameworkThemes = {"DeviceDefault.DayNight"};
+const Names kRemadeAppThemes = {"Golden, overlaid", "Golden, overlaid by force",
+                                "Golden, overlaid, Golden again"};
+const Names kViews = {"TextView", "Button", "Button's text", "EditText", "CheckBox", "the theme"};
+const Names kDefaultStyles = {"golden_style", "golden_missing"};
+
+Names both(Names a, const Names& b) {
+  a.insert(b.begin(), b.end());
+  return a;
+}
+
 // The completion criterion of step 7: the attributes of TextView and Button are those of Android,
 // each with the resource it is of and the style it is from.
 TEST(GoldenStyle, GivesWhatAndroidGave) {
   const std::map<std::string, AttributeSet> elements = goldenViews();
-  size_t conditions = 0;
+  Names files;
   Comparison comparison;
   for (const auto& file : std::filesystem::directory_iterator(HYDROID_GOLDEN_STYLES_DIR)) {
     if (file.path().extension() != ".json") continue;
     const std::string condition = file.path().stem().string();
     SCOPED_TRACE(condition);
-    conditions++;
+    const auto dump = kFiles.find(condition);
+    if (dump == kFiles.end()) {
+      ADD_FAILURE() << "a file StyleDumpTest does not write";
+      continue;
+    }
+    files.insert(condition);
     std::ifstream in(file.path());
     const json golden = json::parse(in);
-    const test::GoldenDevice device = test::goldenDevice(golden.at("condition"));
+    const bool remade = !dump->second.from.empty();
+    EXPECT_EQ(describe(golden.at("condition")), dump->second.condition);
+    if (remade) {
+      EXPECT_EQ(describe(golden.at("from")), dump->second.from);
+    }
+    const Names& appThemes = remade ? kRemadeAppThemes : kAppThemes;
+    EXPECT_EQ(namesOf(golden.at("themes")),
+              both(remade ? kRemadeFrameworkThemes : kFrameworkThemes, appThemes));
     Resources resources(table());
-    resources.setConfiguration(device.config, device.locales);
+    const auto configure = [&](const json& to) {
+      const test::GoldenDevice device = test::goldenDevice(to);
+      resources.setConfiguration(device.config, device.locales);
+    };
     const json& m = golden.at("metrics");
     const DisplayMetrics metrics = {m.at("density").get<float>(),
                                     m.at("scaledDensity").get<float>(), m.at("xdpi").get<float>()};
@@ -386,33 +514,36 @@ TEST(GoldenStyle, GivesWhatAndroidGave) {
       EXPECT_EQ(declared, ids) << name;
     }
 
+    configure(golden.at(remade ? "from" : "condition"));
+    std::map<std::string, Theme> themes;
     for (const auto& [name, goldenTheme] : golden.at("themes").items()) {
-      const std::string where = condition + ", " + name + ":";
-      Theme theme(resources);
+      EXPECT_EQ(stylesOf(goldenTheme), kStyles.at(name)) << name;
+      Theme& theme = themes.try_emplace(name, resources).first->second;
       for (const json& s : goldenTheme.at("styles")) {
         const std::string style = s.get<std::string>();
         const bool force = style[0] == '!';
         theme.applyStyle(idOf(style.substr(force ? 1 : 0)), force);
       }
+      if (!remade || appThemes.count(name) == 0) continue;
+      const std::string where = condition + ", " + name;
+      comparison.theme(where + ", before");
+      compareAttributes(comparison, where + ", before:", goldenTheme.at("before"), theme);
+    }
+    // The same themes go on, as those Android made again with Theme.rebase.
+    if (remade) configure(golden.at("condition"));
+
+    for (const auto& [name, goldenTheme] : golden.at("themes").items()) {
+      const std::string where = condition + ", " + name + ":";
+      const Theme& theme = themes.at(name);
+      comparison.theme(condition + ", " + name);
+      EXPECT_EQ(namesOf(goldenTheme.at("views")), kViews) << name;
       for (const auto& [view, values] : goldenTheme.at("views").items()) {
         compareView(comparison, where + " " + view, values, styleables, theme, nullptr, metrics);
       }
-      if (!goldenTheme.contains("attributes")) continue;
+      if (appThemes.count(name) == 0) continue;
 
-      // Theme.resolveAttribute, with references followed and not.
-      const json& attributes = goldenTheme.at("attributes");
-      EXPECT_EQ(attributes.size(), table().package(kPackage)->type(ResType::Attr)->entries.size());
-      for (const auto& [attr, values] : attributes.items()) {
-        const ResId id = idOf(std::string(kPackage) + ":attr/" + attr);
-        for (const References references : {References::Follow, References::Keep}) {
-          const json& value = values.at(references == References::Follow ? 0 : 1);
-          std::string android = value.is_null() ? "none" : value.get<std::string>();
-          // @null, which resolveAttribute gives as the reference to 0 that aapt2 writes.
-          if (android == "1 - - 0 -") android = show(ResolvedValue(), 0);
-          const std::optional<ResolvedValue> ours = theme.attr(id, references);
-          comparison.value(where + " " + attr, android, ours ? show(*ours, 0) : "none", resources);
-        }
-      }
+      compareAttributes(comparison, where, goldenTheme.at("attributes"), theme);
+      EXPECT_EQ(namesOf(goldenTheme.at("elements")), kDefaultStyles) << name;
       for (const auto& [defStyle, views] : goldenTheme.at("elements").items()) {
         EXPECT_EQ(views.size(), elements.size());
         for (const auto& [element, values] : views.items()) {
@@ -422,8 +553,10 @@ TEST(GoldenStyle, GivesWhatAndroidGave) {
       }
     }
   }
-  EXPECT_EQ(conditions, 6u);  // of StyleDumpTest.kt
-  EXPECT_GT(comparison.count(), 100000u);
+  Names expected;
+  for (const auto& [name, dump] : kFiles) expected.insert(name);
+  EXPECT_EQ(files, expected);
+  EXPECT_GT(comparison.values(), 45000u);  // of 45,427
 }
 
 }  // namespace
