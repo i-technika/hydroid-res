@@ -2,19 +2,31 @@
 // such a folder or file as `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does,
 // or the values of it that a device picks.
 
+#include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <process.h>
+#include <share.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "core/PackageImage.h"
 #include "hydroid/res/Config.h"
 #include "hydroid/res/ConfigParser.h"
 #include "hydroid/res/ResourceTable.h"
@@ -50,8 +62,10 @@ int usage() {
       "        the framework, which is loaded with the id 01 and its feature flags\n"
       "    --files  the folder to copy the images, fonts and raw files to, which the .hrt\n"
       "        file has only the paths of, each to its path in the APK\n"
-      "        (res/drawable-hdpi-v4/icon.png). What is there already stays, but for\n"
-      "        those files\n"
+      "        (res/drawable-hdpi-v4/icon.png), but as it is in <res-folder>: aapt2 packs\n"
+      "        PNGs anew, and takes the border off a .9.png. What is there already stays,\n"
+      "        but for those files. It is neither <res-folder>, nor in it, nor the folder\n"
+      "        that has it as res/\n"
       "  dump  loads the folder so too, and prints it as `aapt2 dump resources` prints\n"
       "        an APK\n"
       "  xmltree  loads it so too, and prints its XML files as `aapt2 dump xmltree` prints\n"
@@ -168,55 +182,192 @@ std::optional<res::ResourceTable> load(const Input& input) {
   return table;
 }
 
+// What `error` says, in English. message() of an error of Windows is in the language of the system
+// and its ANSI code page, which no reader takes beside a path in UTF-8 (#410), so one is given as
+// the error of C++ it stands for, and by its number, as it stands for one with others.
+std::string described(const std::error_code& error) {
+  const std::error_condition condition = error.default_error_condition();
+  if (condition.category() != std::generic_category()) {
+    return "error " + std::to_string(error.value()) + " of the system";
+  }
+  std::string text = condition.message();
+#ifdef _WIN32
+  if (error.category() == std::system_category()) {
+    text += " (Windows error " + std::to_string(error.value()) + ")";
+  }
+#endif
+  return text;
+}
+
 // An error of the file system about `path`, on stderr. Always false.
 bool failed(const char* what, const fs::path& path, const std::error_code& error) {
-  std::cerr << "error: " << res::Diagnostic{path, 0, std::string("cannot ") + what};
-  if (error) std::cerr << ": " << error.message();
-  std::cerr << '\n';
+  std::cerr << "error: "
+            << res::Diagnostic{path, 0, std::string("cannot ") + what + ": " + described(error)}
+            << '\n';
   return false;
 }
 
-// Copies what the APK of `package` has as it is in the folder `from` to its path in it under `to`.
+// Something of `path` that is no error, on stderr.
+void warn(const fs::path& path, const char* what) {
+  std::cerr << "warning: " << res::Diagnostic{path, 0, what} << '\n';
+}
+
+// Why the last function of <cstdio> failed.
+std::error_code lastError() { return {errno != 0 ? errno : EIO, std::generic_category()}; }
+
+// fopen, of a path, and of a file that others may have open too.
+std::FILE* openFile(const fs::path& path, const std::string& mode) {
+#ifdef _WIN32
+  return _wfsopen(path.c_str(), std::wstring(mode.begin(), mode.end()).c_str(), _SH_DENYNO);
+#else
+  return std::fopen(path.c_str(), mode.c_str());
+#endif
+}
+
+// A file that takes the place of the one at `to`, if any, once it is whole. Until then it is one
+// beside it, of a name that is this process's and that nothing had (#407). So a program that has
+// the one before mapped keeps it whole, and one that opens it finds one or the other, whole, also
+// where several processes write it. It has the permissions of any new file.
+class NewFile {
+ public:
+  explicit NewFile(const fs::path& to) : to_(to) {
+#ifdef _WIN32
+    const int process = _getpid();
+#else
+    const int process = getpid();
+#endif
+    const std::string name = "hydroid-rc-" + std::to_string(process) + "-";
+    for (int i = 0;; i++) {
+      written_ = to_.parent_path() / (name + std::to_string(i) + ".tmp");
+      file_ = openFile(written_, "wbx");  // x: not one that is there
+      isThere_ = file_ != nullptr;
+      if (isThere_) return;
+      const std::error_code error = lastError();
+      if (error == std::errc::file_exists) continue;
+      error_ = error;
+      return;
+    }
+  }
+  NewFile(const NewFile&) = delete;
+  NewFile& operator=(const NewFile&) = delete;
+  ~NewFile() {
+    if (file_) std::fclose(file_);
+    std::error_code ignored;
+    if (isThere_) fs::remove(written_, ignored);
+  }
+
+  // Whether it took them, and those before.
+  bool write(const char* bytes, size_t size) {
+    if (!error_ && std::fwrite(bytes, 1, size, file_) != size) error_ = lastError();
+    return !error_;
+  }
+
+  // Puts it at `to`, unless something failed, here or before, which is returned.
+  std::error_code place() {
+    if (file_ && std::fclose(std::exchange(file_, nullptr)) != 0 && !error_) error_ = lastError();
+    if (error_) return error_;
+    fs::rename(written_, to_, error_);
+#ifdef _WIN32
+    // Windows refuses it while another process puts its own there, or has it open for a moment.
+    for (int ms = 1; error_ == std::errc::permission_denied && ms <= 512; ms *= 2) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+      fs::rename(written_, to_, error_);
+    }
+#endif
+    isThere_ = static_cast<bool>(error_);
+    return error_;
+  }
+
+ private:
+  fs::path to_;
+  fs::path written_;
+  std::FILE* file_ = nullptr;
+  bool isThere_ = false;  // whether there is one at written_ that this made
+  std::error_code error_;
+};
+
+// Whether the folder at `path`, which need not be there, is the folder `of` or in it, whatever the
+// two are written as: through links, and in another case where that names the same.
+bool isIn(const fs::path& path, const fs::path& of) {
+  std::error_code error;
+  // Absolute first: of a relative one with nothing there weakly_canonical may leave it relative.
+  fs::path at = fs::absolute(path, error);
+  if (fs::path resolved = fs::weakly_canonical(at, error); !error) at = std::move(resolved);
+  while (true) {
+    if (fs::equivalent(at, of, error)) return true;
+    fs::path parent = at.parent_path();
+    if (parent == at) return false;
+    at = std::move(parent);
+  }
+}
+
+// Copies the bytes of a file, but not its permissions: a copy that is read-only could not be
+// written again on Windows (#408).
+bool copyFile(const fs::path& from, const fs::path& to) {
+  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> in(openFile(from, "rb"), &std::fclose);
+  if (!in) return failed("read the file", from, lastError());
+  NewFile out(to);
+  std::vector<char> bytes(size_t{1} << 16);
+  size_t size = 0;
+  do {
+    size = std::fread(bytes.data(), 1, bytes.size(), in.get());
+    if (std::ferror(in.get())) return failed("read the file", from, lastError());
+  } while (size > 0 && out.write(bytes.data(), size));
+  const std::error_code error = out.place();
+  return !error || failed("copy the file here", to, error);
+}
+
+// Copies the files of `package`, which is of the folder `from`, that a .hrt file has only the paths
+// of, each to its path in the APK under `to`. They are copied as they are in the folder, which is
+// not all that aapt2 does: it packs PNGs anew, and makes the border of a .9.png a chunk of its own.
+// Nothing is copied into `from`, where the next compile would find it as another resource (#409).
 bool copyFiles(const res::Package& package, const fs::path& from, const fs::path& to) {
+  std::set<fs::path> folders = {to / "res"};
   for (const res::FileRef& file : package.files) {
     if (file.type == res::FileType::Xml) continue;
-    const fs::path source = from / fs::u8path(file.source.view());
+    folders.insert((to / fs::u8path(file.path.view())).parent_path());
+  }
+  for (const fs::path& folder : folders) {
+    if (!isIn(folder, from)) continue;
+    std::cerr << "error: "
+              << res::Diagnostic{folder, 0,
+                                 "the files would be copied into the res/ folder they are of: give "
+                                 "--files another folder"}
+              << '\n';
+    return false;
+  }
+  for (const res::FileRef& file : package.files) {
+    if (file.type == res::FileType::Xml) continue;
     const fs::path target = to / fs::u8path(file.path.view());
     std::error_code error;
     fs::create_directories(target.parent_path(), error);
-    if (!error) fs::copy_file(source, target, fs::copy_options::overwrite_existing, error);
     if (error) return failed("copy the file here", target, error);
+    if (!copyFile(from / fs::u8path(file.source.view()), target)) return false;
   }
   return true;
 }
 
-// Writes `bytes` to `to` by a file beside it that then takes its place, so that a program that has
-// the one before mapped keeps it whole, and one that opens it finds one or the other.
-bool writeFile(std::string_view bytes, const fs::path& to) {
-  fs::path written = to;
-  written += ".tmp";
-  std::error_code error;
-  std::ofstream out(written, std::ios::binary | std::ios::trunc);
-  out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-  out.close();
-  if (!out) {
-    fs::remove(written, error);
-    return failed("write the file", written, {});
-  }
-  fs::rename(written, to, error);
-  if (!error) return true;
-  std::error_code ignored;
-  fs::remove(written, ignored);
-  return failed("put the file here", to, error);
-}
-
-// The .hrt file goes last, so that where it is, the files are too.
+// The .hrt file goes last, so that where it is, the files are too. One that is likely of no use is
+// told of, but no error, as it may be meant so (#412).
 int compile(const Input& input, const fs::path& to, const std::optional<fs::path>& files) {
   const std::optional<res::ResourceTable> table = load(input);
   if (!table) return 1;
   const res::Package& package = table->packages().back();
   if (files && !copyFiles(package, input.from, *files)) return 1;
-  return writeFile(res::toHrt(package), to) ? 0 : 1;
+  const std::string_view bytes = res::toHrt(package);
+  NewFile out(to);
+  out.write(bytes.data(), bytes.size());
+  if (const std::error_code error = out.place()) {
+    failed("write the file", to, error);
+    return 1;
+  }
+  if (package.types.empty()) warn(input.from, "no resources; expected a res/ folder");
+  if ((res::detail::headerOf(package).flags & res::detail::kLeftAndroidAlone) != 0) {
+    warn(to,
+         "its XML files name something in the package android, so it does not load where that is "
+         "loaded: compile it with --framework for that");
+  }
+  return 0;
 }
 
 int dump(const Input& input) {
@@ -384,6 +535,10 @@ int pick(const Input& input, const std::vector<Device>& devices,
   return 0;
 }
 
+// Whether `arg` is written as an option is. Nothing else that an argument gives starts so: a path
+// that does can be given as ./-name.
+bool isOption(const fs::path& arg) { return !arg.empty() && arg.native()[0] == '-'; }
+
 // Takes the arguments as paths, so that the folder reaches addPackage whole and the package as
 // UTF-8: on Windows, the narrow argv of main holds them in the ANSI code page, which writes ? for
 // a character it lacks, so wmain takes them in UTF-16 instead (#87). UTF-16 that is not Unicode
@@ -394,6 +549,9 @@ int run(const std::vector<fs::path>& args) {
     std::printf("hydroid-rc %s\n", res::version());
     return 0;
   }
+  // Whether the option args[i] has a value after it, and not another option.
+  const auto hasValue = [&](size_t i) { return i + 1 < args.size() && !isOption(args[i + 1]); };
+  if (args.size() >= 3 && isOption(args[2])) return usage();
   if (args.size() >= 3 && (args[1] == "compile" || args[1] == "dump" || args[1] == "xmltree")) {
     const bool compiles = args[1] == "compile";
     const bool trees = args[1] == "xmltree";
@@ -412,21 +570,21 @@ int run(const std::vector<fs::path>& args) {
                                             : compiles && args[i] == "--files" ? &copies
                                                                                : nullptr;
       if (path != nullptr) {
-        if (*path || i + 1 == args.size()) return usage();
+        if (*path || !hasValue(i)) return usage();
         *path = args[++i];
         continue;
       }
       if (args[i] == "--feature-flags") {
-        if (i + 1 == args.size()) return usage();
+        if (!hasValue(i)) return usage();
         featureFlags.push_back(args[++i]);
         continue;
       }
       try {
         if (trees && args[i] == "--file") {
-          if (i + 1 == args.size()) return usage();
+          if (!hasValue(i)) return usage();
           files.push_back(utf8(args[++i]));
         } else if ((compiles || trees) && args[i] == "--min-sdk") {
-          if (minSdk || i + 1 == args.size()) return usage();
+          if (minSdk || !hasValue(i)) return usage();
           const std::string text = utf8(args[++i]);
           int sdk = 0;
           const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), sdk);
@@ -436,7 +594,7 @@ int run(const std::vector<fs::path>& args) {
           }
           minSdk = sdk;
         } else {
-          if (package) return usage();
+          if (package || isOption(args[i])) return usage();
           package = utf8(args[i]);
         }
       } catch (const std::system_error&) {
@@ -444,7 +602,7 @@ int run(const std::vector<fs::path>& args) {
         return 1;
       }
     }
-    if (compiles && !output) return usage();
+    if (compiles && (!output || output->empty() || (copies && copies->empty()))) return usage();
     if (compiles && isHrt(input.from)) {
       std::cerr << "error: compile takes a res/ folder, not a file\n";
       return 1;
@@ -454,7 +612,7 @@ int run(const std::vector<fs::path>& args) {
     if (compiles) return compile(input, *output, copies);
     return trees ? xmltree(input, files) : dump(input);
   }
-  if (args.size() >= 4 && args[1] == "pick") {
+  if (args.size() >= 4 && args[1] == "pick" && !isOption(args[3])) {
     // The qualifiers, then --locales, --locale-config, --framework, --feature-flags, --resolve and
     // the package in any order, then each --then with its qualifiers and the --locales of those.
     // The file of --locale-config and the folder of --framework stay paths, as the folder does.
@@ -471,7 +629,7 @@ int run(const std::vector<fs::path>& args) {
     try {
       steps.push_back({utf8(args[3]), std::nullopt});
       for (size_t i = 4; i < args.size(); i++) {
-        const bool last = i + 1 == args.size();
+        const bool last = !hasValue(i);
         if (args[i] == "--locale-config") {
           if (localeConfigFile || last) return usage();
           localeConfigFile = args[++i];
@@ -496,7 +654,7 @@ int run(const std::vector<fs::path>& args) {
           steps.back().tags = utf8(args[++i]);
         } else if (arg == "--then" && !last) {
           steps.push_back({utf8(args[++i]), std::nullopt});
-        } else if (arg != "--locales" && arg != "--then" && !package) {
+        } else if (!isOption(args[i]) && !package) {
           package = arg;
         } else {
           return usage();
