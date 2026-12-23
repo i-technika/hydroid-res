@@ -338,7 +338,8 @@ struct Package {
 //   - in an XML file, text, the value or name of an attribute, the name of an element, or the
 //     prefix or URI of a namespace.
 //   - the name of a resource, but for that of a styleable, which no APK has. The resource is then
-//     found by the name STRING_TOO_LARGE alone.
+//     found by the name STRING_TOO_LARGE alone. Of more than one of a type, that name finds the
+//     first, where aapt2, linking against such an APK, finds the last of the package.
 // Each is given once for a file, where it is first, though aapt2 gives no file or line. With a
 // folder that fails, only those of the XML files that link are, as aapt2 writes the table last.
 //
