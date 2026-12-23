@@ -88,8 +88,10 @@ if(NOT copied STREQUAL expected OR expected STREQUAL "")
   message(FATAL_ERROR "hydroid-rc compile copies:\n${copied}\nnot:\n${expected}")
 endif()
 foreach(path IN LISTS expected)
-  # In golden/table/res only the densities are implied to need a version, and that is 4.
+  # In golden/table/res only the densities are implied to need a version, and that is 4, and one
+  # name has two dots (FileRef in ResourceTable.h).
   string(REGEX REPLACE "^res/([^/]+dpi)-v4/" "res/\\1/" source "${path}")
+  string(REPLACE "two.dots.dots.txt" "two.dots.txt" source "${source}")
   string(REGEX REPLACE "^res/" "${TABLE_RES}/" source "${source}")
   file(SHA256 "${source}" of_source)
   file(SHA256 "${DIR}/files/${path}" of_copy)
