@@ -375,12 +375,13 @@ TEST(ObtainStyledAttributes, TakesTheFirstOfFivePlaces) {
 TEST(ObtainStyledAttributes, LeavesWhatLeadsToNothing) {
   App app(
       "<attr name='a'/><attr name='b'/><attr name='c'/><attr name='d'/><attr name='e'/>"
-      "<attr name='x'/><attr name='y'/>"
+      "<attr name='x'/><attr name='y'/><attr name='z'/><attr name='w'/>"
       "<string name='mid'>@string/land</string><integer name='i'>3</integer>"
       "<style name='S'><item name='a'>@string/mid</item><item name='b'>?attr/x</item>"
-      "<item name='c'>?attr/y</item><item name='d'>?attr/e</item></style>"
+      "<item name='c'>?attr/y</item><item name='d'>?attr/e</item>"
+      "<item name='z'>@string/land</item></style>"
       "<style name='T'><item name='x'>@string/mid</item><item name='e'>@integer/i</item>"
-      "<item name='y'>@null</item></style>",
+      "<item name='y'>@null</item><item name='w'>@string/land</item></style>",
       "<string name='land'>here</string>");
   const Theme theme = app.theme({"T"});
   const std::vector<const char*> all = {"a", "b", "c", "d", "x"};
@@ -399,6 +400,20 @@ TEST(ObtainStyledAttributes, LeavesWhatLeadsToNothing) {
       obtainStyledAttributes(theme, nullptr, {app.id("attr/a")}, 0, app.id("style/S"));
   EXPECT_EQ(left[0].value.candidate, app.resources.candidate(app.id("string/mid")));
   EXPECT_EQ(left.indices(), std::vector<size_t>{0});
+
+  // What is left of a style or the theme is of its package, however far it was followed. Only what
+  // is written in the set is of none.
+  const Package* package = app.table.package(kPackage);
+  const TypedArray styled = obtainStyledAttributes(
+      theme, nullptr, {app.id("attr/a"), app.id("attr/b"), app.id("attr/z"), app.id("attr/w")}, 0,
+      app.id("style/S"));
+  EXPECT_EQ(app.show(styled[2].value), "@string/land");
+  EXPECT_EQ(app.show(styled[3].value), "@string/land");
+  for (size_t i = 0; i < styled.size(); i++) EXPECT_EQ(styled[i].value.package, package) << i;
+  const TypedArray written =
+      obtainStyledAttributes(theme, &set, {app.id("attr/a"), app.id("attr/b")});
+  EXPECT_EQ(written[0].value.package, nullptr);
+  EXPECT_EQ(written[1].value.package, nullptr);
   app.turn("land");
   EXPECT_EQ(app.obtain(theme, nullptr, {"a", "b"}, 0, app.id("style/S")),
             (Strings{"here of string/land from style/S", "here of string/land from style/S"}));

@@ -42,7 +42,8 @@ class ResourcesLock {
   const StyleBag* bag(ResId id) const;
 
   // AssetManager2::ResolveReference: what `reference`, a Reference, leads to. If that is nothing,
-  // `broken`, and `value` is as TypedArray::Item says of one that could not be followed.
+  // `broken`, and `value` is as TypedArray::Item says of one that could not be followed, but that
+  // its `package` is nullptr if `reference` itself is the last that was read.
   struct Followed {
     ResolvedValue value;
     bool broken = false;

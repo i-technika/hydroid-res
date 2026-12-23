@@ -63,11 +63,14 @@ struct Theme::Impl {
     return nullptr;
   }
 
-  // What `value`, of `package`, is without a theme: with its references followed, if it is one.
+  // What `value`, of `package`, is without a theme: with its references followed, if it is one. One
+  // that leads nowhere is still of `package`, as ResolveReference leaves it its cookie.
   static ResourcesLock::Followed follow(const ResourcesLock& lock, const Value& value,
                                         const Package* package) {
-    if (value.kind() == ValueKind::Reference) return lock.follow(value);
-    return {{value, package, 0, nullptr}, false};
+    if (value.kind() != ValueKind::Reference) return {{value, package, 0, nullptr}, false};
+    ResourcesLock::Followed out = lock.follow(value);
+    if (out.broken && out.value.package == nullptr) out.value.package = package;
+    return out;
   }
 
   // Theme::ResolveAttributeReference.
