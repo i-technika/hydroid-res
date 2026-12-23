@@ -20,9 +20,13 @@
 #include <vector>
 
 #ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
 #include <process.h>
 #include <share.h>
+#include <sys/stat.h>
 #else
+#include <strings.h>
 #include <unistd.h>
 #endif
 
@@ -56,16 +60,19 @@ int usage() {
       "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
       "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
       "  <res>  a res/ folder, or a .hrt file that compile made of one, which has its\n"
-      "        package, --min-sdk and --feature-flags in it, so that none is given\n"
+      "        package, --min-sdk and --feature-flags in it, so that none is given.\n"
+      "        This and any other path that starts with - is given as ./-name\n"
       "  compile  loads the folder as <package> (com.example by default), id 7f, and\n"
       "        writes it to the .hrt file, which loads at once. The package android is\n"
-      "        the framework, which is loaded with the id 01 and its feature flags\n"
+      "        the framework, which is loaded with the id 01 and its feature flags. Neither\n"
+      "        this nor --files writes to a res/ folder or .hrt file that it is made from.\n"
+      "        A run that is killed can leave a hydroid-rc-*.tmp file beside what it was\n"
+      "        writing, in the folder of --files too, which can be deleted\n"
       "    --files  the folder to copy the images, fonts and raw files to, which the .hrt\n"
       "        file has only the paths of, each to its path in the APK\n"
       "        (res/drawable-hdpi-v4/icon.png), but as it is in <res-folder>: aapt2 packs\n"
       "        PNGs anew, and takes the border off a .9.png. What is there already stays,\n"
-      "        but for those files. It is neither <res-folder>, nor in it, nor the folder\n"
-      "        that has it as res/\n"
+      "        but for those files\n"
       "  dump  loads the folder so too, and prints it as `aapt2 dump resources` prints\n"
       "        an APK\n"
       "  xmltree  loads it so too, and prints its XML files as `aapt2 dump xmltree` prints\n"
@@ -215,12 +222,52 @@ void warn(const fs::path& path, const char* what) {
 // Why the last function of <cstdio> failed.
 std::error_code lastError() { return {errno != 0 ? errno : EIO, std::generic_category()}; }
 
-// fopen, of a path, and of a file that others may have open too.
-std::FILE* openFile(const fs::path& path, const std::string& mode) {
+// Opens a file to read, which others may have open too.
+std::FILE* openFile(const fs::path& path) {
 #ifdef _WIN32
-  return _wfsopen(path.c_str(), std::wstring(mode.begin(), mode.end()).c_str(), _SH_DENYNO);
+  return _wfsopen(path.c_str(), L"rb", _SH_DENYNO);
 #else
-  return std::fopen(path.c_str(), mode.c_str());
+  return std::fopen(path.c_str(), "rb");
+#endif
+}
+
+// Makes a file to write, or fails with EEXIST if there is one, or anything else, of that name.
+std::FILE* createFile(const fs::path& path) {
+#ifdef _WIN32
+  // Not by the mode x, which the msvcrt.dll that a MinGW may build for does not know.
+  int file = -1;
+  const int flags = _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT;
+  if (const int why = _wsopen_s(&file, path.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE)) {
+    errno = why;
+    return nullptr;
+  }
+  std::FILE* const out = _wfdopen(file, L"wb");
+  if (!out) {
+    const int why = errno;
+    _close(file);
+    std::error_code ignored;
+    fs::remove(path, ignored);
+    errno = why;
+  }
+  return out;
+#else
+  return std::fopen(path.c_str(), "wbx");
+#endif
+}
+
+// `path` as Windows takes it whatever its length, where it takes no more than 259 characters of
+// another: the temporary file's may be longer than that of the file it is for.
+fs::path extended(const fs::path& path) {
+#ifdef _WIN32
+  std::error_code error;
+  const fs::path full = fs::absolute(path, error).lexically_normal().make_preferred();
+  if (error) return path;
+  const std::wstring& name = full.native();
+  if (name.rfind(L"\\\\?\\", 0) == 0 || name.rfind(L"\\\\.\\", 0) == 0) return full;
+  if (name.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC" + name.substr(1);  // \\server\share
+  return L"\\\\?\\" + name;
+#else
+  return path;
 #endif
 }
 
@@ -230,7 +277,7 @@ std::FILE* openFile(const fs::path& path, const std::string& mode) {
 // where several processes write it. It has the permissions of any new file.
 class NewFile {
  public:
-  explicit NewFile(const fs::path& to) : to_(to) {
+  explicit NewFile(const fs::path& to) : to_(extended(to)) {
 #ifdef _WIN32
     const int process = _getpid();
 #else
@@ -238,8 +285,8 @@ class NewFile {
 #endif
     const std::string name = "hydroid-rc-" + std::to_string(process) + "-";
     for (int i = 0;; i++) {
-      written_ = to_.parent_path() / (name + std::to_string(i) + ".tmp");
-      file_ = openFile(written_, "wbx");  // x: not one that is there
+      written_ = extended(to.parent_path() / (name + std::to_string(i) + ".tmp"));
+      file_ = createFile(written_);
       isThere_ = file_ != nullptr;
       if (isThere_) return;
       const std::error_code error = lastError();
@@ -286,14 +333,28 @@ class NewFile {
   std::error_code error_;
 };
 
-// Whether the folder at `path`, which need not be there, is the folder `of` or in it, whatever the
-// two are written as: through links, and in another case where that names the same.
-bool isIn(const fs::path& path, const fs::path& of) {
+// `path`, of which only a part may be there, absolute and with the links of that part followed.
+fs::path resolved(const fs::path& path) {
   std::error_code error;
   // Absolute first: of a relative one with nothing there weakly_canonical may leave it relative.
   fs::path at = fs::absolute(path, error);
-  if (fs::path resolved = fs::weakly_canonical(at, error); !error) at = std::move(resolved);
+  if (fs::path followed = fs::weakly_canonical(at, error); !error) return followed;
+  return at;
+}
+
+// The folder that the file at `path` is in, or would be: of "a.hrt", the one this runs in.
+fs::path folderOf(const fs::path& path) {
+  std::error_code error;
+  const fs::path full = fs::absolute(path, error);
+  return error ? path.parent_path() : full.parent_path();
+}
+
+// Whether the folder at `path`, which need not be there, is the folder `of` or in it, whatever the
+// two are written as: through links, and in another case where that names the same.
+bool isIn(const fs::path& path, const fs::path& of) {
+  fs::path at = resolved(path);
   while (true) {
+    std::error_code error;
     if (fs::equivalent(at, of, error)) return true;
     fs::path parent = at.parent_path();
     if (parent == at) return false;
@@ -301,10 +362,40 @@ bool isIn(const fs::path& path, const fs::path& of) {
   }
 }
 
+// Whether a file named `a` may be the one named `b` in the same folder. Where most disks take a
+// name in any case, one is taken so, of ASCII at least.
+bool isSameName(const fs::path& a, const fs::path& b) {
+#if defined(_WIN32)
+  return _wcsicmp(a.c_str(), b.c_str()) == 0;
+#elif defined(__APPLE__)
+  return strcasecmp(a.c_str(), b.c_str()) == 0;
+#else
+  return a == b;
+#endif
+}
+
+// Whether the files at `a` and `b`, neither of which need be there, are one, as isIn has it.
+bool isSame(const fs::path& a, const fs::path& b) {
+  std::error_code error;
+  if (fs::equivalent(a, b, error)) return true;
+  if (!isSameName(a.filename(), b.filename())) return false;
+  // Up to a folder that is there, by the names of those that are not.
+  fs::path x = resolved(folderOf(a));
+  fs::path y = resolved(folderOf(b));
+  while (!fs::equivalent(x, y, error)) {
+    if (!isSameName(x.filename(), y.filename())) return false;
+    fs::path up = x.parent_path();
+    if (up == x) return false;
+    x = std::move(up);
+    y = y.parent_path();
+  }
+  return true;
+}
+
 // Copies the bytes of a file, but not its permissions: a copy that is read-only could not be
 // written again on Windows (#408).
 bool copyFile(const fs::path& from, const fs::path& to) {
-  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> in(openFile(from, "rb"), &std::fclose);
+  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> in(openFile(from), &std::fclose);
   if (!in) return failed("read the file", from, lastError());
   NewFile out(to);
   std::vector<char> bytes(size_t{1} << 16);
@@ -317,32 +408,73 @@ bool copyFile(const fs::path& from, const fs::path& to) {
   return !error || failed("copy the file here", to, error);
 }
 
+// The path that a file of a package is copied to under `to`, or nullopt for an XML file, which the
+// .hrt file has in it.
+std::optional<fs::path> copyOf(const res::FileRef& file, const fs::path& to) {
+  if (file.type == res::FileType::Xml) return std::nullopt;
+  return to / fs::u8path(file.path.view());
+}
+
+// Whether compile may write `package` to `to` and its files to `files`: not over what it is made
+// from, nor into a res/ folder it is made from, where the next compile would find another resource,
+// nor the one over the other (#409, #423). If not, why is said on stderr.
+bool mayWrite(const res::Package& package, const Input& input, const fs::path& to,
+              const std::optional<fs::path>& files) {
+  const auto refuse = [](const fs::path& path, const char* why) {
+    std::cerr << "error: " << res::Diagnostic{path, 0, why} << '\n';
+    return false;
+  };
+  const std::optional<fs::path>& framework = input.framework;
+  const bool isFile = framework && isHrt(*framework);
+  const bool isFolder = framework && !isFile;
+  if (isIn(folderOf(to), input.from)) {
+    return refuse(to, "the .hrt file would be put in the folder it is made from: give -o another");
+  }
+  if (isFolder && isIn(folderOf(to), *framework)) {
+    return refuse(to, "the .hrt file would be put in the folder of --framework: give -o another");
+  }
+  if (isFile && isSame(to, *framework)) {
+    return refuse(to, "the .hrt file would replace that of --framework: give -o another");
+  }
+  if (!files) return true;
+  std::set<fs::path> folders = {*files / "res"};
+  for (const res::FileRef& file : package.files) {
+    const std::optional<fs::path> copy = copyOf(file, *files);
+    if (!copy) continue;
+    folders.insert(copy->parent_path());
+    if (isSame(*copy, to)) {
+      return refuse(to, "the .hrt file would replace a file that --files copies: give -o another");
+    }
+    if (isFile && isSame(*copy, *framework)) {
+      return refuse(*copy, "a copy would replace the file of --framework: give --files another");
+    }
+  }
+  for (const fs::path& folder : folders) {
+    if (isIn(folder, input.from)) {
+      return refuse(folder,
+                    "the files would be copied into the folder they are from: give --files "
+                    "another");
+    }
+    if (isFolder && isIn(folder, *framework)) {
+      return refuse(folder,
+                    "the files would be copied into the folder of --framework: give --files "
+                    "another");
+    }
+  }
+  return true;
+}
+
 // Copies the files of `package`, which is of the folder `from`, that a .hrt file has only the paths
 // of, each to its path in the APK under `to`. They are copied as they are in the folder, which is
 // not all that aapt2 does: it packs PNGs anew, and makes the border of a .9.png a chunk of its own.
-// Nothing is copied into `from`, where the next compile would find it as another resource (#409).
 bool copyFiles(const res::Package& package, const fs::path& from, const fs::path& to) {
-  std::set<fs::path> folders = {to / "res"};
   for (const res::FileRef& file : package.files) {
-    if (file.type == res::FileType::Xml) continue;
-    folders.insert((to / fs::u8path(file.path.view())).parent_path());
-  }
-  for (const fs::path& folder : folders) {
-    if (!isIn(folder, from)) continue;
-    std::cerr << "error: "
-              << res::Diagnostic{folder, 0,
-                                 "the files would be copied into the res/ folder they are of: give "
-                                 "--files another folder"}
-              << '\n';
-    return false;
-  }
-  for (const res::FileRef& file : package.files) {
-    if (file.type == res::FileType::Xml) continue;
-    const fs::path target = to / fs::u8path(file.path.view());
+    const std::optional<fs::path> target = copyOf(file, to);
+    if (!target) continue;
     std::error_code error;
-    fs::create_directories(target.parent_path(), error);
-    if (error) return failed("copy the file here", target, error);
-    if (!copyFile(from / fs::u8path(file.source.view()), target)) return false;
+    fs::create_directories(target->parent_path(), error);
+    if (error) return failed("copy the file here", *target, error);
+    if (!copyFile(from / fs::u8path(file.source.view()), *target)) return false;
   }
   return true;
 }
@@ -353,6 +485,7 @@ int compile(const Input& input, const fs::path& to, const std::optional<fs::path
   const std::optional<res::ResourceTable> table = load(input);
   if (!table) return 1;
   const res::Package& package = table->packages().back();
+  if (!mayWrite(package, input, to, files)) return 1;
   if (files && !copyFiles(package, input.from, *files)) return 1;
   const std::string_view bytes = res::toHrt(package);
   NewFile out(to);

@@ -1,6 +1,6 @@
 # Fails unless hydroid-rc compile writes what it is asked for and nothing else, also when several
 # write the same files at once, and says on stderr why it does not, or what the .hrt file it wrote
-# is not good for (#407 to #412). RC is hydroid-rc and DIR a folder of the build tree to write in,
+# is not good for (#407 to #412, #423). RC is hydroid-rc and DIR a folder of the build tree to write in,
 # both from tests/CMakeLists.txt.
 
 file(REMOVE_RECURSE "${DIR}")
@@ -91,7 +91,7 @@ endforeach()
 file(CHMOD "${res}/raw/data.bin" PERMISSIONS OWNER_READ OWNER_WRITE)
 
 # --files does not write to the folder that is compiled, whatever that is called.
-set(into "the files would be copied into the res/ folder they are of")
+set(into "the files would be copied into the folder they are from")
 set(no "${DIR}/no.hrt")
 run(1 "${into}" compile "${res}" -o "${no}" --files "${DIR}/app")
 run(1 "${into}" compile "${res}" -o "${no}" --files "${res}")
@@ -133,6 +133,80 @@ expect_files("${DIR}/app" res/drawable-hdpi/icon.png res/raw/data.bin res/values
 run(0 "" compile "${res}" -o "${DIR}/beside.hrt" --files "${res}-files")
 expect_files("${res}-files" res/drawable-hdpi-v4/icon.png res/raw/data.bin)
 
+# Nor does it write over what it reads, nor the .hrt file over a copy, and it says so before it
+# writes anything.
+file(WRITE "${DIR}/fw/res/values/v.xml"
+  "<resources><public type=\"attr\" name=\"id\" id=\"0x010100d0\"/>
+  <attr name=\"id\" format=\"reference\"/></resources>\n")
+file(WRITE "${DIR}/fw/res/raw/data.bin" "the framework's")
+run(0 "" compile "${DIR}/fw/res" -o "${DIR}/fw.hrt" android)
+file(MAKE_DIRECTORY "${DIR}/in/res/raw")
+file(COPY_FILE "${DIR}/fw.hrt" "${DIR}/in/res/raw/data.bin")
+file(SHA256 "${DIR}/fw.hrt" fw)
+set(folder "the .hrt file would be put in the folder it is made from")
+run(1 "${folder}" compile "${res}" -o "${res}/values/v.xml" --files "${DIR}/new")
+run(1 "${folder}" compile "${res}" -o "${res}/raw/app.hrt")
+run(1 "${folder}" compile "${res}" -o "${res}/none/app.hrt")
+set(cwd "${res}")
+run(1 "${folder}" compile . -o app.hrt)
+set(cwd "${DIR}")
+set(folder "the .hrt file would be put in the folder of --framework")
+run(1 "${folder}" compile "${res}" -o "${DIR}/fw/res/a.hrt" --framework "${DIR}/fw/res")
+run(1 "the files would be copied into the folder of --framework"
+  compile "${res}" -o "${no}" --framework "${DIR}/fw/res" --files "${DIR}/fw")
+set(over "the .hrt file would replace that of --framework")
+run(1 "${over}" compile "${res}" -o "${DIR}/fw.hrt" --framework "${DIR}/fw.hrt" --files new)
+run(1 "${over}" compile "${res}" -o new/../fw.hrt --framework fw.hrt)
+run(1 "a copy would replace the file of --framework"
+  compile "${res}" -o "${no}" --framework in/res/raw/data.bin --files "${DIR}/in")
+set(over "the .hrt file would replace a file that --files copies")
+run(1 "${over}" compile "${res}" -o "${DIR}/new/res/raw/data.bin" --files new)
+if(EXISTS "${DIR}/APP/RES")
+  run(1 "${over}" compile "${res}" -o "${DIR}/NEW/res/raw/DATA.bin" --files new)
+endif()
+if(EXISTS "${DIR}/new")
+  message(FATAL_ERROR "hydroid-rc compile that is refused copies files")
+endif()
+run(1 "${over}" compile "${res}" -o twice/res/raw/data.bin --files "${DIR}/twice")
+expect_files("${res}" ${sources})
+expect_content("${res}/values/v.xml"
+  "<resources><string name=\"s\">x</string></resources>\n")
+expect_files("${DIR}/fw/res" raw/data.bin values/v.xml)
+expect_content("${DIR}/fw/res/raw/data.bin" "the framework's")
+foreach(file IN ITEMS fw.hrt in/res/raw/data.bin)
+  file(SHA256 "${DIR}/${file}" hash)
+  if(NOT hash STREQUAL fw)
+    message(FATAL_ERROR "hydroid-rc compile changes ${file}, which it reads")
+  endif()
+endforeach()
+# A .hrt file beside the copies, or of a name that one has elsewhere, is neither.
+run(0 "" compile "${res}" -o "${DIR}/apart/res/data.bin" --files "${DIR}/apart"
+  --framework "${DIR}/fw.hrt")
+expect_files("${DIR}/apart" res/data.bin res/drawable-hdpi-v4/icon.png res/raw/data.bin)
+
+# Paths that Windows just takes, of up to 259 characters, though those of the temporary files beside
+# them are longer. It makes no folder of more than 247.
+string(LENGTH "${DIR}/long/" length)
+if(length LESS 200)
+  foreach(size IN ITEMS 240 255)
+    math(EXPR pad "${size} - ${length} - 9")  # of /abcd.hrt
+    string(REPEAT "o" ${pad} folder)
+    file(MAKE_DIRECTORY "${DIR}/long/${folder}")
+    run(0 "" compile "${res}" -o "${DIR}/long/${folder}/abcd.hrt")
+    file(SHA256 "${DIR}/long/${folder}/abcd.hrt" hash)
+    if(NOT hash STREQUAL alone)
+      message(FATAL_ERROR "hydroid-rc compile writes another file to a path of ${size}")
+    endif()
+    math(EXPR pad "${size} - ${length} - 30")  # of /res/drawable-hdpi-v4/icon.png
+    string(REPEAT "f" ${pad} folder)
+    run(0 "" compile "${res}" -o "${DIR}/long/a.hrt" --files "${DIR}/long/${folder}")
+    expect_files("${DIR}/long/${folder}" res/drawable-hdpi-v4/icon.png res/raw/data.bin)
+    expect_content("${DIR}/long/${folder}/res/drawable-hdpi-v4/icon.png" "${icon}")
+  endforeach()
+else()
+  message(STATUS "No long paths: ${DIR} is one")
+endif()
+
 # Why it cannot write, in English and with no text of the system, and with nothing left behind.
 run(1 "none/a.hrt: cannot write the file: [Nn]o such file or directory\n$"
   compile "${res}" -o "${DIR}/none/a.hrt")
@@ -171,15 +245,11 @@ run(0 "^warning: [^\n]*app: no resources; expected a res/ folder\n$"
   compile "${DIR}/app" -o "${DIR}/empty.hrt")
 file(WRITE "${DIR}/names/layout/main.xml"
   "<View xmlns:android=\"http://schemas.android.com/apk/res/android\" android:id=\"@null\"/>\n")
-file(WRITE "${DIR}/android/values/v.xml"
-  "<resources><public type=\"attr\" name=\"id\" id=\"0x010100d0\"/>
-  <attr name=\"id\" format=\"reference\"/></resources>\n")
 run(0 "^warning: [^\n]*names.hrt: its XML files name something in the package android, [^\n]*\n$"
   compile "${DIR}/names" -o "${DIR}/names.hrt")
-run(0 "" compile "${DIR}/android" -o "${DIR}/android.hrt" android)
 run(1 "names.hrt: it was compiled without the package android"
-  dump "${DIR}/names.hrt" --framework "${DIR}/android.hrt")
-run(0 "" compile "${DIR}/names" -o "${DIR}/names.hrt" --framework "${DIR}/android.hrt")
+  dump "${DIR}/names.hrt" --framework "${DIR}/fw.hrt")
+run(0 "" compile "${DIR}/names" -o "${DIR}/names.hrt" --framework "${DIR}/fw.hrt")
 
 message(STATUS "hydroid-rc writes only its own files")
 file(REMOVE_RECURSE "${DIR}")
