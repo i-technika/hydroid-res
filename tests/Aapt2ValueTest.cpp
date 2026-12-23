@@ -225,8 +225,8 @@ const std::map<std::pair<std::string, std::string>, std::string> kDeliberateReje
 };
 // clang-format on
 
-// The one text here that both take and hydroid reads as another float, the nearest; see the top of
-// ValueParser.h too.
+// The one text here that both take and hydroid reads as another float than aapt2 on Windows, the
+// nearest, as aapt2 does elsewhere; see the top of ValueParser.h too.
 constexpr const char* kOtherRounding = "0x1.0000000000001p-150";
 
 TEST(Aapt2Value, ParsesLikeAapt2) {

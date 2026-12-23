@@ -35,9 +35,9 @@
 //
 // Hex numbers are taken as aapt2 takes them: "-0x10" (-16), "0X1f", "0x10px", "0x.8", "0x1.8p1dp"
 // (3dp). "0x10" under kFormatInteger is an integer, since that parser runs first. A d is a digit
-// before it is part of a unit, so "0x10dp" is no literal, in aapt2 either. One differs: aapt2 on
-// Windows writes 0 for a number a hair above 2^-150, "0x1.0000000000001p-150", as its strtof loses
-// the hair. Here it is the nearest float, 2^-149, as the same number in decimal is in both.
+// before it is part of a unit, so "0x10dp" is no literal, in aapt2 either. A number a hair
+// above 2^-150, "0x1.0000000000001p-150", is the nearest float, 2^-149, as in the aapt2 of Linux
+// and macOS. That of Windows, whose strtof loses the hair, writes 0.
 
 namespace hydroid::res {
 

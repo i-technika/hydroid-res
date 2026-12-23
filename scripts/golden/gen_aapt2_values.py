@@ -48,7 +48,8 @@ PLATFORM = "android-37.0"
 #   - aapt2 reads the numbers of sw<N>dp, w<N>dp, h<N>dp, <N>dpi and <W>x<H> with atoi. On
 #     Windows it stops sw2147483648dp at 0x7fffffff, sw65535dp; on Linux and macOS it wraps it to
 #     32 bits, the default Config, and sw99999999999dp to sw59391dp.
-#   - strtof sets the quiet bit of "-nan(1)" on Linux and macOS, not on Windows.
+#   - strtof sets the quiet bit of "-nan(1)" on Linux and macOS, not on Windows. On Windows alone
+#     it reads a hex float a hair above 2^-150 as 0, not 2^-149 (DELIBERATE_ROUNDING).
 #   - On macOS arm64, a dimension past 2^41 ("1e39dp", "3e12dp") gets other data than on x86.
 # Aapt2ConfigTest and Aapt2ValueTest pin what aapt2 makes of each deliberate rejection (#61), so
 # files made on another OS fail them. Changing it means making both files on that OS, and those
@@ -161,7 +162,7 @@ HEX_FLOATS = [
     "0x1." + "0" * 118 + "1p0dp",
 ]
 
-# The one text that hydroid rounds in another way than aapt2 does on Windows (see ValueParser.h).
+# A text that hydroid rounds as aapt2 does on Linux and macOS, not on Windows (see ValueParser.h).
 DELIBERATE_ROUNDING = [("dimen", "0x1.0000000000001p-150")]
 
 # What aapt2 makes of @null and @empty under every tag, which the values parser reads, not the
