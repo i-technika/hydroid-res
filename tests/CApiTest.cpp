@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -318,6 +320,111 @@ TEST(CApi, LoadsWithFeatureFlags) {
   EXPECT_STREQ(hydroid_res_table_error(c.table),
                "No name given for one or more flags in: a.b=true,\n");
   EXPECT_EQ(hydroid_res_table_find(c.table, "com.example:string/s", nullptr), 0u);
+}
+
+// The options are those within their size, and an option that is not known is an error unless it is
+// 0. They are given in as many bytes as they say, so that ASan sees a read past them.
+TEST(CApi, TakesTheOptionsWithinTheirSize) {
+  const std::string android = " xmlns:android='http://schemas.android.com/apk/res/android'";
+  TempDir framework;
+  framework.write("values/attrs.xml",
+                  "<resources><attr name='angle' format='float'/>"
+                  "<public type='attr' name='angle' id='0x010101a0'/></resources>");
+  TempDir dir;
+  dir.write("plain/drawable/g.xml", "<gradient" + android + "/>");
+  dir.write("flag/drawable/g.xml", "<gradient" + android + "/>");
+  dir.write("flag/values/v.xml", "<resources" + android +
+                                     "><string name='s' android:featureFlag='a.b'>s</string>"
+                                     "</resources>");
+  // What a newer header may have.
+  struct Newer {
+    hydroid_res_load_options known;
+    uint64_t added;
+  };
+  Newer options{};
+  options.known.feature_flags = "a.b=true";
+  options.known.min_sdk = 30;
+
+  struct Result {
+    int loaded;
+    std::string error;
+    size_t attributes;  // of the <gradient>: 1 with no min_sdk of 30, which gives it an angle
+  };
+  const auto load = [&](const char* folder, size_t size) {
+    options.known.size = size;
+    // The size itself is always read.
+    std::vector<unsigned char> given(std::max(size, sizeof size));
+    std::memcpy(given.data(), &options, given.size());
+    CTable c;
+    EXPECT_EQ(hydroid_res_table_add_package(c.table, framework.path().u8string().c_str(), "android",
+                                            kFrameworkPackageId),
+              1)
+        << hydroid_res_table_error(c.table);
+    Result out{};
+    out.loaded = hydroid_res_table_add_package_with_options(
+        c.table, (dir.path() / folder).u8string().c_str(), "com.example", 0x7f,
+        reinterpret_cast<const hydroid_res_load_options*>(given.data()));
+    out.error = hydroid_res_table_error(c.table);
+    const uint32_t id = hydroid_res_table_find(c.table, "com.example:drawable/g", nullptr);
+    EXPECT_EQ(id != 0, out.loaded == 1);
+    if (id == 0) return out;
+    const CResources r(c.table);
+    hydroid_res_xml_node root{};
+    EXPECT_EQ(hydroid_res_resources_xml(r.resources, id, 0, &root, nullptr, nullptr), 1);
+    hydroid_res_xml_info info{};
+    hydroid_res_xml_node_info(root, &info);
+    out.attributes = info.attribute_count;
+    return out;
+  };
+
+  // All of them, and with one of a newer header that is 0.
+  for (const size_t size : {sizeof(hydroid_res_load_options), sizeof(Newer)}) {
+    SCOPED_TRACE(size);
+    const Result all = load("flag", size);
+    EXPECT_EQ(all.loaded, 1) << all.error;
+    EXPECT_EQ(all.error, "");
+    EXPECT_EQ(all.attributes, 0u);
+  }
+
+  // Without min_sdk, or a part of it.
+  constexpr size_t kMinSdk = offsetof(hydroid_res_load_options, min_sdk);
+  for (const size_t size : {kMinSdk, kMinSdk + sizeof(int32_t) - 1}) {
+    SCOPED_TRACE(size);
+    const Result flags = load("flag", size);
+    EXPECT_EQ(flags.loaded, 1) << flags.error;
+    EXPECT_EQ(flags.attributes, 1u);
+  }
+  EXPECT_EQ(load("flag", kMinSdk + sizeof(int32_t)).attributes, 0u);
+
+  // Without the flags too, or with a part of the pointer to them.
+  constexpr size_t kFlags = offsetof(hydroid_res_load_options, feature_flags);
+  for (const size_t size : {kFlags, kFlags + sizeof(const char*) - 1}) {
+    SCOPED_TRACE(size);
+    const Result none = load("plain", size);
+    EXPECT_EQ(none.loaded, 1) << none.error;
+    EXPECT_EQ(none.attributes, 1u);
+    const Result flag = load("flag", size);
+    EXPECT_EQ(flag.loaded, 0);
+    EXPECT_NE(flag.error.find("Resource flag value undefined: 'a.b'"), std::string::npos)
+        << flag.error;
+  }
+
+  // A size that is not set, or is less than that of the size.
+  EXPECT_EQ(load("plain", 0).loaded, 0);
+  EXPECT_EQ(load("plain", 0).error,
+            "the size of the hydroid_res_load_options is 0: set it to its sizeof\n");
+  EXPECT_EQ(load("plain", sizeof(size_t) - 1).loaded, 0);
+
+  // An option that is not known, in any of its bytes.
+  for (const uint64_t added : {uint64_t{1}, uint64_t{1} << 63}) {
+    options.added = added;
+    const Result unknown = load("plain", sizeof(Newer));
+    EXPECT_EQ(unknown.loaded, 0);
+    EXPECT_NE(unknown.error.find("does not know"), std::string::npos) << unknown.error;
+    EXPECT_EQ(unknown.error.back(), '\n');
+    // Past the size it is not looked at.
+    EXPECT_EQ(load("plain", sizeof(hydroid_res_load_options)).loaded, 1);
+  }
 }
 
 // A path is UTF-8, and one that is not is an error, not an exception, on Windows, where it can
@@ -1277,18 +1384,29 @@ struct TreeApp {
     dir.write("drawable/g.xml", "<gradient" + android + "/>");
     dir.write("layout/v.xml", "<View" + app + " app:a='@color/c' style='@style/S' plain='x'>\n" +
                                   "<Child/>text\n</View>");
+    dir.write("layout/texts.xml",
+              "<View" + app + " app:b='written'><View app:b='@string/s'/></View>");
     dir.write("font/sans.ttf", "1");
     dir.write("font/f.xml", "<font-family" + android +
                                 "><font android:font='@font/sans' android:fontWeight='700'"
                                 " android:fontVariationSettings='axes'/></font-family>");
+    dir.write("values/fonts.xml",
+              "<resources><string name='path'>res/font/sans.ttf</string></resources>");
+    dir.write("font/parts.xml",
+              "<font-family xmlns:aapt='http://schemas.android.com/aapt'" + android +
+                  "><font android:font='@string/path'/>"
+                  "<font><aapt:attr name='android:font'><font-family/></aapt:attr></font>"
+                  "</font-family>");
     dir.write("font/p.xml", "<font-family" + android +
-                                " android:fontProviderAuthority='a' android:fontProviderPackage='b'"
-                                " android:fontProviderQuery='c'/>");
+                                " android:fontProviderAuthority='com.example.fonts.authority'"
+                                " android:fontProviderPackage='com.example.fonts.package'"
+                                " android:fontProviderQuery='name=Example Sans, weight=700'/>");
     EXPECT_EQ(hydroid_res_table_add_package(table.table, framework.path().u8string().c_str(),
                                             "android", kFrameworkPackageId),
               1)
         << hydroid_res_table_error(table.table);
     hydroid_res_load_options options{};
+    options.size = sizeof options;
     options.min_sdk = 24;
     EXPECT_EQ(hydroid_res_table_add_package_with_options(table.table, dir.path().u8string().c_str(),
                                                          "com.example", 0x7f, &options),
@@ -1515,12 +1633,14 @@ TEST(CApi, GivesTheFontsOfAFamily) {
   ASSERT_EQ(hydroid_res_font_family_font(family, 0, &font), 1);
   EXPECT_STREQ(font.path, "res/font/sans.ttf");
   EXPECT_EQ(std::string(font.source, font.source_length), "font/sans.ttf");
+  EXPECT_EQ(font.id, app.id("@font/sans"));
   EXPECT_EQ(font.weight, 700);
   EXPECT_EQ(font.italic, -1);
   EXPECT_EQ(font.ttc_index, 0);
   EXPECT_STREQ(font.variation_settings, "axes");
   EXPECT_EQ(hydroid_res_font_family_font(family, 1, &font), 0);
   EXPECT_EQ(font.path, nullptr);
+  EXPECT_EQ(font.id, 0u);
   hydroid_res_font_provider provider{};
   EXPECT_EQ(hydroid_res_font_family_provider(family, &provider), 0);
   hydroid_res_font_family_destroy(family);
@@ -1530,9 +1650,9 @@ TEST(CApi, GivesTheFontsOfAFamily) {
             1);
   EXPECT_EQ(hydroid_res_font_family_count(family), 0u);
   ASSERT_EQ(hydroid_res_font_family_provider(family, &provider), 1);
-  EXPECT_STREQ(provider.authority, "a");
-  EXPECT_STREQ(provider.package, "b");
-  EXPECT_STREQ(provider.query, "c");
+  EXPECT_STREQ(provider.authority, "com.example.fonts.authority");
+  EXPECT_STREQ(provider.package, "com.example.fonts.package");
+  EXPECT_STREQ(provider.query, "name=Example Sans, weight=700");
   EXPECT_EQ(provider.system_font_family, nullptr);
   EXPECT_EQ(provider.certs, 0u);
   hydroid_res_font_family_destroy(family);
@@ -1541,6 +1661,154 @@ TEST(CApi, GivesTheFontsOfAFamily) {
                                               nullptr),
             0);
   EXPECT_EQ(family, nullptr);
+}
+
+// The id of a font gives the value that says which part of its file it is, and a text has none.
+TEST(CApi, GivesTheResourceOfAFont) {
+  const TreeApp app;
+  hydroid_res_font_family* family = nullptr;
+  ASSERT_EQ(hydroid_res_resources_font_family(app.resources.resources, app.id("@font/parts"),
+                                              &family, nullptr),
+            1);
+  ASSERT_EQ(hydroid_res_font_family_count(family), 2u);
+  hydroid_res_font font{};
+  ASSERT_EQ(hydroid_res_font_family_font(family, 0, &font), 1);
+  EXPECT_STREQ(font.path, "res/font/sans.ttf");
+  EXPECT_EQ(font.source, nullptr);
+  EXPECT_EQ(font.id, 0u);
+
+  ASSERT_EQ(hydroid_res_font_family_font(family, 1, &font), 1);
+  EXPECT_EQ(font.id, app.id("@font/$parts__0"));
+  hydroid_res_value value{};
+  ASSERT_EQ(hydroid_res_resources_value(app.resources.resources, font.id, &value, nullptr), 1);
+  EXPECT_EQ(value.kind, HYDROID_RES_VALUE_FILE);
+  EXPECT_EQ(value.source, font.source);
+  EXPECT_EQ(source(value), "font/parts.xml");
+  EXPECT_EQ(inlined(value), std::vector<uint32_t>{0});
+  hydroid_res_font_family_destroy(family);
+
+  // A font alone.
+  ASSERT_EQ(hydroid_res_resources_font_family(app.resources.resources, app.id("@font/sans"),
+                                              &family, nullptr),
+            1);
+  ASSERT_EQ(hydroid_res_font_family_font(family, 0, &font), 1);
+  EXPECT_EQ(font.id, app.id("@font/sans"));
+  hydroid_res_font_family_destroy(family);
+}
+
+// A text written in the element is of the array, and one a reference leads to, or a style has, is
+// the table's.
+TEST(CApi, KeepsTheTextsOfAnXmlElementInTheArray) {
+  auto app = std::make_unique<TreeApp>();
+  const hydroid_res_resources* resources = app->resources.resources;
+  auto theme = std::make_unique<CTheme>(hydroid_res_theme_create(resources));
+  const uint32_t layout = app->id("@layout/texts");
+  const uint32_t attr = app->id("@attr/b");
+  hydroid_res_xml_node root{};
+  ASSERT_EQ(hydroid_res_resources_xml(resources, layout, 0, &root, nullptr, nullptr), 1);
+  hydroid_res_xml_attribute inFile{};
+  ASSERT_EQ(hydroid_res_xml_node_attribute(root, 0, &inFile), 1);
+  const auto obtain = [&](hydroid_res_xml_node element) {
+    return hydroid_res_obtain_styled_attributes_of_xml(theme->theme, element, layout, &attr, 1, 0,
+                                                       0, nullptr);
+  };
+
+  // The array goes first, and the text in the file stays.
+  hydroid_res_value written{};
+  {
+    const CTypedArray first(obtain(root));
+    ASSERT_NE(first.array, nullptr);
+    ASSERT_EQ(hydroid_res_typed_array_value(first.array, 0, &written, nullptr, nullptr), 1);
+    EXPECT_EQ(text(written), "written");
+    EXPECT_NE(written.string, inFile.value.string);
+  }
+  EXPECT_EQ(text(inFile.value), "written");
+
+  // So does what a reference leads to.
+  hydroid_res_xml_node child{};
+  ASSERT_EQ(hydroid_res_xml_node_first_child(root, &child), 1);
+  hydroid_res_value led{};
+  {
+    const CTypedArray first(obtain(child));
+    ASSERT_NE(first.array, nullptr);
+    ASSERT_EQ(hydroid_res_typed_array_value(first.array, 0, &led, nullptr, nullptr), 1);
+  }
+  EXPECT_EQ(text(led), "text");
+
+  // And what the style of the element has.
+  hydroid_res_xml_node inStyle{};
+  ASSERT_EQ(
+      hydroid_res_resources_xml(resources, app->id("@layout/v"), 0, &inStyle, nullptr, nullptr), 1);
+  hydroid_res_value styled{};
+  {
+    const CTypedArray first(obtain(inStyle));
+    ASSERT_NE(first.array, nullptr);
+    ASSERT_EQ(hydroid_res_typed_array_value(first.array, 0, &styled, nullptr, nullptr), 1);
+  }
+  EXPECT_EQ(text(styled), "styled");
+
+  // The table goes first, and the text of the array stays.
+  const CTypedArray array(obtain(root));
+  ASSERT_NE(array.array, nullptr);
+  ASSERT_EQ(hydroid_res_typed_array_value(array.array, 0, &written, nullptr, nullptr), 1);
+  theme.reset();
+  app.reset();
+  EXPECT_EQ(text(written), "written");
+}
+
+// What stays of the colors and the fonts once the table has changed or gone: all of a color state
+// list, and of a font family what it gave before, but for a source.
+TEST(CApi, KeepsColorsAndFontsAfterTheirTable) {
+  auto app = std::make_unique<TreeApp>();
+  const hydroid_res_resources* resources = app->resources.resources;
+  hydroid_res_font_family* changed = nullptr;
+  ASSERT_EQ(hydroid_res_resources_font_family(resources, app->id("@font/f"), &changed, nullptr), 1);
+  const TempDir more;
+  more.write("values/v.xml", "<resources><string name='more'>more</string></resources>");
+  ASSERT_EQ(hydroid_res_table_add_package(app->table.table, more.path().u8string().c_str(),
+                                          "com.example.more", 0x02),
+            1)
+      << hydroid_res_table_error(app->table.table);
+  hydroid_res_font_family_destroy(changed);
+
+  hydroid_res_font_family* family = nullptr;
+  ASSERT_EQ(hydroid_res_resources_font_family(resources, app->id("@font/f"), &family, nullptr), 1);
+  hydroid_res_font font{};
+  ASSERT_EQ(hydroid_res_font_family_font(family, 0, &font), 1);
+  hydroid_res_value file{};
+  ASSERT_EQ(hydroid_res_resources_value(resources, app->id("@font/sans"), &file, nullptr), 1);
+  EXPECT_EQ(font.source, file.source);
+  EXPECT_NE(font.path, file.string);
+  hydroid_res_font_family* provided = nullptr;
+  ASSERT_EQ(hydroid_res_resources_font_family(resources, app->id("@font/p"), &provided, nullptr),
+            1);
+  hydroid_res_font_provider provider{};
+  ASSERT_EQ(hydroid_res_font_family_provider(provided, &provider), 1);
+  hydroid_res_color_state_list* list = nullptr;
+  ASSERT_EQ(hydroid_res_resources_color_state_list(resources, app->id("@color/c"), &list, nullptr),
+            1);
+
+  app.reset();
+  EXPECT_EQ(std::string(font.path, font.path_length), "res/font/sans.ttf");
+  EXPECT_EQ(std::string(font.variation_settings, font.variation_settings_length), "axes");
+  EXPECT_EQ(std::string(provider.authority, provider.authority_length),
+            "com.example.fonts.authority");
+  EXPECT_EQ(std::string(provider.package, provider.package_length), "com.example.fonts.package");
+  EXPECT_EQ(std::string(provider.query, provider.query_length), "name=Example Sans, weight=700");
+  hydroid_res_font_family_destroy(family);
+  hydroid_res_font_family_destroy(provided);
+
+  EXPECT_EQ(hydroid_res_color_state_list_default_color(list), 0xffff00ffu);
+  const uint32_t pressed = 0x010100a7;
+  uint32_t color = 0;
+  EXPECT_EQ(hydroid_res_color_state_list_color_for_state(list, &pressed, 1, &color), 1);
+  EXPECT_EQ(color, 0xff111111u);
+  const int32_t* states = nullptr;
+  size_t count = 0;
+  ASSERT_EQ(hydroid_res_color_state_list_item(list, 0, &color, &states, &count), 1);
+  ASSERT_EQ(count, 1u);
+  EXPECT_EQ(states[0], static_cast<int32_t>(pressed));
+  hydroid_res_color_state_list_destroy(list);
 }
 
 }  // namespace

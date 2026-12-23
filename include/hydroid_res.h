@@ -11,8 +11,8 @@
  *
  * Text is UTF-8 everywhere, paths too. No function throws or stops the program on what it is
  * given: one that fails says so by what it returns. Every pointer argument must be valid, but
- * where it says NULL is allowed; a hydroid_res_typed_array no longer is once the table has changed,
- * as its comment says. */
+ * where it says NULL is allowed; a hydroid_res_typed_array, a hydroid_res_font_family and a
+ * hydroid_res_xml_node no longer are once the table has changed or gone, as their comments say. */
 #ifndef HYDROID_RES_H
 #define HYDROID_RES_H
 
@@ -45,7 +45,7 @@ HYDROID_RES_API void hydroid_res_table_destroy(hydroid_res_table* table);
 /* Loads the res/ folder at `res` as the package `name` with the id `id` (0x7f for an app), after
  * those already loaded, as ResourceTable::addPackage does. 1 if it loaded; 0 if not, or if memory
  * ran out, and the table holds what it held, with the reasons in hydroid_res_table_error. Either
- * way, the strings read from the table before are gone. */
+ * way, the strings and the XML nodes read from the table before are gone. */
 HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, const char* res,
                                                   const char* name, uint8_t id);
 
@@ -63,15 +63,23 @@ HYDROID_RES_API int hydroid_res_table_add_package_with_flags(hydroid_res_table* 
                                                              const char* res, const char* name,
                                                              uint8_t id, const char* flags);
 
-/* How a package is loaded, as LoadOptions. All 0 is as hydroid_res_table_add_package has it. */
+/* How a package is loaded, as LoadOptions. Set all of it to 0, as memset does, then `size`, then
+ * what is wanted: an option that is 0 is as hydroid_res_table_add_package has it. `size` says which
+ * options the program was compiled with, as those of the library it runs with may be more or fewer,
+ * and nothing past it is read:
+ *   - An option that is not all within `size` is as 0.
+ *   - Within `size`, what is past the options the library knows must be 0. If a byte of it is not,
+ *     the load fails, rather than leave out what was asked for.
+ *   - A `size` that is less than its own, as the 0 of one that was not set, fails too. */
 typedef struct hydroid_res_load_options {
+  size_t size;               /* sizeof(hydroid_res_load_options) */
   const char* feature_flags; /* as hydroid_res_table_add_package_with_flags takes them, or NULL */
   /* The minSdkVersion of the app, 0 for none: up to 29, a <gradient> with no android:angle has one
    * of 0 in its tree, as aapt2 gives it. */
   int32_t min_sdk;
 } hydroid_res_load_options;
 
-/* As hydroid_res_table_add_package, with `options`, which may be NULL. */
+/* As hydroid_res_table_add_package, with `options`, which may be NULL for none. */
 HYDROID_RES_API int hydroid_res_table_add_package_with_options(
     hydroid_res_table* table, const char* res, const char* name, uint8_t id,
     const hydroid_res_load_options* options);
@@ -193,7 +201,8 @@ typedef enum hydroid_res_value_kind {
  *     (hydroid/res/ResourceTable.h) says which xmlns such XML sees.
  * `data` and `format` are 0 for the other kinds, and `string` NULL. `source` and `inlined` are NULL
  * but for FILE. What `string`, `source` and `inlined` point to is the table's, and stays until the
- * table changes (the hydroid_res_table_add_ functions) or goes. */
+ * table changes (the hydroid_res_table_add_ functions) or goes; but some texts are of a
+ * hydroid_res_typed_array, as hydroid_res_typed_array_value says. */
 typedef struct hydroid_res_value {
   hydroid_res_value_kind kind;
   uint32_t data;
@@ -355,7 +364,8 @@ typedef struct hydroid_res_display_metrics {
 
 /* An element of an XML file, or the text in one, as XmlNode (hydroid/res/XmlTree.h). It is only
  * what the functions below give and take. It points into the table, and is good until the table
- * changes (the hydroid_res_table_add_ functions) or goes. */
+ * changes (the hydroid_res_table_add_ functions) or goes, and so is every string they give of it,
+ * those of an attribute and an xmlns too. */
 typedef struct hydroid_res_xml_node {
   const void* package;
   const void* tree;
@@ -424,9 +434,10 @@ HYDROID_RES_API int hydroid_res_xml_node_namespace(hydroid_res_xml_node node, si
 
 /* The values of a list of attributes, by their place in the list, as TypedArray. They do not
  * change, and the functions that take a const one may be called from any thread at any time, but
- * not while the table changes. What the values point to is the table's: once one of the
- * hydroid_res_table_add_ functions has been called on it, whether it loaded or not, or the table is
- * gone, only hydroid_res_typed_array_destroy may be called on the array. */
+ * not while the table changes. What the values point to is the table's, but for the texts written
+ * in the element itself (hydroid_res_typed_array_value): once one of the hydroid_res_table_add_
+ * functions has been called on it, whether it loaded or not, or the table is gone, only
+ * hydroid_res_typed_array_destroy may be called on the array. */
 typedef struct hydroid_res_typed_array hydroid_res_typed_array;
 
 /* The values of the `attr_count` attributes `attrs`, in any order, as those that
@@ -437,13 +448,14 @@ typedef struct hydroid_res_typed_array hydroid_res_typed_array;
  * for the configuration, or not one of its parents, the style `def_style_res`, both 0 for none; and
  * the theme's. NULL if there was no memory for it, or if `set` has an attribute or a style of a
  * kind that cannot be written, or a REFERENCE or ATTR_REF to 0. `set` is not needed once it
- * returns. `generation` is as hydroid_res_resources_value has it, and is left as it was if NULL is
- * returned. */
+ * returns: the array has copies of its texts. `generation` is as hydroid_res_resources_value has
+ * it, and is left as it was if NULL is returned. */
 HYDROID_RES_API hydroid_res_typed_array* hydroid_res_obtain_styled_attributes(
     const hydroid_res_theme* theme, const hydroid_res_attribute_set* set, const uint32_t* attrs,
     size_t attr_count, uint32_t def_style_attr, uint32_t def_style_res, uint32_t* generation);
-/* The same of an element of an XML file of the table, with its attributes and its style="".
- * `source` is the resource of the file, or 0. NULL if there was no memory for it. */
+/* The same of an element of an XML file of the table, with its attributes and its style="". The
+ * array has copies of its texts too. `source` is the resource of the file, or 0. NULL if there was
+ * no memory for it. */
 HYDROID_RES_API hydroid_res_typed_array* hydroid_res_obtain_styled_attributes_of_xml(
     const hydroid_res_theme* theme, hydroid_res_xml_node element, uint32_t source,
     const uint32_t* attrs, size_t attr_count, uint32_t def_style_attr, uint32_t def_style_res,
@@ -462,8 +474,9 @@ HYDROID_RES_API size_t hydroid_res_typed_array_index(const hydroid_res_typed_arr
 /* The value at `index`, into `out`, as TypedArray::Item has it: NULL if there is none, or it is
  * @null. `resolved_id`, if not NULL, is set to the resource the value is of, or 0, and `source`, if
  * not NULL, to the style or the file it is written in, or 0. 1 if the value is not NULL, else 0. A
- * text that was in the hydroid_res_attribute_set is of the array, and goes with it; all else is the
- * table's, as that of any value. */
+ * text that is written in the element itself, the hydroid_res_attribute_set or that of an XML file,
+ * is of the array, and goes with it; all else is the table's, as that of any value: a text that a
+ * reference in the element leads to, or that a style has. */
 HYDROID_RES_API int hydroid_res_typed_array_value(const hydroid_res_typed_array* array,
                                                   size_t index, hydroid_res_value* out,
                                                   uint32_t* resolved_id, uint32_t* source);
@@ -529,7 +542,8 @@ HYDROID_RES_API int hydroid_res_typed_array_theme_color(const hydroid_res_typed_
                                                         const hydroid_res_theme* theme,
                                                         uint32_t* out);
 
-/* The colors themselves, which are no part of the table, and stay until they are destroyed. */
+/* The colors themselves, which are no part of the table, and stay until they are destroyed,
+ * whatever becomes of the table. */
 typedef struct hydroid_res_color_state_list hydroid_res_color_state_list;
 
 /* Those of the resource `id`, of the value at `index` of `array`, and of the element `selector` of
@@ -561,9 +575,9 @@ hydroid_res_color_state_list_default_color(const hydroid_res_color_state_list* l
 HYDROID_RES_API int hydroid_res_color_state_list_color_for_state(
     const hydroid_res_color_state_list* list, const uint32_t* states, size_t count, uint32_t* out);
 /* The items, in the order written: the color of each, and its `*state_count` states, a negative id
- * being of one the view must not be in, and none for every state. `states` is of the list, and may
- * be NULL when there are none. 1 if there is an item at `index`; 0 if there are not so many, and
- * nothing is set. */
+ * being of one the view must not be in, and none for every state. `states` is of the list, and goes
+ * with it, and may be NULL when there are none. 1 if there is an item at `index`; 0 if there are
+ * not so many, and nothing is set. */
 HYDROID_RES_API size_t hydroid_res_color_state_list_count(const hydroid_res_color_state_list* list);
 HYDROID_RES_API int hydroid_res_color_state_list_item(const hydroid_res_color_state_list* list,
                                                       size_t index, uint32_t* color,
@@ -571,7 +585,13 @@ HYDROID_RES_API int hydroid_res_color_state_list_item(const hydroid_res_color_st
 
 /* ---- Fonts ----
  *
- * As FontFamily (hydroid/res/FontFamily.h): what res/font/x.xml or res/font/x.ttf names. */
+ * As FontFamily (hydroid/res/FontFamily.h): what res/font/x.xml or res/font/x.ttf names. It does
+ * not change, and the functions that take a const one may be called from any thread at any time,
+ * but not while the table changes. The `source` of a font is the table's, and is read there each
+ * time: once one of the hydroid_res_table_add_ functions has been called on the table, whether it
+ * loaded or not, or the table is gone, only hydroid_res_font_family_destroy may be called on the
+ * family. Every other string is of the family, and one that was read before stays until the family
+ * is destroyed. */
 typedef struct hydroid_res_font_family hydroid_res_font_family;
 
 typedef struct hydroid_res_font {
@@ -579,6 +599,11 @@ typedef struct hydroid_res_font {
   size_t path_length;
   const char* source; /* as of a hydroid_res_value that is a FILE; NULL for a path that is a text */
   size_t source_length;
+  /* The resource the file is of, the last that a reference led to, or 0 for a path that is a text.
+   * Its high byte is the package whose res/ folder has `source`, and, until the generation changes,
+   * hydroid_res_resources_value gives the FILE it is, with the `inlined` of what an <aapt:attr>
+   * holds. */
+  uint32_t id;
   int32_t weight; /* 400, 700, ..., or -1 for what the file says */
   int32_t italic; /* 0 or 1, or -1 for what the file says */
   int32_t ttc_index;
@@ -599,8 +624,7 @@ typedef struct hydroid_res_font_provider {
 } hydroid_res_font_provider;
 
 /* Those of the resource `id`, into `out`. 1 if it has any; 0 if not, and -1 if there was no memory
- * for them, and `out` is NULL. `generation` is as hydroid_res_resources_value has it. A `source` is
- * the table's, all else is of the hydroid_res_font_family, and goes with it. */
+ * for them, and `out` is NULL. `generation` is as hydroid_res_resources_value has it. */
 HYDROID_RES_API int hydroid_res_resources_font_family(const hydroid_res_resources* resources,
                                                       uint32_t id, hydroid_res_font_family** out,
                                                       uint32_t* generation);
