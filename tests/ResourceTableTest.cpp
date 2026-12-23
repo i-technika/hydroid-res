@@ -269,7 +269,8 @@ TEST(ResourceTable, DeepTagsInStrings) {
     const Value& s = valueOf(table, "com.example:string/s");
     ASSERT_EQ(s.kind(), ValueKind::StyledString);
     const StyledString& styled = p.styledStrings[s.index()];
-    EXPECT_TRUE(styled.text == std::string(depth, 'x'));
+    // The longer is too large for an APK, its spans as they were (#385).
+    EXPECT_TRUE(styled.text == (depth > 32767 ? "STRING_TOO_LARGE" : std::string(depth, 'x')));
     ASSERT_EQ(styled.spans.size(), depth);
     size_t wrong = 0;
     for (uint32_t i = 0; i < depth; i++) {
