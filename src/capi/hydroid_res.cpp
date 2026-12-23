@@ -188,7 +188,7 @@ int giveNode(const res::XmlNode& node, hydroid_res_xml_node* out) {
   return 1;
 }
 
-// `s` is a whole string of the table, or an empty one.
+// `s` is a whole string, which ends with a NUL, of the table or of a font family, or an empty one.
 void setString(const char*& data, size_t& length, std::string_view s) {
   data = s.empty() ? "" : s.data();
   length = s.size();
