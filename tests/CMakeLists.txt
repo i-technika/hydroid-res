@@ -78,6 +78,11 @@ target_compile_definitions(hydroid-res-tests PRIVATE
 if(HYDROID_RES_REQUIRE_LOCALE_TESTS)
   target_compile_definitions(hydroid-res-tests PRIVATE HYDROID_REQUIRE_LOCALE_TESTS)
 endif()
+if(TARGET hydroid-rc)
+  # For Hrt.MadeByHydroidRcAloneIsTheSame, which runs it.
+  add_dependencies(hydroid-res-tests hydroid-rc)
+  target_compile_definitions(hydroid-res-tests PRIVATE HYDROID_RC="$<TARGET_FILE:hydroid-rc>")
+endif()
 hydroid_set_warnings(hydroid-res-tests)
 
 gtest_discover_tests(hydroid-res-tests DISCOVERY_MODE PRE_TEST)
@@ -220,6 +225,12 @@ if(TARGET hydroid-rc)
       "-DTABLE_GOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/table.txt"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-hrt"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcHrt.cmake)
+  # It makes a library and an app that uses it, with the packages that -I gives (#428).
+  add_test(NAME HydroidRc.CompilesLibraries
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-packages"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcPackages.cmake)
   # It writes nothing but what it is asked for, also when several run at once, and says what is
   # wrong with what it is asked for (#407 to #412, #423, #424).
   add_test(NAME HydroidRc.WritesOnlyItsOwnFiles
