@@ -19,7 +19,8 @@
 //     an Int. One of no such namespace is read as any literal, but for an enum or a flag. What
 //     reads as none is a String, of which only the \-escapes are read: its quotes and whitespace
 //     stay. Where the attribute takes a string, a dimension or a fraction that aapt2 takes and
-//     hydroid does not, as "3e12dp" or "1e39%" (ValueParser.h), is one too, without a word.
+//     hydroid does not, as "3e12dp" or "1e39%" (ValueParser.h), is one too, without a word. All
+//     after a \u0000 of a String is NUL (Package::strings).
 //   - The attributes of an element are in the order of their ids, then those with none.
 //   - Comments are gone, the attributes and the xmlns of tools: too, and text that is whitespace
 //     alone. Of other text, what whitespace it starts or ends with is one space.

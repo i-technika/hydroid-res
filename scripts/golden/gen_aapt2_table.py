@@ -112,9 +112,11 @@ def layout(attributes, body=None):
 
 # What a case has in place of a long run of one character, in its files and in the dumps of them, for
 # the golden file to stay small: the most bytes a string of an APK can have, 32,767, one more, and
-# as many U+1F600, of 6 bytes each there, as fit, which leaves room for one byte.
+# as many U+1F600, of 6 bytes each there, as fit, which leaves room for one byte. With a NUL before
+# them, all of those bytes are NUL.
 RUNS = {"{a*32767}": "a" * 32767, "{b*32768}": "b" * 32768, "{c*32768}": "c" * 32768,
-        "{d*32768}": "d" * 32768, "{space*32768}": " " * 32768, "{U+1F600*5461}": "\U0001f600" * 5461}
+        "{d*32768}": "d" * 32768, "{space*32768}": " " * 32768, "{U+1F600*5461}": "\U0001f600" * 5461,
+        "{NUL*32767}": "\0" * 32767}
 # The error aapt2 prints for a string over that, which it writes as STRING_TOO_LARGE, and goes on.
 TOO_LARGE = "string too large to encode using UTF-8 written instead as 'STRING_TOO_LARGE'"
 
@@ -2469,6 +2471,30 @@ CASES = {
     "too-large-before-error": {"xml/a.xml": "<a x='{b*32768}'/>", "xml/b.xml": "<a x='@string/missing'/>"},
     "too-large-in-file-of-error": {"xml/a.xml": "<a x='{b*32768}' y='@string/missing'/>",
                                    **values("<string name='s'>{b*32768}</string>")},
+    # Of a string with a \u0000, aapt2 writes NULs after the first, one for each byte in Java's
+    # UTF-8 (#396). The dumps show the bytes that resources.arsc and the XML files have.
+    "nul-string": values("<string name='first'>\\u0000ab</string><string name='last'>ab\\u0000</string>"
+                         "<string name='only'>\\u0000</string><string name='twice'>a\\u0000b\\u0000c</string>"
+                         "<string name='before2'>x\\u0000éz</string><string name='before3'>x\\u0000가z</string>"
+                         "<string name='before6'>x\\u0000😀z</string><string name='after6'>😀x\\u0000y😀</string>"
+                         "<string name='alike'>x\\u0000y</string><string name='alike2'>x\\u0000z</string>"
+                         "<string name='quoted'>\"a  \\u0000  b\"</string><string name='ref'>@string/first</string>"),
+    "nul-styled": values("<string name='s'>ab\\u0000c<b>d\\u0000e</b>f</string><string name='t'>a<b>b</b>\\u0000😀<i>c</i></string>"
+                         "<string name='u'>a<annotation k='v\\u0000w'>b</annotation></string>"),
+    "nul-items": values("<string-array name='a'><item>a\\u0000b</item><item>a\\u0000b<i>c</i></item></string-array>"
+                        "<plurals name='p'><item quantity='other'>p\\u0000가</item></plurals>"
+                        "<attr name='t' format='string'/><attr name='any'/>"
+                        "<style name='S'><item name='t'>s\\u0000t</item><item name='any'>1\\u0000</item></style>"
+                        "<item name='i' type='string'>i\\u0000j</item><item name='d' type='drawable'>d\\u0000e</item>"),
+    "nul-most": values("<string name='most'>\\u0000{U+1F600*5461}</string>"
+                       "<string name='more'>a\\u0000{U+1F600*5461}</string>"),
+    # Only an attribute's value has its escapes read. Not one with more than ASCII after the NUL,
+    # of which `aapt2 dump xmltree` prints "": the UTF-16 length written is not that of the NULs.
+    "nul-xml": {
+        "xml/a.xml": f"<a {AUTO} xmlns:p='urn:\\u0000p' a='\\u0000ab' b='ab\\u0000' c='a\\u0000b\\u0000c'"
+                     " d='\\u0000' e='é\\u0000z' app:t='t\\u0000u' p:f='1'>a\\u0000b<b>\\u0000</b></a>",
+        **values("<attr name='t' format='string'/>")},
+    "nul-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='x'><b y='a\\u0000b'/></aapt:attr>")},
 }
 
 

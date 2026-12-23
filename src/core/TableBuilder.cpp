@@ -79,6 +79,16 @@ std::string tooLargeMessage(const std::string& s, const std::string& what) {
          std::to_string(kMaxPooledBytes);
 }
 
+// `s` as a pool of an APK has it: aapt2 copies it up to its first NUL, and every byte it has room
+// for after that stays NUL, 6 for a code point past U+FFFF (#396). Only a \u0000 makes one.
+void clearAfterNul(std::string& s) {
+  const size_t nul = s.find('\0');
+  if (nul == std::string::npos) return;
+  const size_t cleared = pooledBytes(s.substr(nul));
+  s.resize(nul);
+  s.append(cleared, '\0');
+}
+
 std::string nameOf(ResType type, const std::string& entry) {
   return std::string(toString(type)) + "/" + entry;
 }
@@ -1540,13 +1550,17 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
       entry.name = kTooLarge;
     }
   }
-  const auto replaceTooLarge = [](std::string& s) {
-    if (isTooLarge(s)) s = std::string(kTooLarge);
+  const auto writeToPool = [](std::string& s) {
+    if (isTooLarge(s)) {
+      s = std::string(kTooLarge);
+    } else {
+      clearAfterNul(s);
+    }
   };
-  for (std::string& s : package.strings) replaceTooLarge(s);
+  for (std::string& s : package.strings) writeToPool(s);
   for (StyledString& s : package.styledStrings) {
-    replaceTooLarge(s.text);
-    for (Span& span : s.spans) replaceTooLarge(span.name);
+    writeToPool(s.text);
+    for (Span& span : s.spans) writeToPool(span.name);
   }
   return package;
 }
