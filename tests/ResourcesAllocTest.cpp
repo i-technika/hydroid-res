@@ -269,7 +269,7 @@ void writeStyleChain(const TempDir& dir, int count) {
 }
 
 // A style at the end of a long chain of parents takes memory by the length of the chain, not by its
-// square, as each of them kept with all it inherits would: 192 MB of this one (#415).
+// square, as each of them kept with all it inherits would: 257 MB of this one (#415).
 TEST(ResourcesAllocations, AStyleOfALongChainTakesMemoryByItsLength) {
   constexpr int kStyles = 4000;
   TempDir dir;
