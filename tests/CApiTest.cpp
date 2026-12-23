@@ -4,8 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -782,11 +784,11 @@ TEST(CApi, GivesWhatAThemeGives) {
   hydroid_res_value v{};
   uint32_t id = 1;
   uint32_t generation = 0xdead;
-  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), &v, &id, nullptr), 0);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), 1, &v, &id, nullptr), 0);
   EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
   EXPECT_EQ(id, 0u);
   EXPECT_EQ(hydroid_res_theme_apply_style(t.theme, app.id("@style/T"), 0), 1);
-  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), &v, &id, &generation), 1);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), 1, &v, &id, &generation), 1);
   EXPECT_EQ(v.kind, HYDROID_RES_VALUE_COLOR);
   EXPECT_EQ(v.data, 0xffff0000u);
   EXPECT_EQ(id, app.id("@color/red"));
@@ -795,24 +797,183 @@ TEST(CApi, GivesWhatAThemeGives) {
   CTheme copy(hydroid_res_theme_copy(t.theme));
   ASSERT_NE(copy.theme, nullptr);
   EXPECT_EQ(hydroid_res_theme_apply_style(copy.theme, app.id("@style/More"), 1), 1);
-  EXPECT_EQ(hydroid_res_theme_value(copy.theme, app.id("@attr/a"), &v, nullptr, nullptr), 1);
+  EXPECT_EQ(hydroid_res_theme_value(copy.theme, app.id("@attr/a"), 1, &v, nullptr, nullptr), 1);
   EXPECT_EQ(text(v), "text");
-  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), &v, nullptr, nullptr), 1);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), 1, &v, nullptr, nullptr), 1);
   EXPECT_EQ(v.kind, HYDROID_RES_VALUE_COLOR);
-  EXPECT_EQ(hydroid_res_theme_value(copy.theme, app.id("@attr/d"), &v, &id, nullptr), 1);
+  EXPECT_EQ(hydroid_res_theme_value(copy.theme, app.id("@attr/d"), 1, &v, &id, nullptr), 1);
   EXPECT_EQ(v.data, 1u);
   EXPECT_EQ(id, 0u);
 
   // One the device has no value of yet.
   EXPECT_EQ(hydroid_res_theme_apply_style(t.theme, app.id("@style/Land"), 0), 0);
-  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/c"), &v, nullptr, nullptr), 0);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/c"), 1, &v, nullptr, nullptr), 0);
   hydroid_res_config device{};
   device.orientation = 2;
   ASSERT_EQ(hydroid_res_resources_set_configuration(r.resources, &device, nullptr, 0), 1);
-  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/c"), &v, nullptr, nullptr), 1);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/c"), 1, &v, nullptr, nullptr), 1);
   EXPECT_EQ(v.data, 7u);
   EXPECT_EQ(hydroid_res_theme_clear(t.theme), 1);
-  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), &v, nullptr, nullptr), 0);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), 1, &v, nullptr, nullptr), 0);
+}
+
+TEST(CApi, KeepsTheReferenceAThemeGives) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><attr name='a'/><attr name='b'/><attr name='gone'/><attr name='text'/>"
+            "<string name='s'>text</string><string name='alias'>@string/s</string>"
+            "<style name='T'><item name='a'>?attr/b</item><item name='b'>@string/alias</item>"
+            "<item name='gone'>@string/land</item><item name='text'>own</item></style>"
+            "</resources>");
+  dir.write("values-land/v.xml", "<resources><string name='land'>l</string></resources>");
+  CTable table;
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, dir.path().u8string().c_str(), "com.example",
+                                          0x7f),
+            1)
+      << hydroid_res_table_error(table.table);
+  const auto idOf = [&](const char* name) {
+    return hydroid_res_table_find(table.table, name, "com.example");
+  };
+  CResources r(table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  ASSERT_EQ(hydroid_res_theme_apply_style(t.theme, idOf("@style/T"), 0), 1);
+
+  // ?attr/b is followed either way.
+  hydroid_res_value v{};
+  uint32_t id = 1;
+  uint32_t generation = 0xdead;
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, idOf("@attr/a"), 0, &v, &id, &generation), 1);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_REFERENCE);
+  EXPECT_EQ(v.data, idOf("@string/alias"));
+  EXPECT_EQ(id, 0u);
+  EXPECT_EQ(generation, generationOf(r.resources));
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, idOf("@attr/a"), 1, &v, &id, nullptr), 1);
+  EXPECT_EQ(text(v), "text");
+  EXPECT_EQ(id, idOf("@string/s"));
+  // Any number but 0 follows.
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, idOf("@attr/a"), -1, &v, nullptr, nullptr), 1);
+  EXPECT_EQ(text(v), "text");
+
+  // What leads to nothing is there as it is.
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, idOf("@attr/gone"), 0, &v, nullptr, nullptr), 1);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_REFERENCE);
+  EXPECT_EQ(v.data, idOf("@string/land"));
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, idOf("@attr/gone"), 1, &v, &id, nullptr), 0);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
+
+  id = 1;
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, idOf("@attr/text"), 0, &v, &id, nullptr), 1);
+  EXPECT_EQ(text(v), "own");
+  EXPECT_EQ(id, 0u);
+  id = 1;
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, 0x7f01ffff, 0, &v, &id, nullptr), 0);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
+  EXPECT_EQ(id, 0u);
+}
+
+TEST(CApi, GivesTheAttributesOfAStyleable) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><attr name='a'/><attr name='b'/><attr name='c'/><color name='red'>#f00"
+            "</color><style name='S'><item name='a'>1</item><item name='c'>3</item></style>"
+            "<array name='list'><item>1</item></array>"
+            "<declare-styleable name='View'><attr name='c'/><attr name='a'/><attr name='b'/>"
+            "</declare-styleable><declare-styleable name='Empty'/>"
+            "<item type='styleable' name='alias'>@color/red</item></resources>");
+  dir.write("values-land/v.xml",
+            "<resources><declare-styleable name='Land'><attr name='b'/></declare-styleable>"
+            "<item type='styleable' name='View'>@null</item></resources>");
+  CTable table;
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, dir.path().u8string().c_str(), "com.example",
+                                          0x7f),
+            1)
+      << hydroid_res_table_error(table.table);
+  const auto idOf = [&](const char* name) {
+    const uint32_t found = hydroid_res_table_find(table.table, name, "com.example");
+    EXPECT_NE(found, 0u) << name;
+    return found;
+  };
+
+  // Its other value, of values-land/, is no list.
+  const uint32_t* attrs = nullptr;
+  size_t count = 5;
+  ASSERT_EQ(hydroid_res_table_styleable(table.table, idOf("@styleable/View"), &attrs, &count), 1);
+  EXPECT_EQ(std::vector<uint32_t>(attrs, attrs + count),
+            (std::vector<uint32_t>{idOf("@attr/c"), idOf("@attr/a"), idOf("@attr/b")}));
+
+  // It goes on to the attributes of a view as it is.
+  CResources r(table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  const CTypedArray a(hydroid_res_obtain_styled_attributes(t.theme, nullptr, attrs, count, 0,
+                                                           idOf("@style/S"), nullptr));
+  ASSERT_NE(a.array, nullptr);
+  ASSERT_EQ(hydroid_res_typed_array_length(a.array), 3u);
+  int32_t i = 0;
+  EXPECT_EQ(hydroid_res_typed_array_int(a.array, 0, &i), 1);
+  EXPECT_EQ(i, 3);
+  EXPECT_EQ(hydroid_res_typed_array_int(a.array, 1, &i), 1);
+  EXPECT_EQ(i, 1);
+  EXPECT_EQ(hydroid_res_typed_array_int(a.array, 2, &i), 0);
+
+  // One of a folder of another configuration, which the device need not match.
+  ASSERT_EQ(hydroid_res_table_styleable(table.table, idOf("@styleable/Land"), &attrs, &count), 1);
+  ASSERT_EQ(count, 1u);
+  EXPECT_EQ(attrs[0], idOf("@attr/b"));
+
+  count = 5;
+  EXPECT_EQ(hydroid_res_table_styleable(table.table, idOf("@styleable/Empty"), &attrs, &count), 1);
+  EXPECT_EQ(count, 0u);
+  const CTypedArray empty(
+      hydroid_res_obtain_styled_attributes(t.theme, nullptr, attrs, count, 0, 0, nullptr));
+  ASSERT_NE(empty.array, nullptr);
+  EXPECT_EQ(hydroid_res_typed_array_length(empty.array), 0u);
+
+  // Other resources, a styleable that is a reference, and ids the table does not have.
+  const uint32_t view = idOf("@styleable/View");
+  for (const uint32_t id : {idOf("@attr/a"), idOf("@array/list"), idOf("@style/S"),
+                            idOf("@color/red"), idOf("@styleable/alias"), 0u, view + 0x100,
+                            view + 0x100000, view - 0x01000000, 0xffffffffu}) {
+    SCOPED_TRACE(id);
+    attrs = &view;
+    count = 5;
+    EXPECT_EQ(hydroid_res_table_styleable(table.table, id, &attrs, &count), 0);
+    EXPECT_EQ(attrs, nullptr);
+    EXPECT_EQ(count, 0u);
+  }
+}
+
+TEST(CApi, GivesTheStyleablesOfEachPackage) {
+  TempDir app;
+  app.write("values/v.xml",
+            "<resources><attr name='a'/><declare-styleable name='View'><attr name='a'/>"
+            "</declare-styleable></resources>");
+  TempDir library;
+  library.write("values/v.xml",
+                "<resources><attr name='x'/><attr name='y'/><declare-styleable name='View'>"
+                "<attr name='y'/><attr name='x'/></declare-styleable></resources>");
+  CTable table;
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, library.path().u8string().c_str(),
+                                          "com.example.library", 0x30),
+            1)
+      << hydroid_res_table_error(table.table);
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, app.path().u8string().c_str(), "com.example",
+                                          0x7f),
+            1)
+      << hydroid_res_table_error(table.table);
+  const auto attrsOf = [&](const char* package) {
+    const uint32_t id = hydroid_res_table_find(table.table, "@styleable/View", package);
+    const uint32_t* attrs = nullptr;
+    size_t count = 0;
+    EXPECT_EQ(hydroid_res_table_styleable(table.table, id, &attrs, &count), 1) << package;
+    return std::vector<uint32_t>(attrs, attrs + count);
+  };
+  const auto idOf = [&](const char* name) {
+    return hydroid_res_table_find(table.table, name, nullptr);
+  };
+  EXPECT_EQ(attrsOf("com.example.library"),
+            (std::vector<uint32_t>{idOf("com.example.library:attr/y"),
+                                   idOf("com.example.library:attr/x")}));
+  EXPECT_EQ(attrsOf("com.example"), std::vector<uint32_t>{idOf("com.example:attr/a")});
 }
 
 TEST(CApi, GivesTheAttributesOfAView) {
@@ -909,6 +1070,165 @@ TEST(CApi, GivesTheAttributesOfAView) {
       hydroid_res_obtain_styled_attributes(t.theme, nullptr, nullptr, 0, 0, 0, nullptr));
   ASSERT_NE(empty.array, nullptr);
   EXPECT_EQ(hydroid_res_typed_array_length(empty.array), 0u);
+}
+
+TEST(CApi, TakesNoKindThatIsNone) {
+  const ThemedApp app;
+  CResources r(app.table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  hydroid_res_attribute attribute{};
+  attribute.attr = app.id("@attr/b");
+  hydroid_res_attribute_set set{};
+  set.attributes = &attribute;
+  set.count = 1;
+  const auto obtain = [&] {
+    return hydroid_res_obtain_styled_attributes(t.theme, &set, &attribute.attr, 1, 0, 0, nullptr);
+  };
+  {
+    const CTypedArray a(obtain());
+    ASSERT_NE(a.array, nullptr);
+  }
+  // As C may set it, which C++ may not by a cast.
+  for (const uint32_t number : {19u, 32u, 0x7f7f7f7fu, 0xffffffffu}) {
+    SCOPED_TRACE(number);
+    static_assert(sizeof number == sizeof attribute.value.kind);
+    std::memcpy(&attribute.value.kind, &number, sizeof number);
+    EXPECT_EQ(CTypedArray(obtain()).array, nullptr);
+    attribute.value.kind = HYDROID_RES_VALUE_NULL;
+    std::memcpy(&set.style.kind, &number, sizeof number);
+    EXPECT_EQ(CTypedArray(obtain()).array, nullptr);
+    set.style.kind = HYDROID_RES_VALUE_NULL;
+  }
+}
+
+TEST(CApi, TakesAFormatThatIsNoneForTheUsualOne) {
+  const ThemedApp app;
+  CResources r(app.table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  struct Case {
+    hydroid_res_value_kind kind;
+    uint8_t given;
+    uint8_t format;
+  };
+  for (const Case& c :
+       {Case{HYDROID_RES_VALUE_INT, 0, 16}, Case{HYDROID_RES_VALUE_INT, 15, 16},
+        Case{HYDROID_RES_VALUE_INT, 16, 16}, Case{HYDROID_RES_VALUE_INT, 17, 17},
+        Case{HYDROID_RES_VALUE_INT, 18, 16}, Case{HYDROID_RES_VALUE_INT, 28, 16},
+        Case{HYDROID_RES_VALUE_COLOR, 0, 28}, Case{HYDROID_RES_VALUE_COLOR, 27, 28},
+        Case{HYDROID_RES_VALUE_COLOR, 28, 28}, Case{HYDROID_RES_VALUE_COLOR, 29, 29},
+        Case{HYDROID_RES_VALUE_COLOR, 31, 31}, Case{HYDROID_RES_VALUE_COLOR, 32, 28},
+        Case{HYDROID_RES_VALUE_COLOR, 255, 28}}) {
+    SCOPED_TRACE(testing::Message() << c.kind << " " << int{c.given});
+    hydroid_res_attribute attribute{};
+    attribute.attr = app.id("@attr/b");
+    attribute.value.kind = c.kind;
+    attribute.value.data = 0xff123456;
+    attribute.value.format = c.given;
+    hydroid_res_attribute_set set{};
+    set.attributes = &attribute;
+    set.count = 1;
+    const CTypedArray a(
+        hydroid_res_obtain_styled_attributes(t.theme, &set, &attribute.attr, 1, 0, 0, nullptr));
+    ASSERT_NE(a.array, nullptr);
+    hydroid_res_value v{};
+    EXPECT_EQ(hydroid_res_typed_array_value(a.array, 0, &v, nullptr, nullptr), 1);
+    EXPECT_EQ(v.kind, c.kind);
+    EXPECT_EQ(v.data, 0xff123456u);
+    EXPECT_EQ(v.format, c.format);
+  }
+}
+
+TEST(CApi, HasNoValuePastTheEndOfAnArray) {
+  const ThemedApp app;
+  CResources r(app.table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  const uint32_t attr = app.id("@attr/b");
+  // Of a theme with no style, so with no value; with one; and of no attribute.
+  const CTypedArray none(
+      hydroid_res_obtain_styled_attributes(t.theme, nullptr, &attr, 1, 0, 0, nullptr));
+  ASSERT_EQ(hydroid_res_theme_apply_style(t.theme, app.id("@style/T"), 0), 1);
+  const CTypedArray one(
+      hydroid_res_obtain_styled_attributes(t.theme, nullptr, &attr, 1, 0, 0, nullptr));
+  const CTypedArray empty(
+      hydroid_res_obtain_styled_attributes(t.theme, nullptr, nullptr, 0, 0, 0, nullptr));
+  ASSERT_NE(none.array, nullptr);
+  ASSERT_NE(one.array, nullptr);
+  ASSERT_NE(empty.array, nullptr);
+
+  EXPECT_EQ(hydroid_res_typed_array_index_count(none.array), 0u);
+  EXPECT_EQ(hydroid_res_typed_array_index(none.array, 0), 1u);
+  EXPECT_EQ(hydroid_res_typed_array_index(one.array, 0), 0u);
+  EXPECT_EQ(hydroid_res_typed_array_index(one.array, 1), 1u);
+  EXPECT_EQ(hydroid_res_typed_array_index(one.array, SIZE_MAX), 1u);
+  EXPECT_EQ(hydroid_res_typed_array_index(empty.array, 0), 0u);
+
+  const hydroid_res_display_metrics m = {1, 1, 160};
+  for (const auto& [array, index] :
+       {std::pair<const hydroid_res_typed_array*, size_t>{one.array, 1},
+        {one.array, SIZE_MAX},
+        {empty.array, 0}}) {
+    SCOPED_TRACE(index);
+    hydroid_res_value v{};
+    v.kind = HYDROID_RES_VALUE_INT;
+    v.data = 5;
+    uint32_t id = 5;
+    uint32_t source = 5;
+    EXPECT_EQ(hydroid_res_typed_array_value(array, index, &v, &id, &source), 0);
+    EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
+    EXPECT_EQ(v.data, 0u);
+    EXPECT_EQ(id, 0u);
+    EXPECT_EQ(source, 0u);
+    EXPECT_EQ(hydroid_res_typed_array_value(array, index, &v, nullptr, nullptr), 0);
+
+    int32_t i = 5;
+    EXPECT_EQ(hydroid_res_typed_array_int(array, index, &i), 0);
+    EXPECT_EQ(hydroid_res_typed_array_integer(array, index, &i), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_offset(array, index, &m, &i), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_size(array, index, &m, &i), 0);
+    EXPECT_EQ(hydroid_res_typed_array_layout_dimension(array, index, &m, &i), 0);
+    EXPECT_EQ(i, 5);
+    int b = 5;
+    EXPECT_EQ(hydroid_res_typed_array_bool(array, index, &b), 0);
+    EXPECT_EQ(b, 5);
+    float f = 5;
+    EXPECT_EQ(hydroid_res_typed_array_float(array, index, &f), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension(array, index, &m, &f), 0);
+    EXPECT_EQ(hydroid_res_typed_array_fraction(array, index, 1, 1, &f), 0);
+    EXPECT_EQ(f, 5.0f);
+    uint32_t color = 5;
+    EXPECT_EQ(hydroid_res_typed_array_color(array, index, &color), 0);
+    EXPECT_EQ(color, 5u);
+  }
+}
+
+// All that may be done with an array whose table has changed or gone.
+TEST(CApi, DestroysAnArrayAfterItsTable) {
+  auto app = std::make_unique<ThemedApp>();
+  auto r = std::make_unique<CResources>(app->table.table);
+  auto t = std::make_unique<CTheme>(hydroid_res_theme_create(r->resources));
+  ASSERT_EQ(hydroid_res_theme_apply_style(t->theme, app->id("@style/More"), 0), 1);
+  const uint32_t attr = app->id("@attr/b");
+  const auto obtain = [&] {
+    return hydroid_res_obtain_styled_attributes(t->theme, nullptr, &attr, 1, 0, 0, nullptr);
+  };
+  hydroid_res_typed_array* changed = obtain();
+  ASSERT_NE(changed, nullptr);
+  ASSERT_EQ(hydroid_res_table_add_package(app->table.table, app->dir.path().u8string().c_str(),
+                                          "com.example.more", 0x02),
+            1)
+      << hydroid_res_table_error(app->table.table);
+  hydroid_res_typed_array_destroy(changed);
+
+  // One made after the change has the values.
+  hydroid_res_typed_array* gone = obtain();
+  ASSERT_NE(gone, nullptr);
+  hydroid_res_value v{};
+  EXPECT_EQ(hydroid_res_typed_array_value(gone, 0, &v, nullptr, nullptr), 1);
+  EXPECT_EQ(text(v), "text");
+  t.reset();
+  r.reset();
+  app.reset();
+  hydroid_res_typed_array_destroy(gone);
 }
 
 }  // namespace
