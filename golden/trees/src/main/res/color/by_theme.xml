@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="?attr/tree_color" android:alpha="?attr/tree_alpha" />
+    <item android:state_pressed="true" android:color="?attr/tree_color" android:lStar="?attr/tree_lstar" />
+    <item android:state_focused="true" android:color="?android:attr/colorAccent" android:alpha="0.12" />
+    <item android:state_selected="true" android:color="?android:attr/textColorPrimary" />
+    <item android:color="?attr/tree_color" android:alpha="?attr/tree_alpha" android:lStar="?attr/tree_lstar" />
+</selector>

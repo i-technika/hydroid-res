@@ -42,9 +42,15 @@ struct LocaleConfig {
 // extended language (zh-yue-HK is zh, where Java has yue-HK). A <locale> without a name, a
 // language "null" to Android, or of a name with no language, the root locale, matches none of
 // the user's, and is left out. A default of no language is "und", as ResourcesImpl gives it.
+// Both attributes are read as aapt2 compiles them: with their \-escapes read ("\u0065n" is en),
+// up to a NUL one of them makes, STRING_TOO_LARGE for one too large for an APK, a name of no
+// language, and as if not there if @null or @empty. But for a reference:
+// Android resolves @string/x, which takes a table, and here it is taken for its text, a name of no
+// language. So a <locale> of one is left out, and a default of one is "und" if a <locale> has the
+// same text, or else fails, though Android may have a default then.
 // nullopt, with what and where in `errors` if given, if the file cannot be read, is no XML, has
-// another root, or has a default that is not, as written, one of the names: Android has no default
-// for an app then, and the locales without one change nothing.
+// another root, or has a default that is not, letter for letter, one of the names: but for that
+// reference, Android has no default for an app then, and the locales without one change nothing.
 HYDROID_RES_API std::optional<LocaleConfig> parseLocaleConfig(
     const std::filesystem::path& file, std::vector<Diagnostic>* errors = nullptr);
 
@@ -199,6 +205,17 @@ class Resources {
   template <typename B, std::enable_if_t<std::is_same_v<B, bool>, int> = 0>
   std::optional<ResolvedValue> getValue(ResId, B, uint32_t* = nullptr,
                                         References = References::Follow) const = delete;
+
+  // The text `id`, a <plurals>, has for `quantity`, with its references followed, as
+  // Resources.getQuantityText has it: that of the quantity the language of configuration() has
+  // for the number, by the rules of CLDR that Android has (1 is One in en and Other in ja, 2 is Few
+  // in ru), or that of Other if it has none, or one that is @empty or leads to nothing. nullopt if
+  // it has not that either, or is no <plurals>: Android follows no reference to one. A
+  // configuration of no language has every number as Other. The value is as resolve() gives it, a
+  // String or a StyledString but where a reference leads to something else, and Null for @null, of
+  // which Android makes the text "@0"; the %d in it is the caller's to fill in.
+  HYDROID_RES_API std::optional<ResolvedValue> getQuantityText(
+      ResId id, int32_t quantity, uint32_t* generation = nullptr) const;
 
   // `value`, of an item of a style, array or plurals of `package`, which is of the table, with
   // every reference followed as getValue follows them. nullopt if one leads to nothing, the

@@ -609,6 +609,11 @@ TEST(TypedArray, ReadsTexts) {
       {"2.", false, none, 2.0f},
       {"1e2", false, none, 100.0f},
       {"1 f", false, none, none},
+      {"0x1p4", false, none, 16.0f},
+      {" -0X.8P1f ", false, none, -1.0f},
+      {"0x1f", false, 31, none},
+      {"0x1.8", false, none, none},
+      {"0x1pf", false, none, none},
       {"1ff", false, none, none},
       {"f", false, none, none},
       {"1dp", false, none, none},
@@ -631,6 +636,57 @@ TEST(TypedArray, ReadsTexts) {
     const TypedArray moved = std::move(copy);
     EXPECT_EQ(moved.getString(0), std::string_view(c.text));
   }
+}
+
+// A text ends before its first NUL, as Android's String does, wherever it is from: a style, whose
+// text the table has whole (#396), or the AttributeSet, as given (#399).
+TEST(TypedArray, ReadsATextUpToItsFirstNul) {
+  struct Case {
+    const char* before;
+    std::optional<bool> boolean;
+    std::optional<int32_t> integer;
+    std::optional<float> number;
+  };
+  constexpr std::nullopt_t none = std::nullopt;
+  const std::vector<Case> cases = {
+      {"true", true, none, none}, {"1", true, 1, 1.0f},        {"12", false, 12, 12.0f},
+      {"0", false, 0, 0.0f},      {"0x1F", false, 31, none},   {"1.5", false, none, 1.5f},
+      {"x", false, none, none},   {"1.5f", false, none, 1.5f}, {"", none, none, none},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.before);
+    const std::string before = c.before;
+    const App app("<attr name='a'/><style name='S'><item name='a'>" + before +
+                  "\\u0000yz</item></style>");
+    const std::vector<ResId> attrs = {app.id("attr/a")};
+    AttributeSet set;
+    set.attributes = {app.write("a", Value::string(0), before + std::string("\0yz", 3))};
+    const TypedArray styled = obtainStyledAttributes(app.theme({"S"}), nullptr, attrs);
+    const TypedArray written = obtainStyledAttributes(Theme(app.resources), &set, attrs);
+    for (const TypedArray* array : {&styled, &written}) {
+      EXPECT_EQ(array->getString(0), std::string_view(before));
+      EXPECT_EQ(array->getBoolean(0), c.boolean);
+      EXPECT_EQ(array->getInt(0), c.integer);
+      EXPECT_EQ(array->getFloat(0), c.number);
+      EXPECT_EQ(array->getInteger(0), std::nullopt);
+      EXPECT_TRUE(array->hasValue(0));
+    }
+    EXPECT_EQ(app.show(styled[0].value), before + std::string(3, '\0'));
+  }
+
+  // One with spans, that end before the NUL or are after it.
+  const App app(
+      "<attr name='a'/><attr name='b'/>"
+      "<string name='before'>1<b>2</b>\\u00003</string>"
+      "<string name='after'>4\\u0000<b>5</b></string>"
+      "<style name='S'><item name='a'>@string/before</item><item name='b'>@string/after</item>"
+      "</style>");
+  const TypedArray array =
+      obtainStyledAttributes(app.theme({"S"}), nullptr, {app.id("attr/a"), app.id("attr/b")});
+  EXPECT_EQ(array.getString(0), "12");
+  EXPECT_EQ(array.getInt(0), 12);
+  EXPECT_EQ(array.getString(1), "4");
+  EXPECT_EQ(array.getInt(1), 4);
 }
 
 TEST(TypedArray, ConvertsEachKind) {

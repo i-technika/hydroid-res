@@ -1,10 +1,12 @@
 // hydroid-rc: compiles an Android res/ folder into a .hrt binary table.
-// Compilation lands in step 9; for now it prints a res/ folder as `aapt2 dump resources` does,
-// or the values of it that a device picks.
+// Compilation lands in step 9; for now it prints a res/ folder as `aapt2 dump resources` does, its
+// XML files as `aapt2 dump xmltree` does, or the values of it that a device picks.
 
+#include <charconv>
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +19,7 @@
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/Resources.h"
 #include "hydroid/res/Version.h"
+#include "hydroid/res/XmlTree.h"
 
 namespace {
 
@@ -24,43 +27,53 @@ namespace fs = std::filesystem;
 namespace res = hydroid::res;
 
 int usage() {
-  std::fprintf(stderr,
-               "usage: hydroid-rc --version\n"
-               "       hydroid-rc dump <res-folder> [--framework <res-folder>]\n"
-               "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
-               "       hydroid-rc pick <res-folder> <qualifiers> [--locales <tag,...>]\n"
-               "                       [--locale-config <file>] [--framework <res-folder>]\n"
-               "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
-               "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
-               "  dump  loads the folder as <package> (com.example by default), id 7f, and prints\n"
-               "        it as `aapt2 dump resources` prints an APK. The package android is the\n"
-               "        framework, which is loaded with the id 01 and its feature flags\n"
-               "  pick  loads it so too, and prints the value each resource has on the device\n"
-               "        that <qualifiers> describe as a folder name does (ko-rKR-land-xhdpi; \"\"\n"
-               "        for none), and whose languages, the most wanted first, are the BCP 47\n"
-               "        tags of --locales (ko-KR,en-US): first the locale it reads them in, then\n"
-               "        a line for each resource, with the configuration of its value. Without a\n"
-               "        version (v34) among the qualifiers, the device is of API %d; with one,\n"
-               "        of that one, even where a folder so named is of a later (night-v4)\n"
-               "    --locale-config  the app's LocaleConfig (res/xml/locales_config.xml), which\n"
-               "        the resources are given after the first device, as Android gives it, if\n"
-               "        that has more than one language: with a default locale, the devices\n"
-               "        after it may read them in more than one\n"
-               "    --framework  the res/ folder of the Android framework (framework/res), whose\n"
-               "        resources <res-folder> may name as @android:\n"
-               "    --feature-flags  the feature flags <res-folder> may name in\n"
-               "        android:featureFlag, and whether each is on, as aapt2 takes them\n"
-               "        (a.b=true,c.d:ro=false), but that one without :ro is as one with it, and\n"
-               "        @<file> is not read. Of a flag given twice the last counts. Not for the\n"
-               "        package android, which has its own\n"
-               "    --resolve  after a value that is a reference, \" -> \" and the value it leads\n"
-               "        to on the device\n"
-               "    --then  a device the same resources are then set to, of the languages of\n"
-               "        the one before, its --locales and the locale of its qualifiers, unless\n"
-               "        it names others: a language in its qualifiers, which drops the --locales\n"
-               "        before, or --locales. pick prints the lines of each device in turn,\n"
-               "        each starting with its locale\n",
-               res::kEmulatedSdkVersion);
+  std::fprintf(
+      stderr,
+      "usage: hydroid-rc --version\n"
+      "       hydroid-rc dump <res-folder> [--framework <res-folder>]\n"
+      "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
+      "       hydroid-rc xmltree <res-folder> [--file <path>]... [--min-sdk <api>]\n"
+      "                       [--framework <res-folder>]\n"
+      "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
+      "       hydroid-rc pick <res-folder> <qualifiers> [--locales <tag,...>]\n"
+      "                       [--locale-config <file>] [--framework <res-folder>]\n"
+      "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
+      "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
+      "  dump  loads the folder as <package> (com.example by default), id 7f, and prints\n"
+      "        it as `aapt2 dump resources` prints an APK. The package android is the\n"
+      "        framework, which is loaded with the id 01 and its feature flags\n"
+      "  xmltree  loads it so too, and prints its XML files as `aapt2 dump xmltree` prints\n"
+      "        them, each after a line \"# \" and its path in the APK, in the order of those\n"
+      "    --file  only the file of that path (res/layout/main.xml), with no such line\n"
+      "    --min-sdk  the app's minSdkVersion. Up to 29, and with none given, a <gradient>\n"
+      "        with no android:angle is given one of 0. Not for the package android,\n"
+      "        which has its own\n"
+      "  pick  loads it so too, and prints the value each resource has on the device\n"
+      "        that <qualifiers> describe as a folder name does (ko-rKR-land-xhdpi; \"\"\n"
+      "        for none), and whose languages, the most wanted first, are the BCP 47\n"
+      "        tags of --locales (ko-KR,en-US): first the locale it reads them in, then\n"
+      "        a line for each resource, with the configuration of its value. Without a\n"
+      "        version (v34) among the qualifiers, the device is of API %d; with one,\n"
+      "        of that one, even where a folder so named is of a later (night-v4)\n"
+      "    --locale-config  the app's LocaleConfig (res/xml/locales_config.xml), which\n"
+      "        the resources are given after the first device, as Android gives it, if\n"
+      "        that has more than one language: with a default locale, the devices\n"
+      "        after it may read them in more than one\n"
+      "    --framework  the res/ folder of the Android framework (framework/res), whose\n"
+      "        resources <res-folder> may name as @android:\n"
+      "    --feature-flags  the feature flags <res-folder> may name in\n"
+      "        android:featureFlag, and whether each is on, as aapt2 takes them\n"
+      "        (a.b=true,c.d:ro=false), but that one without :ro is as one with it, and\n"
+      "        @<file> is not read. Of a flag given twice the last counts. Not for the\n"
+      "        package android, which has its own\n"
+      "    --resolve  after a value that is a reference, \" -> \" and the value it leads\n"
+      "        to on the device\n"
+      "    --then  a device the same resources are then set to, of the languages of\n"
+      "        the one before, its --locales and the locale of its qualifiers, unless\n"
+      "        it names others: a language in its qualifiers, which drops the --locales\n"
+      "        before, or --locales. pick prints the lines of each device in turn,\n"
+      "        each starting with its locale\n",
+      res::kEmulatedSdkVersion);
   return 2;
 }
 
@@ -99,7 +112,9 @@ bool addFeatureFlags(Input& input, const std::vector<fs::path>& args) {
   return true;
 }
 
-// The table of `input`, whose last package is that of its folder.
+// The table of `input`, whose last package is that of its folder. What there is to tell of the
+// folders goes to stderr, of one that loads too: its strings too large for an APK, which aapt2
+// prints as errors too, and goes on.
 std::optional<res::ResourceTable> load(const Input& input) {
   res::ResourceTable table;
   std::vector<res::Diagnostic> errors;
@@ -110,10 +125,8 @@ std::optional<res::ResourceTable> load(const Input& input) {
                  : table.addPackage(input.folder, input.package, res::kAppPackageId, input.options,
                                     &errors);
   }
-  if (!loaded) {
-    for (const res::Diagnostic& e : errors) std::cerr << "error: " << e << '\n';
-    return std::nullopt;
-  }
+  for (const res::Diagnostic& e : errors) std::cerr << "error: " << e << '\n';
+  if (!loaded) return std::nullopt;
   return table;
 }
 
@@ -121,6 +134,39 @@ int dump(const Input& input) {
   const std::optional<res::ResourceTable> table = load(input);
   if (!table) return 1;
   res::dump(std::cout, table->packages().back());
+  return 0;
+}
+
+// Prints the XML files of `files`, by their paths in the APK, or if it is empty all of them.
+int xmltree(const Input& input, const std::vector<std::string>& files) {
+  const std::optional<res::ResourceTable> table = load(input);
+  if (!table) return 1;
+  const res::Package& package = table->packages().back();
+  std::map<std::string_view, res::XmlNode> trees;
+  for (const res::TypeTable& type : package.types) {
+    for (const res::Entry& entry : type.entries) {
+      for (const res::Candidate& candidate : entry.candidates) {
+        if (const res::XmlNode root = res::xmlRoot(package, candidate.value)) {
+          trees.emplace(package.files[candidate.value.index()].path, root);
+        }
+      }
+    }
+  }
+  if (files.empty()) {
+    for (const auto& [path, root] : trees) {
+      std::cout << "# " << path << '\n';
+      res::dump(std::cout, root);
+    }
+    return 0;
+  }
+  for (const std::string& file : files) {
+    const auto found = trees.find(file);
+    if (found == trees.end()) {
+      std::cerr << "error: no XML file " << file << '\n';
+      return 1;
+    }
+    res::dump(std::cout, found->second);
+  }
   return 0;
 }
 
@@ -259,7 +305,10 @@ int run(const std::vector<fs::path>& args) {
     std::printf("hydroid-rc %s\n", res::version());
     return 0;
   }
-  if (args.size() >= 3 && args[1] == "dump") {
+  if (args.size() >= 3 && (args[1] == "dump" || args[1] == "xmltree")) {
+    const bool trees = args[1] == "xmltree";
+    std::vector<std::string> files;
+    std::optional<int> minSdk;
     Input input;
     input.folder = args[2];
     std::optional<std::string> package;
@@ -275,18 +324,40 @@ int run(const std::vector<fs::path>& args) {
         featureFlags.push_back(args[++i]);
         continue;
       }
-      if (package) return usage();
       try {
-        package = utf8(args[i]);
+        if (trees && args[i] == "--file") {
+          if (i + 1 == args.size()) return usage();
+          files.push_back(utf8(args[++i]));
+        } else if (trees && args[i] == "--min-sdk") {
+          if (minSdk || i + 1 == args.size()) return usage();
+          const std::string text = utf8(args[++i]);
+          int sdk = 0;
+          const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), sdk);
+          if (error != std::errc() || end != text.data() + text.size() || sdk < 1) {
+            std::cerr << "error: not an API level: " << text << '\n';
+            return 1;
+          }
+          minSdk = sdk;
+        } else {
+          if (package) return usage();
+          package = utf8(args[i]);
+        }
       } catch (const std::system_error&) {
         std::cerr << "error: the package name is not Unicode text\n";
         return 1;
       }
     }
     if (package) input.package = *package;
+    if (minSdk) {
+      if (input.package == "android") {
+        std::cerr << "error: the package android is loaded with its own minSdkVersion\n";
+        return 1;
+      }
+      input.options.minSdk = *minSdk;
+    }
     if (!addFeatureFlags(input, featureFlags)) return 1;
     // addPackage throws nothing about the folder, which it reports among its errors (#85).
-    return dump(input);
+    return trees ? xmltree(input, files) : dump(input);
   }
   if (args.size() >= 4 && args[1] == "pick") {
     // The qualifiers, then --locales, --locale-config, --framework, --feature-flags, --resolve and

@@ -13,18 +13,20 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
-| `tools/hydroid-rc/` | `res/` → `.hrt` binary table compiler; for now `hydroid-rc dump <res>` and `hydroid-rc pick <res> <qualifiers>` |
+| `tools/hydroid-rc/` | `res/` → `.hrt` binary table compiler; for now `hydroid-rc dump <res>`, `hydroid-rc pick <res> <qualifiers>` and `hydroid-rc xmltree <res>` |
 | `tests/` | GoogleTest unit and golden tests |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
 | `golden/styles/data/` | What Android's themes and `obtainStyledAttributes` gave views, dumped by the same app |
 | `golden/localeconfig/` | A second app, with a LocaleConfig and a default locale, and `data/`, what Android picked for it ([Golden data](#golden-data)) |
 | `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
+| `golden/trees/` | A fourth app, of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
 | `golden/table/res/` | A `res/` folder with every kind of value and file, for the table tests |
 | `golden/aapt2/` | What the SDK's aapt2 makes of literal values, resource folder names, strings and whole `res/` folders |
 | `golden/aosp/` | The folder names of AOSP's framework `res/`, which must all parse |
 | `scripts/golden/` | Runs the dump on a device and pulls the JSON; runs aapt2 for `golden/aapt2/` |
 | `scripts/gen_locale_data.py` | Makes `src/core/LocaleDataTables.inc`, the locale tables matching goes by, from AOSP's `libs/androidfw/LocaleDataLookup.cpp` ([Locale tables](#locale-tables)) |
+| `scripts/gen_plural_rules.py` | Makes `src/core/PluralRulesTables.inc`, the plural rules of each language, from ICU's `plurals.txt` ([Plural rules](#plural-rules)) |
 | `scripts/gen_xid_tables.py` | Makes `src/core/XidTables.inc`, the characters a resource name can have, from aapt2's `text/Unicode_data.cpp` ([Characters of resource names](#characters-of-resource-names)) |
 | `scripts/get_framework.py` | Downloads `framework/` from AOSP |
 | `docs/` | The design and roadmap, [design-and-roadmap.md](docs/design-and-roadmap.md), and its diagram |
@@ -209,9 +211,8 @@ where it was applied last, so the other comes to be before it and its values win
 - `overlaid.txt`, which `pull_golden.py` writes, lists the framework's resources in the dump that an
   overlay of the emulator gives another value: the look of a Pixel, and the colors of the
   wallpaper. Where Android gives the value of one, hydroid must give what AOSP has for it.
-- Two things are not compared: the text `getString` makes of a value that is none, "16.0dip",
-  which hydroid does not, and the color `getColor` takes from a `<selector>`, whose file hydroid
-  does not read yet (#100).
+- One thing is not compared: the text `getString` makes of a value that is none, "16.0dip", which
+  hydroid does not.
 
 ### The other golden apps
 
@@ -266,6 +267,38 @@ pseudo-locales, whether the app's count with the system's the dump does not tell
 python scripts/golden/pull_golden.py --app nolocale
 ```
 
+### Colors, fonts and plurals
+
+`golden/trees` is an app of what Android reads from XML files and plurals. Its `TreeDumpTest` dumps
+into `golden/trees/data/`, which `GoldenTreeTest` compares hydroid with:
+
+- `default.json` and `night.json`: the `ColorStateList` and the color of each of the app's colors,
+  under two themes, one of no style and none at all, and of each of the framework's `<selector>`s
+  under seven of its themes and none; what `TypedArray` gives of the elements of
+  `xml/tree_views.xml`; the framework's plain colors; and the fonts of each `<font-family>`.
+  `color/lightness.xml` has 24 colors at 22 values of `android:lStar` each.
+- `plurals.json`: the text of 166 quantities in each of over 600 locales, and that of plurals which
+  have not every quantity.
+- `overlaid.txt`: the framework's resources that the emulator gives another value, as those of its
+  wallpaper. Of a color that is of one, the test compares the states alone.
+
+Android keeps a `ColorStateList` it has read, and applies the theme to it again whenever it is asked
+for. For a few files that is not what it first gave:
+
+- An item whose color is a resource that is itself `?attr/x` is magenta at first, even if the theme
+  has `x`, and has the color of the theme from then on. An `android:alpha` or `android:lStar` that
+  is such a resource is likewise not there at first.
+- A color the theme has no value for has the alpha of its item twice from then on.
+
+Where a color of the dump has two values, the dump has both, and hydroid always gives the first
+(`ColorStateList.h`), so that nothing depends on what was asked before. To have the color of the
+theme, name `?attr/x` in the item itself. Android keeps the list only until memory is collected, so
+another dump can have the later value in other places.
+
+```sh
+python scripts/golden/pull_golden.py --app trees
+```
+
 ### What aapt2 makes
 
 The plugin (9.5.1) compiles values and most files (raw, layout, xml) with a compiler of its own,
@@ -287,7 +320,7 @@ they must be made on Windows: aapt2 writes some rows otherwise on Linux and macO
 python scripts/golden/gen_aapt2_values.py    # golden/aapt2/values.tsv
 python scripts/golden/gen_aapt2_configs.py   # golden/aapt2/configs.tsv
 python scripts/golden/gen_aapt2_strings.py   # golden/aapt2/strings.json
-python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table.txt, app_table.txt, table_cases.json, framework.tsv
+python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table*.txt, app_*.txt, table_cases.json, framework*.tsv
 ```
 
 The table files are what `aapt2 dump resources` prints of `golden/table/res`, of the golden app's
@@ -299,6 +332,12 @@ aapt2 from adding or dropping values the folder does not say. The dump of `frame
 each resource only a hash. `hydroid-rc dump <res> [--framework <res>] [<package>]` prints a folder
 the same way, from hydroid's `ResourceTable`, to compare by hand; the package `android` it loads as
 the framework. `--feature-flags` is as for `pick`.
+
+The trees are what `aapt2 dump xmltree` prints of the XML files of the same folders:
+`table_trees.txt` and `app_trees.txt` whole, those of `table_cases.json` with each case, and in
+`framework_trees.tsv` a hash of each file of the framework, which are of `android.jar`.
+`hydroid-rc xmltree <res> [--file <path>] [--min-sdk <api>] [--framework <res>] [<package>]` prints
+hydroid's the same way.
 
 On another OS the scripts stop. With `--any-host` they run anyway and write
 `build/aapt2-<os>-<cpu>/` instead of `golden/aapt2/`, to compare with the golden files.
@@ -349,10 +388,63 @@ const auto metrics = hydroid::res::DisplayMetrics::forDensity(320);
 const int height = a.getDimensionPixelSize(0, metrics).value_or(0);  // 96: 48dp in Material
 ```
 
-The attributes of an element are given as an `AttributeSet`, a list of ids and values: hydroid does
-not read layout files yet (#100). A theme follows its `Resources`: after `setConfiguration` it has
+The attributes of an element are given as an `AttributeSet`, a list of ids and values, which
+`attributeSet` makes of an element of an XML file ([XML files](#xml-files)). A theme follows its `Resources`: after `setConfiguration` it has
 the values of the new configuration, with the same styles. The C API has the same, from
 `hydroid_res_theme_create` on.
+
+## XML files
+
+Every XML file of a table is a tree from when it is loaded, as aapt2 compiles it: an attribute has
+its id and a value already, and comments and `tools:` are gone. What draws or inflates one goes
+through it with `XmlNode`:
+
+```cpp
+const hydroid::res::ResId layout = *table.find("com.example:layout/main");
+for (hydroid::res::XmlNode view = xmlRoot(resources, layout).firstElement(); view;
+     view = view.nextElement()) {
+  const hydroid::res::AttributeSet set = attributeSet(view, layout);
+  const hydroid::res::TypedArray a =
+      hydroid::res::obtainStyledAttributes(theme, &set, {minHeight}, buttonStyle);
+}
+```
+
+The attributes of `android:` have an id only when the framework is in the table. Three kinds of
+resource have what Android makes of them, too:
+
+- **Colors**, `ColorStateList.h`: `getColorStateList(theme, id)` gives the colors of a `<selector>`
+  for the states of a view, and `getColor(theme, id)` the default one, with `android:alpha`,
+  `android:lStar` and the `?attr/` of the theme. `TypedArray` has the same two of an attribute. A
+  `<gradient>` is left to what draws it, as a tree.
+- **Fonts**, `FontFamily.h`: `getFontFamily(resources, id)` gives the files, weights and slants of a
+  `<font-family>`, or the provider it asks for them. The `id` of a font says which package's `res/`
+  folder has its file.
+- **Plurals**: `Resources::getQuantityText(id, quantity)` gives the text the language has for a
+  number, with the `%d` in it left to the caller.
+
+The C API has them from `hydroid_res_resources_xml`, `hydroid_res_theme_color`,
+`hydroid_res_resources_font_family` and `hydroid_res_resources_quantity_text` on.
+
+An app whose `minSdkVersion` is 30 or higher gives it as `LoadOptions::minSdk`. For a lower one, or
+none, aapt2 writes `android:angle="0"` into a `<gradient>` that has no angle, and so does hydroid.
+The framework is loaded with one of its own, so `hydroid-rc xmltree` takes no `--min-sdk` for the
+package `android`. In C it is an option of a struct that says its own size, as a program and the
+library it runs with may not have the same options:
+
+```c
+hydroid_res_load_options options;
+memset(&options, 0, sizeof options);
+options.size = sizeof options;
+options.min_sdk = 30;
+if (!hydroid_res_table_add_package_with_options(table, "app/src/main/res", "com.example", 0x7f, &options)) {
+  fprintf(stderr, "%s", hydroid_res_table_error(table));
+}
+```
+
+Only the 1 or 0 of a `hydroid_res_table_add_` function says whether the folder loaded.
+`hydroid_res_table_error` has why it did not, but also what there is to tell of one that did: its
+strings too large for an APK, which are `STRING_TOO_LARGE` in the table, as aapt2 writes them.
+`hydroid-rc` writes those to stderr too, and goes on.
 
 ## Feature flags
 
@@ -392,6 +484,20 @@ It downloads that file from android.googlesource.com, so no test makes the table
 The `locale tables` job of the full CI makes them again and fails when they are not the file in
 the repository (#228): tables edited by hand, or a header moved to another commit without
 them.
+
+## Plural rules
+
+Which numbers are one, two, few or many in a language is by ICU's rules, which Android has of
+CLDR. `src/core/PluralRulesTables.inc` holds those of cardinal numbers as functions, made from
+AOSP's `external/icu/icu4c/source/data/misc/plurals.txt`, at the commit of `android17-release` the
+script pins, which is of another repository than the rest. With them are the codes that
+`metadata.txt`, beside it, has another language for, as `tw`, which is `ak`:
+
+```sh
+python scripts/gen_plural_rules.py
+```
+
+It is checked as the locale tables are, and `GoldenTreeTest` checks the rules against Android's.
 
 ## Characters of resource names
 

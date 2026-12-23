@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="?attr/tree_missing" />
+    <item android:color="?attr/tree_missing" android:alpha="0.5" />
+    <item android:color="#123456" android:alpha="?attr/tree_missing" />
+    <item android:color="#123456" android:lStar="?attr/tree_missing" />
+</selector>

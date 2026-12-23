@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="sans_alias" type="font">@font/sans_bold</item>
+    <item name="family_alias" type="font">@font/family</item>
+    <string name="font_query">name=Sans&amp;weight=400</string>
+    <string-array name="certs">
+        <item>certificate</item>
+    </string-array>
+</resources>

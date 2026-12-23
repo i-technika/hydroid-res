@@ -16,6 +16,9 @@ namespace hydroid::res::detail {
 namespace {
 
 constexpr std::string_view kXmlNamespace = "http://www.w3.org/XML/1998/namespace";
+constexpr std::string_view kAuto = "http://schemas.android.com/apk/res-auto";
+constexpr std::string_view kPublic = "http://schemas.android.com/apk/res/";
+constexpr std::string_view kPrivate = "http://schemas.android.com/apk/prv/res/";
 
 // The URI that xmlns:`prefix` (xmlns="" for an empty one) declares on `node` or an ancestor.
 std::optional<std::string> namespaceOf(pugi::xml_node node, std::string_view prefix) {
@@ -25,13 +28,6 @@ std::optional<std::string> namespaceOf(pugi::xml_node node, std::string_view pre
     if (pugi::xml_attribute a = node.attribute(attr.c_str())) return std::string(a.value());
   }
   return std::nullopt;
-}
-
-// The "p" of xmlns:p="", and "" of xmlns="".
-std::string_view declaredPrefix(pugi::xml_attribute declaration) {
-  const std::string_view name = declaration.name();
-  const size_t colon = name.find(':');
-  return colon == std::string_view::npos ? std::string_view() : name.substr(colon + 1);
 }
 
 // The separator aapt2's kXmlNamespaceSep gives expat, which fails on a namespace URI that has it.
@@ -82,11 +78,14 @@ struct TreeBuilder {
   XML_Parser parser;
   XmlExtent extent;
   std::unordered_map<const void*, int>* lines;
+  std::unordered_set<const void*>* afterComment;
   // The element being read, or the document before and after the root.
   pugi::xml_node node;
   // xmlns attributes for the next element, which expat reports before it.
   std::vector<std::pair<std::string, std::string>> namespaces{};
   bool inCdata = false;
+  // Whether a comment is the last thing read.
+  bool comment = false;
   // What a handler threw, which load() throws again once XML_Parse is back (#256).
   std::exception_ptr error{};
 
@@ -125,6 +124,7 @@ void XMLCALL startElement(void* data, const XML_Char* name, const XML_Char** att
     for (const auto& [attr, uri] : b.namespaces)
       appendAttribute(element, attr.c_str(), uri.c_str());
     b.namespaces.clear();
+    b.comment = false;
     for (; *attrs; attrs += 2) {
       appendAttribute(element, qualifiedName(attrs[0]).c_str(), attrs[1]);
     }
@@ -136,6 +136,7 @@ void XMLCALL startElement(void* data, const XML_Char* name, const XML_Char** att
 void XMLCALL endElement(void* data, const XML_Char*) {
   handle(data, [&](TreeBuilder& b) {
     b.node = b.node.parent();
+    b.comment = false;
     // XmlExtent::RootElement: past the root's end tag, expat reads no more.
     if (b.extent == XmlExtent::RootElement && b.node.type() == pugi::node_document) {
       XML_StopParser(b.parser, XML_FALSE);
@@ -148,7 +149,13 @@ void XMLCALL characters(void* data, const XML_Char* s, int length) {
     pugi::xml_node text = appendChild(b.node, b.inCdata ? pugi::node_cdata : pugi::node_pcdata);
     setValue(text, s, static_cast<size_t>(length));
     b.add(text);
+    if (b.comment) b.afterComment->insert(text.internal_object());
+    b.comment = false;
   });
+}
+
+void XMLCALL comment(void* data, const XML_Char*) {
+  handle(data, [](TreeBuilder& b) { b.comment = true; });
 }
 
 void XMLCALL startCdata(void* data) {
@@ -166,6 +173,7 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
   doc_.reset();
   lines_.clear();
   unclosed_.clear();
+  afterComment_.clear();
   const std::unique_ptr<XML_ParserStruct, decltype(&XML_ParserFree)> parser(
       XML_ParserCreateNS(nullptr, kNamespaceSeparator), XML_ParserFree);
   if (!parser) {
@@ -173,12 +181,13 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
     *errorLine = 0;
     return false;
   }
-  TreeBuilder builder{parser.get(), extent, &lines_, doc_};
+  TreeBuilder builder{parser.get(), extent, &lines_, &afterComment_, doc_};
   XML_SetUserData(parser.get(), &builder);
   XML_SetReturnNSTriplet(parser.get(), XML_TRUE);
   XML_SetStartNamespaceDeclHandler(parser.get(), startNamespace);
   XML_SetElementHandler(parser.get(), startElement, endElement);
   XML_SetCharacterDataHandler(parser.get(), characters);
+  XML_SetCommentHandler(parser.get(), comment);
   XML_SetCdataSectionHandler(parser.get(), startCdata, endCdata);
   // XML_Parse takes an int length, so a text past INT_MAX goes in parts.
   for (std::string_view rest = text;;) {
@@ -204,6 +213,10 @@ bool XmlDocument::load(std::string_view text, XmlExtent extent, std::string* err
 int XmlDocument::line(pugi::xml_node node) const {
   const auto it = lines_.find(node.internal_object());
   return it == lines_.end() ? 0 : it->second;
+}
+
+bool XmlDocument::isAfterComment(pugi::xml_node text) const {
+  return afterComment_.count(text.internal_object()) != 0;
 }
 
 bool XmlDocument::isUnclosed(pugi::xml_node element) const {
@@ -270,10 +283,19 @@ bool isNamespaceDeclaration(pugi::xml_attribute attr) {
   return name == "xmlns" || name.rfind("xmlns:", 0) == 0;
 }
 
+std::string_view declaredPrefix(pugi::xml_attribute declaration) {
+  const std::string_view name = declaration.name();
+  const size_t colon = name.find(':');
+  return colon == std::string_view::npos ? std::string_view() : name.substr(colon + 1);
+}
+
+std::string packageNamespace(const NamespacePackage& package) {
+  if (package.package.empty()) return std::string(kAuto);
+  return std::string(package.isPrivate ? kPrivate : kPublic) + package.package;
+}
+
 std::optional<NamespacePackage> namespacePackage(std::string_view uri) {
-  constexpr std::string_view kPublic = "http://schemas.android.com/apk/res/";
-  constexpr std::string_view kPrivate = "http://schemas.android.com/apk/prv/res/";
-  if (uri == "http://schemas.android.com/apk/res-auto") return NamespacePackage{};
+  if (uri == kAuto) return NamespacePackage{};
   for (std::string_view prefix : {kPublic, kPrivate}) {
     if (uri.size() > prefix.size() && uri.compare(0, prefix.size(), prefix) == 0) {
       return NamespacePackage{std::string(uri.substr(prefix.size())), prefix == kPrivate};

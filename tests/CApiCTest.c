@@ -32,6 +32,13 @@ int main(int argc, char** argv) {
   size_t count = 0;
   uint32_t color = 0;
   int32_t limited = 0;
+  hydroid_res_load_options options;
+  hydroid_res_xml_node root;
+  hydroid_res_xml_node child;
+  hydroid_res_xml_info info;
+  hydroid_res_color_state_list* colors = NULL;
+  hydroid_res_font_family* family = NULL;
+  hydroid_res_font font;
 
   if (argc != 2) {
     fprintf(stderr, "usage: %s <table/res>\n", argv[0]);
@@ -128,6 +135,30 @@ int main(int argc, char** argv) {
   hydroid_res_typed_array_destroy(array);
   check(hydroid_res_table_styleable(table, attrs[0], &styleable, &count) == 0, "no styleable");
   check(styleable == NULL && count == 0, "no attributes");
+
+  /* A tree, a color, the text of a quantity and a font. */
+  id = hydroid_res_table_find(table, "@layout/main", package);
+  check(hydroid_res_resources_xml(resources, id, 0, &root, NULL, NULL) == 1, "resources_xml");
+  hydroid_res_xml_node_info(root, &info);
+  check(info.is_text == 0 && info.name_length == strlen(info.name) && info.name_length > 0,
+        "the name of the root");
+  check(hydroid_res_xml_node_parent(root, &child) == 0 && child.tree == NULL, "no parent");
+  id = hydroid_res_table_find(table, "@attr/colorAttr", package);
+  check(hydroid_res_theme_color_state_list(theme, id, &colors, NULL) == 0 && colors == NULL,
+        "an attribute is no color");
+  check(hydroid_res_resources_font_family(resources, id, &family, NULL) == 0 && family == NULL,
+        "an attribute is no font");
+  id = hydroid_res_table_find(table, "@font/font", package);
+  check(hydroid_res_resources_font_family(resources, id, &family, NULL) == 1, "font_family");
+  check(hydroid_res_font_family_font(family, 0, &font) == 1, "font_family_font");
+  check(font.id == id && id != 0, "the id of a font");
+  hydroid_res_font_family_destroy(family);
+  id = hydroid_res_table_find(table, "@plurals/things", package);
+  check(hydroid_res_resources_quantity_text(resources, id, 5, &value, NULL, NULL) == 1,
+        "quantity_text");
+  check(value.string != NULL, "the text of a quantity");
+  hydroid_res_color_state_list_destroy(NULL);
+  hydroid_res_font_family_destroy(NULL);
   hydroid_res_theme_destroy(theme);
 
   hydroid_res_resources_destroy(resources);
@@ -143,6 +174,18 @@ int main(int argc, char** argv) {
                                                  "a.b=true,c.d=false") == 1,
         "add_package_with_flags");
   check(hydroid_res_table_find(table, "@string/config_order", package) != 0, "find with flags");
+  hydroid_res_table_destroy(table);
+
+  table = hydroid_res_table_create();
+  if (!table) return 1;
+  memset(&options, 0, sizeof options);
+  options.min_sdk = 24;
+  check(hydroid_res_table_add_package_with_options(table, argv[1], package, 0x7f, &options) == 0,
+        "options with no size");
+  check(strstr(hydroid_res_table_error(table), "size") != NULL, "why the options are none");
+  options.size = sizeof options;
+  check(hydroid_res_table_add_package_with_options(table, argv[1], package, 0x7f, &options) == 1,
+        "add_package_with_options");
   hydroid_res_table_destroy(table);
   return failures == 0 ? 0 : 1;
 }

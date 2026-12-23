@@ -30,19 +30,27 @@ int hexDigit(char c) {
 // rejects longer text.
 constexpr size_t kMaxFloatLength = 126;
 
-// Length of the leading number in `s`: [+-]? (digits [. digits*] | . digits) ([eE][+-]?digits)?
-// The same text strtof() would consume, minus inf/nan/hex floats. 0 if there is no number.
-size_t scanNumber(std::string_view s) {
-  size_t i = 0;
-  if (i < s.size() && (s[i] == '+' || s[i] == '-')) i++;
+// Whether `s` starts with 0x or 0X, after a sign or none.
+bool isHex(std::string_view s) {
+  if (!s.empty() && (s[0] == '+' || s[0] == '-')) s.remove_prefix(1);
+  return s.size() >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+}
+
+// Where the number whose digits, or point, start at s[i] ends: (digits [. digits*] | . digits),
+// then ([eE][+-]?digits)?, or of a `hex` one ([pP][+-]?digits)?, whose digits are decimal all the
+// same. 0 if there are no digits.
+size_t scanDigits(std::string_view s, size_t i, bool hex) {
+  const auto digit = [&](size_t at) {
+    return at < s.size() && (hex ? hexDigit(s[at]) >= 0 : isDigit(s[at]));
+  };
   size_t digits = 0;
-  while (i < s.size() && isDigit(s[i])) i++, digits++;
+  while (digit(i)) i++, digits++;
   if (i < s.size() && s[i] == '.') {
     i++;
-    while (i < s.size() && isDigit(s[i])) i++, digits++;
+    while (digit(i)) i++, digits++;
   }
   if (digits == 0) return 0;
-  if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
+  if (i < s.size() && (hex ? s[i] == 'p' || s[i] == 'P' : s[i] == 'e' || s[i] == 'E')) {
     size_t j = i + 1;
     if (j < s.size() && (s[j] == '+' || s[j] == '-')) j++;
     if (j < s.size() && isDigit(s[j])) {
@@ -53,7 +61,27 @@ size_t scanNumber(std::string_view s) {
   return i;
 }
 
-// A number scanNumber found, as digits × 10^exponent.
+// Length of the leading number in `s`, with its sign: the text strtof() would consume, minus inf
+// and nan. 0 if there is no number. The d of "0x10dp" is a digit, and the p of "0x1px" no exponent.
+size_t scanNumber(std::string_view s) {
+  const size_t start = !s.empty() && (s[0] == '+' || s[0] == '-') ? 1 : 0;
+  if (isHex(s)) {
+    if (const size_t end = scanDigits(s, start + 2, true)) return end;
+  }
+  return scanDigits(s, start, false);  // of "0xg", the 0
+}
+
+// The number [+-]?digits is, held far past the exponent of any float a text of kMaxFloatLength
+// can make.
+int64_t readExponent(std::string_view s) {
+  const bool negative = s[0] == '-';
+  if (s[0] == '+' || s[0] == '-') s.remove_prefix(1);
+  int64_t e = 0;
+  for (const char c : s) e = std::min<int64_t>(e * 10 + (c - '0'), 1000000);
+  return negative ? -e : e;
+}
+
+// A number scanNumber found, not a hex one, as digits × 10^exponent.
 struct Decimal {
   bool negative = false;
   std::string digits;  // no leading or trailing zeros; empty for 0
@@ -74,13 +102,7 @@ Decimal toDecimal(std::string_view number) {
     if (fraction) exponent--;
     if (!d.digits.empty() || number[i] != '0') d.digits += number[i];
   }
-  if (i < number.size()) {  // [eE][+-]?digits, saturated far past any float
-    bool negative = number[++i] == '-';
-    if (number[i] == '+' || number[i] == '-') i++;
-    int64_t e = 0;
-    for (; i < number.size(); i++) e = std::min<int64_t>(e * 10 + (number[i] - '0'), 1000000);
-    exponent += negative ? -e : e;
-  }
+  if (i < number.size()) exponent += readExponent(number.substr(i + 1));  // past the e
   while (!d.digits.empty() && d.digits.back() == '0') d.digits.pop_back(), exponent++;
   d.exponent = static_cast<int>(std::clamp<int64_t>(exponent, -1000000, 1000000));
   return d;
@@ -129,7 +151,7 @@ class BigUint {
   std::vector<uint32_t> limbs_;  // little-endian, no high zero limbs
 };
 
-// IEEE 754 binary formats, for rounding a decimal to float as strtof does and to double as
+// IEEE 754 binary formats, for rounding a number to float as strtof does and to double as
 // strtod does.
 template <typename F>
 struct FloatTraits;
@@ -240,6 +262,61 @@ std::optional<F> roundDecimal(const Decimal& d) {
   return sign * f;
 }
 
+// A hex number that scanNumber found, rounded as roundDecimal does: strtof takes one as exactly,
+// and reads its point by the locale as well.
+template <typename F>
+std::optional<F> roundHex(std::string_view number) {
+  using T = FloatTraits<F>;
+  const F sign = number[0] == '-' ? F{-1} : F{1};
+  size_t i = number.find_first_of("xX") + 1;
+  // |number| is significand × 2^exponent, and a little more if there are digits past those kept.
+  uint64_t significand = 0;
+  int64_t exponent = 0;
+  bool more = false;
+  bool fraction = false;
+  for (; i < number.size() && (hexDigit(number[i]) >= 0 || number[i] == '.'); i++) {
+    if (number[i] == '.') {
+      fraction = true;
+      continue;
+    }
+    const auto digit = static_cast<uint64_t>(hexDigit(number[i]));
+    if ((significand >> 60) == 0) {
+      significand = (significand << 4) | digit;
+      if (fraction) exponent -= 4;
+    } else {
+      more = more || digit != 0;
+      if (!fraction) exponent += 4;
+    }
+  }
+  if (i < number.size()) exponent += readExponent(number.substr(i + 1));  // past the p
+  if (significand == 0) return sign * F{0};
+
+  const auto bitLength = [](uint64_t v) {
+    int bits = 0;
+    for (; v != 0; v >>= 1) bits++;
+    return bits;
+  };
+  // The low bits that F has no room for: some whenever `more` is set, which takes 61 bits.
+  const int64_t drop = std::max<int64_t>(bitLength(significand) - (T::kMantissaBits + 1),
+                                         T::kMinExponent - exponent);
+  if (drop > 64) return sign * F{0};  // below half of the smallest subnormal
+  if (drop > 0) {
+    const uint64_t half = uint64_t{1} << (drop - 1);
+    const uint64_t dropped = significand & (half | (half - 1));
+    significand = drop == 64 ? 0 : significand >> drop;
+    if (dropped > half || (dropped == half && (more || (significand & 1) != 0))) significand++;
+    exponent += drop;
+  }
+  if (bitLength(significand) + exponent > std::numeric_limits<F>::max_exponent) return std::nullopt;
+  return sign * std::ldexp(static_cast<F>(significand), static_cast<int>(exponent));
+}
+
+// The number that scanNumber found, rounded to F. nullopt if it is past the largest finite F.
+template <typename F>
+std::optional<F> roundNumber(std::string_view number) {
+  return isHex(number) ? roundHex<F>(number) : roundDecimal<F>(toDecimal(number));
+}
+
 struct UnitName {
   std::string_view name;
   ValueKind kind;
@@ -294,9 +371,9 @@ constexpr uint32_t kFloatFormats = kFormatFloat | kFormatDimension | kFormatFrac
 // Whether the float `f` that `number` parsed to is within 1 of the same text read as a double,
 // which aapt2 asks of a plain float when the formats also allow something else.
 bool closeToDouble(std::string_view number, float f) {
-  // Below 2^24 a float is within half of 1 of the decimal, so only large floats are read again.
+  // Below 2^24 a float is within half of 1 of the number, so only large floats are read again.
   if (std::fabs(f) < 16777216.0f) return true;
-  std::optional<double> d = roundDecimal<double>(toDecimal(trim(number)));
+  std::optional<double> d = roundNumber<double>(trim(number));
   return d && std::fabs(static_cast<double>(f) - *d) < 1;
 }
 
@@ -378,7 +455,7 @@ std::optional<Value> parseFloatValue(std::string_view s) {
   if (s.size() > kMaxFloatLength) return std::nullopt;
   size_t n = scanNumber(s);
   if (n == 0) return std::nullopt;
-  std::optional<float> f = roundDecimal<float>(toDecimal(s.substr(0, n)));
+  std::optional<float> f = roundNumber<float>(s.substr(0, n));
   if (!f) return std::nullopt;
 
   std::string_view rest = s.substr(n);

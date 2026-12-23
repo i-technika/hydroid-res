@@ -50,4 +50,8 @@ ResName parseAttributeName(std::string_view text);
 // `error` for an unescaped apostrophe, a bad \u or text that is not UTF-8.
 std::optional<std::string> buildString(std::string_view raw, std::string* error);
 
+// The text of an attribute of an XML file that is a string, as XmlFlattener makes it of `raw`: only
+// \-escapes are read (StringBuilder's preserve_spaces), and at a bad \u it ends, with no error.
+std::string buildXmlString(std::string_view raw);
+
 }  // namespace hydroid::res::detail

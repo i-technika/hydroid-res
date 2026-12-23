@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Elements that are no item, and items that are not of the root. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <other android:color="#111" />
+    <item android:color="#222"><item android:color="#333" /></item>
+    text
+    <group>
+        <item android:color="#444" />
+    </group>
+    <item android:color="#555" android:id="@android:id/text1" android:drawable="@null" app:tree_color="#777" />
+</selector>

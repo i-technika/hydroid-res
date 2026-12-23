@@ -14,6 +14,7 @@
 
 #include "core/LocaleData.h"
 #include "core/LocalePack.h"
+#include "core/PluralRules.h"
 #include "core/ResourcesLock.h"
 #include "hydroid/res/Version.h"
 
@@ -662,6 +663,33 @@ std::optional<ResolvedValue> Resources::getValue(ResId id, uint16_t density, uin
   if (references == References::Keep || !isReference(found->value)) return found;
   const ResourcesLock::Followed followed = impl_->follow(found->value);
   return followed.broken ? std::nullopt : std::make_optional(followed.value);
+}
+
+std::optional<ResolvedValue> Resources::getQuantityText(ResId id, int32_t quantity,
+                                                        uint32_t* generation) const {
+  const std::lock_guard<std::mutex> lock(impl_->mutex);
+  impl_->syncWithTable();
+  if (generation != nullptr) *generation = impl_->generation;
+  const std::optional<ResolvedValue> found = impl_->get(id, 0);
+  if (!found || found->candidate->value.kind() != ValueKind::Plurals) return std::nullopt;
+  const Plurals& plurals = found->package->plurals[found->candidate->value.index()];
+  // AssetManager.getResourceBagText.
+  const auto text = [&](Quantity of) -> std::optional<ResolvedValue> {
+    const std::optional<Value>& value = plurals.items[static_cast<size_t>(of)];
+    if (!value) return std::nullopt;
+    ResolvedValue out{*value, found->package, 0, nullptr};
+    if (isReference(*value)) {
+      const ResourcesLock::Followed followed = impl_->follow(*value);
+      if (followed.broken) return std::nullopt;
+      out = followed.value;
+    }
+    // @null, a reference to 0, has the text "@0" there, and does not leave it to the other
+    // quantity.
+    if (out.value.kind() == ValueKind::Empty) return std::nullopt;
+    return out;
+  };
+  std::optional<ResolvedValue> out = text(detail::selectQuantity(impl_->configs.front(), quantity));
+  return out ? out : text(Quantity::Other);
 }
 
 std::optional<ResolvedValue> Resources::resolve(const Package& package, const Value& value,

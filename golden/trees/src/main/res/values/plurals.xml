@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="things">things</string>
+    <string name="things_alias">@string/things</string>
+    <plurals name="all">
+        <item quantity="zero">z</item>
+        <item quantity="one">1</item>
+        <item quantity="two">2</item>
+        <item quantity="few">f</item>
+        <item quantity="many">m</item>
+        <item quantity="other">o</item>
+    </plurals>
+    <plurals name="one_and_other">
+        <item quantity="other">%d things</item>
+        <item quantity="one">%d thing</item>
+    </plurals>
+    <plurals name="no_other">
+        <item quantity="one">one</item>
+        <item quantity="few">few</item>
+    </plurals>
+    <plurals name="references">
+        <item quantity="one">@string/things_alias</item>
+        <item quantity="two">@empty</item>
+        <item quantity="few">@null</item>
+        <item quantity="many">@android:string/ok</item>
+        <item quantity="other">?attr/tree_missing</item>
+    </plurals>
+    <plurals name="broken">
+        <item quantity="one">@string/land_only</item>
+        <item quantity="other">other</item>
+    </plurals>
+    <plurals name="styled">
+        <item quantity="one"><b>one</b> thing</item>
+        <item quantity="other">\u0020<i>%d</i> \'things\'</item>
+    </plurals>
+    <plurals name="empty_text">
+        <item quantity="one"></item>
+        <item quantity="other">other</item>
+    </plurals>
+    <plurals name="empty" />
+</resources>

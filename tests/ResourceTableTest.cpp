@@ -269,7 +269,8 @@ TEST(ResourceTable, DeepTagsInStrings) {
     const Value& s = valueOf(table, "com.example:string/s");
     ASSERT_EQ(s.kind(), ValueKind::StyledString);
     const StyledString& styled = p.styledStrings[s.index()];
-    EXPECT_TRUE(styled.text == std::string(depth, 'x'));
+    // The longer is too large for an APK, its spans as they were (#385).
+    EXPECT_TRUE(styled.text == (depth > 32767 ? "STRING_TOO_LARGE" : std::string(depth, 'x')));
     ASSERT_EQ(styled.spans.size(), depth);
     size_t wrong = 0;
     for (uint32_t i = 0; i < depth; i++) {
@@ -1182,6 +1183,104 @@ TEST(ResourceTable, NamesDoNotStartWithADashOrADot) {
     for (const Diagnostic& d : errors) got.emplace_back(d.line, d.message);
     EXPECT_EQ(got, expected) << errorsOf(errors);
   }
+}
+
+// A string too large for an APK is STRING_TOO_LARGE, as aapt2 writes it, and an error that is given
+// though the folder loads (#385): where each is, once for a file, those of the XML files first. The
+// golden cases have what else aapt2 does it to.
+TEST(ResourceTable, StringTooLarge) {
+  const std::string most(32767, 'a');
+  const std::string more(32768, 'b');
+  const std::string message =
+      "string too large to encode using UTF-8 written instead as 'STRING_TOO_LARGE': ";
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  errors.push_back({{}, 0, "one before"});
+  ASSERT_TRUE(load(
+      table, dir,
+      {{"values/v.xml",
+        "<resources>\n<string name='most'>" + most + "</string>\n<string name='more'>" + more +
+            "</string>\n<string name='same'>" + more + "</string>\n<string name='styled'>x<b>" +
+            more + "</b></string>\n<bool name='" + more + "'>true</bool></resources>"},
+       {"values-ko/v.xml", "<resources><string name='more'>" + more + "</string></resources>"},
+       {"xml/a.xml", "<a>\n<b x='" + more + "'/>\n<b x='" + more + "'/></a>"}},
+      "com.example", 0x7f, &errors))
+      << errorsOf(errors);
+  std::vector<std::string> got;
+  for (const Diagnostic& d : errors) {
+    got.push_back(d.file.parent_path().filename().string() + ":" + std::to_string(d.line) + ": " +
+                  d.message);
+  }
+  EXPECT_EQ(got,
+            (std::vector<std::string>{
+                ":0: one before",
+                "xml:2: " + message + "it has 32768 bytes, more than 32767",
+                "values:3: " + message + "it has 32768 bytes, more than 32767",
+                "values-ko:1: " + message + "it has 32768 bytes, more than 32767",
+                "values:5: " + message + "it has 32769 bytes, more than 32767",
+                "values:6: " + message + "the name of the bool has 32768 bytes, more than 32767",
+            }));
+  const Package& p = table.packages()[0];
+  EXPECT_EQ(p.strings[valueOf(table, "com.example:string/most").index()], most);
+  EXPECT_EQ(p.strings[valueOf(table, "com.example:string/more").index()], "STRING_TOO_LARGE");
+  EXPECT_EQ(p.strings[valueOf(table, "com.example:string/same").index()], "STRING_TOO_LARGE");
+  const StyledString& styled = p.styledStrings[valueOf(table, "com.example:string/styled").index()];
+  EXPECT_EQ(styled.text, "STRING_TOO_LARGE");
+  ASSERT_EQ(styled.spans.size(), 1u);
+  EXPECT_EQ(styled.spans[0].name, "b");
+  EXPECT_EQ(styled.spans[0].firstChar, 1u);
+  EXPECT_EQ(styled.spans[0].lastChar, 32768u);
+  EXPECT_TRUE(table.find("com.example:bool/STRING_TOO_LARGE"));
+  EXPECT_FALSE(table.find("com.example:bool/" + more));
+}
+
+// All after the first NUL of a string is NUL, as in the APK aapt2 makes, a byte for each the text
+// has there: 6 for U+1F600. The spans stay (#396). The golden cases have where else one can be.
+TEST(ResourceTable, StringWithNul) {
+  TempDir dir;
+  ResourceTable table;
+  ASSERT_TRUE(
+      load(table, dir,
+           {{"values/v.xml",
+             "<resources><string name='s'>\xf0\x9f\x98\x80x\\u0000y\xf0\x9f\x98\x80</string>"
+             "<string name='styled'>a\\u0000\xea\xb0\x80<b>c</b></string></resources>"}}));
+  const Package& p = table.packages()[0];
+  EXPECT_EQ(p.strings[valueOf(table, "com.example:string/s").index()],
+            "\xf0\x9f\x98\x80x" + std::string(8, '\0'));
+  const StyledString& styled = p.styledStrings[valueOf(table, "com.example:string/styled").index()];
+  EXPECT_EQ(styled.text, "a" + std::string(5, '\0'));
+  ASSERT_EQ(styled.spans.size(), 1u);
+  EXPECT_EQ(styled.spans[0].firstChar, 3u);
+  EXPECT_EQ(styled.spans[0].lastChar, 3u);
+}
+
+// With a folder that fails it is given where aapt2 link has come to it: of an XML file that links,
+// among the errors of the others, but not of one that does not, nor of the table, which link writes
+// last. Without `errors` a folder with one loads all the same (#385).
+TEST(ResourceTable, StringTooLargeAmongErrors) {
+  const std::string more(32768, 'b');
+  TempDir dir;
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(
+      load(table, dir,
+           {{"values/v.xml", "<resources><string name='s'>" + more + "</string></resources>"},
+            {"xml/a.xml", "<a x='" + more + "'/>"},
+            {"xml/b.xml", "<a x='" + more + "' y='@string/no'/>"},
+            {"xml/c.xml", "<a x='" + more + "'/>"}},
+           "com.example", 0x7f, &errors));
+  ASSERT_EQ(errors.size(), 3u) << errorsOf(errors);
+  EXPECT_EQ(errors[0].file.filename(), "a.xml");
+  EXPECT_EQ(errors[0].message.rfind("string too large", 0), 0u) << errors[0];
+  EXPECT_EQ(errors[1].file.filename(), "b.xml");
+  EXPECT_EQ(errors[1].message, "resource string/no not found");
+  EXPECT_EQ(errors[2].file.filename(), "c.xml");
+  EXPECT_EQ(errors[2].message.rfind("string too large", 0), 0u) << errors[2];
+  EXPECT_TRUE(
+      load(table, dir,
+           {{"values/v.xml", "<resources><string name='s'>" + more + "</string></resources>"}},
+           "com.other"));
 }
 
 // The name of @+id/-a in a values file is an error that fails nothing: the text is then no

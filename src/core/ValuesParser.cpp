@@ -52,6 +52,10 @@ void appendCodepoint(uint32_t cp, std::string& out) {
 // also ends a "quote".
 class StringBuilder {
  public:
+  // With `preserveSpaces` whitespace, quotes and apostrophes are characters as any other.
+  explicit StringBuilder(bool preserveSpaces = false)
+      : preserveSpaces_(preserveSpaces), quote_(preserveSpaces) {}
+
   void appendText(std::string_view text) {
     if (!error_.empty()) return;
     const size_t previous = text_.size();
@@ -91,7 +95,7 @@ class StringBuilder {
             appendCodepoint(c, text_);
             break;
         }
-      } else if (c == '"') {
+      } else if (!preserveSpaces_ && c == '"') {
         quote_ = !quote_;
       } else if (!quote_ && c == '\'') {
         // As aapt2 puts it, and a bad \u above, the text on a line of its own.
@@ -128,14 +132,15 @@ class StringBuilder {
 
  private:
   void resetTextState() {
-    quote_ = false;
+    quote_ = preserveSpaces_;
     lastWasSpace_ = false;
   }
 
   std::string text_;
   std::vector<Span> spans_;
   uint32_t utf16Length_ = 0;
-  bool quote_ = false;
+  bool preserveSpaces_;
+  bool quote_;
   bool lastWasSpace_ = false;
   std::string error_;
 };
@@ -1308,6 +1313,12 @@ std::optional<std::string> buildString(std::string_view raw, std::string* error)
     *error = builder.error();
     return std::nullopt;
   }
+  return std::move(builder.text());
+}
+
+std::string buildXmlString(std::string_view raw) {
+  StringBuilder builder(/*preserveSpaces=*/true);
+  builder.appendText(raw);
   return std::move(builder.text());
 }
 

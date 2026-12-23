@@ -55,11 +55,21 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
     }
     EXPECT_GT(steps, 0) << "no golden JSON in " << dir;
   }
+
+  // And the app of colors, fonts and plurals (#100).
+  for (const char* name : {"default.json", "night.json"}) {
+    std::ifstream in(std::filesystem::path(HYDROID_GOLDEN_TREES_DIR) / name);
+    ASSERT_TRUE(in) << name;
+    const nlohmann::json golden = nlohmann::json::parse(in);
+    const nlohmann::json& c = golden.at("condition");
+    EXPECT_EQ(c.at("sdkInt").get<int>(), kEmulatedSdkVersion) << name;
+    EXPECT_EQ(c.at("sdkIntFull").get<int>(), kEmulatedSdkVersion * 100000) << name;
+  }
 }
 
 TEST(SdkBaseline, GoldenAppBuildsForEmulatedLevel) {
   for (const char* file : {HYDROID_GOLDEN_APP_GRADLE, HYDROID_GOLDEN_LOCALECONFIG_GRADLE,
-                           HYDROID_GOLDEN_NOLOCALE_GRADLE}) {
+                           HYDROID_GOLDEN_NOLOCALE_GRADLE, HYDROID_GOLDEN_TREES_GRADLE}) {
     SCOPED_TRACE(file);
     std::ifstream in(file);
     ASSERT_TRUE(in) << "cannot open " << file;
@@ -130,7 +140,8 @@ TEST(SdkBaseline, Aapt2GoldenComesFromScriptPins) {
   const std::regex made(R"(build-tools (\S+) and (\S+) on (\w+) \(\w+\)\.)");
   for (const char* path :
        {HYDROID_AAPT2_VALUES, HYDROID_AAPT2_CONFIGS, HYDROID_AAPT2_TABLE, HYDROID_AAPT2_APP_TABLE,
-        HYDROID_AAPT2_TABLE_CASES, HYDROID_AAPT2_STRINGS, HYDROID_AAPT2_FRAMEWORK}) {
+        HYDROID_AAPT2_TABLE_CASES, HYDROID_AAPT2_STRINGS, HYDROID_AAPT2_FRAMEWORK,
+        HYDROID_AAPT2_TABLE_TREES, HYDROID_AAPT2_APP_TREES, HYDROID_AAPT2_FRAMEWORK_TREES}) {
     std::ifstream in(path);
     ASSERT_TRUE(in) << "cannot open " << path;
     std::string header;
@@ -224,11 +235,12 @@ TEST(SdkBaseline, LocaleScriptPinsEmulatedRelease) {
 // what gen_locale_data.py pins: changing a pin without making the tables again fails here (#215).
 // Only the header is read, as making the tables again downloads from android.googlesource.com: the
 // locale tables job of the full CI compares them with what the scripts make of that commit (#228).
-void expectMadeFromScriptPins(const char* path) {
+// `commitScript` is the script that pins the commit, where it is of another project of AOSP.
+void expectMadeFromScriptPins(const char* path, const char* commitScript = HYDROID_LOCALE_SCRIPT) {
   std::string branch;
   std::string commit;
   ASSERT_NO_FATAL_FAILURE(readScriptPin(HYDROID_LOCALE_SCRIPT, "BRANCH", &branch));
-  ASSERT_NO_FATAL_FAILURE(readScriptPin(HYDROID_LOCALE_SCRIPT, "COMMIT", &commit));
+  ASSERT_NO_FATAL_FAILURE(readScriptPin(commitScript, "COMMIT", &commit));
   std::ifstream in(path);
   ASSERT_TRUE(in) << "cannot open " << path;
   const std::regex made(R"(// (android\d+-release) at ([0-9a-f]{40}),)");
@@ -250,6 +262,12 @@ TEST(SdkBaseline, LocaleTablesComeFromScriptPins) {
 
 // gen_xid_tables.py takes the pins of gen_locale_data.py (#338).
 TEST(SdkBaseline, XidTablesComeFromScriptPins) { expectMadeFromScriptPins(HYDROID_XID_TABLES); }
+
+// gen_plural_rules.py takes BRANCH from gen_locale_data.py, and pins the commit of it in
+// external/icu.
+TEST(SdkBaseline, PluralRulesComeFromScriptPins) {
+  expectMadeFromScriptPins(HYDROID_PLURAL_TABLES, HYDROID_PLURAL_SCRIPT);
+}
 
 // The port itself is not read, only what each file says it was ported from: the code ported from
 // AOSP (ConfigMatch.cpp, LocaleData.h, ConfigParser.cpp, Xid.h) and the tests ported with it name

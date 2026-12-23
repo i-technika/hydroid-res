@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One for ar alone, which has no quantity of the default one. -->
+<resources>
+    <plurals name="one_and_other">
+        <item quantity="two">two in ar</item>
+        <item quantity="many">many in ar</item>
+        <item quantity="other">other in ar</item>
+    </plurals>
+</resources>

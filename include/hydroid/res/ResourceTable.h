@@ -87,14 +87,14 @@
 //     file, but for its root and an <aapt:attr>, is taken out with all in it where the flag is off,
 //     or on for "!name", so that nothing it names need be there; the ids its @+id/ make, and the
 //     files of the <aapt:attr>s in it, stay. Only on the root is it an attribute as any other too:
-//     aapt2 takes it off the elements it keeps, so that there it need not name an <attr>. The file
-//     itself is kept as it is, so that taking out the element, or the attribute, is for the XML
-//     trees to do.
+//     aapt2 takes it off the elements it keeps, so that there it need not name an <attr>. The
+//     XML trees have neither what is taken out nor those attributes.
 // It does not do what aapt2 link does by default beyond what the folder says, and what the golden
 // files are made without: add versions of styles and XML files for the attributes they use,
 // remove the values of a locale with no default, and remove values a more general configuration
 // repeats (--no-auto-version, --no-version-vectors, --no-version-transitions,
-// --no-resource-removal, --no-resource-deduping). Nor does it know an app's minSdk, and so it takes
+// --no-resource-removal, --no-resource-deduping). Nor does it look at an app's minSdk, but for what
+// LoadOptions::minSdk says, and so it takes
 // an XML file whose root is an <adaptive-icon> in any folder, where aapt2 wants a minSdk of 26 or a
 // folder of -v26 or later.
 //
@@ -111,8 +111,8 @@
 // beside string: <item type="string.x">, <string.x>, <public>, <java-symbol> and <public-group> of
 // one, and @+id.x/name in the package being loaded, wherever it is, in a tools: attribute too. So
 // is an id of an XML file that aapt2 link reads again as one of such a type, or of configVarying or
-// macro: @+id/string.x/com.example:n is com.example:string.x/id/n. The table keeps an XML file as a
-// file, and nothing of its contents; the XML trees are step 8.
+// macro: @+id/string.x/com.example:n is com.example:string.x/id/n. The table keeps no
+// file but as its path, and what an XML file holds, as aapt2 compiles it (XmlTree).
 
 namespace hydroid::res {
 
@@ -133,7 +133,8 @@ HYDROID_RES_API std::optional<ResType> parseResType(std::string_view name);
 
 // A tag in a string: <b>, or <font color="#f00">, whose name is then "font;color=#f00". It spans
 // the UTF-16 units firstChar to lastChar of the text, both included. An empty tag ends one before
-// it starts, as in aapt2, which makes <b></b> at the start end at 0xffffffff.
+// it starts, as in aapt2, which makes <b></b> at the start end at 0xffffffff. One can end, or start
+// too, past the end of a text that was too large for aapt2 (Diagnostic).
 struct Span {
   std::string name;
   uint32_t firstChar = 0;
@@ -142,7 +143,7 @@ struct Span {
 
 // The value of a StyledString.
 struct StyledString {
-  std::string text;         // UTF-8
+  std::string text;         // UTF-8, as Package::strings has it
   std::vector<Span> spans;  // in the order their tags open
 };
 
@@ -168,6 +169,43 @@ struct FileRef {
   // package, the references in such a file see those on the elements under its root, and, in place
   // of its root's own, those on the root of the whole file.
   std::vector<uint32_t> inlined;
+  // For an Xml file, its place in Package::xmlTrees, of which there are no more than its files.
+  uint32_t xmlTree = 0xffffffff;
+};
+
+// An XML file, or the XML an <aapt:attr> holds, as aapt2 compiles it: its elements and text in the
+// order written, the values of the attributes read for their <attr>. XmlTree.h has what goes
+// through one; what the text and attributes keep of the file is said there. A string is a position
+// in Package::strings, "" for a namespace that is not there.
+struct XmlTree {
+  // xmlns:prefix="uri", or xmlns="uri" with the prefix "".
+  struct Namespace {
+    uint32_t prefix = 0;
+    uint32_t uri = 0;
+    int32_t line = 0;
+  };
+  struct Attribute {
+    uint32_t ns = 0;
+    uint32_t name = 0;
+    ResId attr = 0;  // the <attr> it names, or 0
+    // Null, Empty, Reference, AttrRef, Color, Int, Bool, Float, Dimension, Fraction or String.
+    Value value;
+  };
+  enum class Kind : uint8_t { Element, Text };
+  struct Node {
+    Kind kind = Kind::Element;
+    int32_t line = 0;     // of the start tag, or of where the text starts
+    uint32_t ns = 0;      // of an element
+    uint32_t name = 0;    // of an element, or the text
+    uint32_t parent = 0;  // the element it is in, or 0, itself, for the root
+    uint32_t end = 0;     // the first node after it that is not in it
+    // Those of an element are the ones from its first to the first of the next node.
+    uint32_t firstNamespace = 0;
+    uint32_t firstAttribute = 0;
+  };
+  std::vector<Node> nodes;  // the root first
+  std::vector<Namespace> namespaces;
+  std::vector<Attribute> attributes;
 };
 
 // The value of a Style. Its items are in the order of their attribute ids; aapt2 keeps an
@@ -249,9 +287,16 @@ struct Package {
   // it is of a flag that is off, takes an id but is not here.
   std::vector<TypeTable> types;
 
-  std::vector<std::string> strings;  // String
+  // String, in UTF-8. Of one with a \u0000, all after the first NUL is NUL too, as in the APK aapt2
+  // makes: as many as the bytes the rest would have there, 6 for a code point past U+FFFF, so
+  // "x\u0000yz" is an x and 3 NULs (#396). Android's own String of one ends before the first NUL,
+  // as a C string does: "x". The text of a styled string is alike, and its spans stay where they
+  // were in the text as written: Android throws for one that ends past that first NUL, if it is of
+  // a tag that Android makes a span of, as <b>.
+  std::vector<std::string> strings;
   std::vector<StyledString> styledStrings;
   std::vector<FileRef> files;
+  std::vector<XmlTree> xmlTrees;
   std::vector<Style> styles;
   std::vector<Array> arrays;
   std::vector<Plurals> plurals;
@@ -282,14 +327,27 @@ struct Package {
   }
 };
 
-// A problem that keeps a res/ folder from loading. There are no warnings: where aapt2 only warns
-// and goes on, as of an id @+android:id/ makes in an XML file or a <public> in a folder with
-// qualifiers, hydroid goes on too and says nothing (#130), where it reads what is warned of at
-// all: what it does not read yet, as <overlayable>, is an error in any folder.
+// A problem of a res/ folder, which keeps it from loading but for the two below. There are no
+// warnings: where aapt2 only warns and goes on, as of an id @+android:id/ makes in an XML file or a
+// <public> in a folder with qualifiers, hydroid goes on too and says nothing (#130), where it reads
+// what is warned of at all: what it does not read yet, as <overlayable>, is an error in any folder.
 //
 // One error keeps no folder from loading by itself: that of the name of @+id/-a in a values file,
 // which no id can have. As in aapt2, it is then the text @+id/-a, an error only where text cannot
 // be. It is given in its place among the errors of a folder that another keeps from loading (#339).
+//
+// Another is given with a folder that loads too: that of a string of more than 32,767 bytes, in
+// UTF-8 but that a code point past U+FFFF counts for 6. aapt2 prints an error for it and goes on,
+// and what the APK has in its place, and so the table, is STRING_TOO_LARGE (#385). It can be
+//   - in a values file, a string, also as an item of a style, an array or plurals, or a tag of a
+//     styled string. The spans of one too large stay where they were in the text as written.
+//   - in an XML file, text, the value or name of an attribute, the name of an element, or the
+//     prefix or URI of a namespace.
+//   - the name of a resource, but for that of a styleable, which no APK has. The resource is then
+//     found by the name STRING_TOO_LARGE alone. Of more than one of a type, that name finds the
+//     first, where aapt2, linking against such an APK, finds the last of the package.
+// Each is given once for a file, where it is first, though aapt2 gives no file or line. With a
+// folder that fails, only those of the XML files that link are, as aapt2 writes the table last.
 //
 // The line is not always the one aapt2 gives. For the android:featureFlag of a style item, and for
 // text that is no string, as with an unescaped apostrophe, aapt2 gives the line of the end tag,
@@ -325,6 +383,10 @@ struct LoadOptions {
   // In aapt2 a flag without :ro is one the app reads as it runs, which hydroid does not have
   // (parseFeatureFlags).
   std::map<std::string, bool> featureFlags;
+  // The app's minSdkVersion, as aapt2 link's --min-sdk-version, or 0 for none given. It is only
+  // read for the XML trees: up to 29, a <gradient> with no android:angle is given one of 0, as
+  // aapt2 gives it, since from Android 10 on a gradient with none goes from top to bottom.
+  int minSdk = 0;
 };
 
 // Reads `text`, what aapt2 takes after --feature-flags, "a.b:ro=true,c.d=false", into `flags`, over
@@ -357,6 +419,8 @@ class ResourceTable {
   // an error, "file not found".
   // Nothing about the folder throws: a folder that cannot be opened or read, a file that cannot be
   // read, is an error in `errors` too, where aapt2 on Windows leaves a folder it cannot open out.
+  // A folder that loads can add to `errors` too, for its strings too large for an APK (Diagnostic),
+  // so only what this returns says whether it did.
   HYDROID_RES_API bool addPackage(const std::filesystem::path& res, std::string_view name,
                                   uint8_t id, std::vector<Diagnostic>* errors = nullptr);
   HYDROID_RES_API bool addPackage(const std::filesystem::path& res, std::string_view name,

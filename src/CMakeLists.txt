@@ -1,11 +1,15 @@
 add_library(hydroid-res
+  core/Cam16.cpp
+  core/ColorStateList.cpp
   core/Complex.cpp
   core/Config.cpp
   core/ConfigMatch.cpp
   core/ConfigParser.cpp
   core/FeatureFlags.cpp
+  core/FontFamily.cpp
   core/LocaleConfig.cpp
   core/LocaleData.cpp
+  core/PluralRules.cpp
   core/ResScanner.cpp
   core/ResourceTable.cpp
   core/Resources.cpp
@@ -18,6 +22,7 @@ add_library(hydroid-res
   core/Version.cpp
   core/Xid.cpp
   core/Xml.cpp
+  core/XmlTree.cpp
   capi/hydroid_res.cpp)
 add_library(hydroid::res ALIAS hydroid-res)
 
@@ -36,6 +41,22 @@ target_include_directories(hydroid-res
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(hydroid-res PRIVATE pugixml::pugixml expat::expat)
 target_compile_features(hydroid-res PUBLIC cxx_std_17)
+# Its floats round after each step, as Java's do: GCC, and Clang on arm64, may fuse a product and a
+# sum into one otherwise, and so may clang-cl with /arch:AVX2 (#382), for which MSVC is true too and
+# which takes Clang's own options behind /clang:. MSVC's cl does not unless asked to, since Visual
+# Studio 2022: that of 2019 may on arm64.
+# ColorStateList.KeepsTheFloatsOfJava fails where they are fused.
+if(NOT MSVC)
+  set(hydroid_res_no_fusing -ffp-contract=off)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  set(hydroid_res_no_fusing /clang:-ffp-contract=off)
+else()
+  set(hydroid_res_no_fusing "")
+endif()
+if(hydroid_res_no_fusing)
+  set_source_files_properties(core/Cam16.cpp core/ColorStateList.cpp PROPERTIES
+    COMPILE_OPTIONS ${hydroid_res_no_fusing})
+endif()
 
 # Static or shared as BUILD_SHARED_LIBS says (#12). Only what include/ marks HYDROID_RES_API is
 # exported: hidden visibility makes that so on Linux and macOS too, so a missing mark fails the

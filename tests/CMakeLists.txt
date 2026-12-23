@@ -5,15 +5,19 @@ add_executable(hydroid-res-tests
   Aapt2TableTest.cpp
   Aapt2ValueTest.cpp
   CApiTest.cpp
+  ColorStateListTest.cpp
   ComplexTest.cpp
   ConfigMatchTest.cpp
   ConfigParserTest.cpp
+  FontFamilyTest.cpp
   GoldenComplexTest.cpp
   GoldenLocaleConfigTest.cpp
   GoldenMatchTest.cpp
   GoldenNoLocaleTest.cpp
   GoldenStyleTest.cpp
+  GoldenTreeTest.cpp
   PathUtf8Test.cpp
+  PluralsTest.cpp
   PublicHeaderTest.cpp
   ResourceTableTest.cpp
   ResourcesTest.cpp
@@ -23,7 +27,8 @@ add_executable(hydroid-res-tests
   Utf8Test.cpp
   ValueParserTest.cpp
   ValueTest.cpp
-  WhitespaceTest.cpp)
+  WhitespaceTest.cpp
+  XmlTreeTest.cpp)
 # src/ for the internal headers some tests use, as core/FieldCount.h.
 target_include_directories(hydroid-res-tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(hydroid-res-tests PRIVATE
@@ -32,12 +37,15 @@ target_link_libraries(hydroid-res-tests PRIVATE
 set(public_include_dirs "$<JOIN:$<TARGET_PROPERTY:hydroid-res,INTERFACE_INCLUDE_DIRECTORIES>,|>")
 target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_AAPT2_APP_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/app_table.txt"
+  HYDROID_AAPT2_APP_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/app_trees.txt"
   HYDROID_AAPT2_CONFIGS="${PROJECT_SOURCE_DIR}/golden/aapt2/configs.tsv"
   HYDROID_AAPT2_FRAMEWORK="${PROJECT_SOURCE_DIR}/golden/aapt2/framework.tsv"
+  HYDROID_AAPT2_FRAMEWORK_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/framework_trees.tsv"
   HYDROID_AAPT2_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/golden/gen_aapt2_values.py"
   HYDROID_AAPT2_STRINGS="${PROJECT_SOURCE_DIR}/golden/aapt2/strings.json"
   HYDROID_AAPT2_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/table.txt"
   HYDROID_AAPT2_TABLE_CASES="${PROJECT_SOURCE_DIR}/golden/aapt2/table_cases.json"
+  HYDROID_AAPT2_TABLE_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/table_trees.txt"
   HYDROID_AAPT2_VALUES="${PROJECT_SOURCE_DIR}/golden/aapt2/values.tsv"
   HYDROID_AOSP_RES_DIRS="${PROJECT_SOURCE_DIR}/golden/aosp/framework_res_dirs.txt"
   HYDROID_FRAMEWORK_RES_DIR="${PROJECT_SOURCE_DIR}/framework/res"
@@ -48,17 +56,22 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_GOLDEN_NOLOCALE_DIR="${PROJECT_SOURCE_DIR}/golden/nolocale/data"
   HYDROID_GOLDEN_NOLOCALE_GRADLE="${PROJECT_SOURCE_DIR}/golden/nolocale/build.gradle.kts"
   HYDROID_GOLDEN_STYLES_DIR="${PROJECT_SOURCE_DIR}/golden/styles/data"
+  HYDROID_GOLDEN_TREES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/data"
+  HYDROID_GOLDEN_TREES_GRADLE="${PROJECT_SOURCE_DIR}/golden/trees/build.gradle.kts"
   HYDROID_LOCALE_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_locale_data.py"
   HYDROID_LOCALE_TABLES="${PROJECT_SOURCE_DIR}/src/core/LocaleDataTables.inc"
   HYDROID_LOCALECONFIG_RES_DIR="${PROJECT_SOURCE_DIR}/golden/localeconfig/src/main/res"
   HYDROID_NOLOCALE_RES_DIR="${PROJECT_SOURCE_DIR}/golden/nolocale/src/main/res"
   HYDROID_NUMERIC_QUALIFIERS="${PROJECT_SOURCE_DIR}/scripts/golden/numeric_qualifiers.tsv"
+  HYDROID_PLURAL_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_plural_rules.py"
+  HYDROID_PLURAL_TABLES="${PROJECT_SOURCE_DIR}/src/core/PluralRulesTables.inc"
   HYDROID_PROJECT_VERSION="${PROJECT_VERSION}"
   HYDROID_PUBLIC_INCLUDE_DIRS="${public_include_dirs}"
   HYDROID_README="${PROJECT_SOURCE_DIR}/README.md"
   HYDROID_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   HYDROID_TABLE_RES_DIR="${PROJECT_SOURCE_DIR}/golden/table/res"
   HYDROID_TEST_RES_DIR="${PROJECT_SOURCE_DIR}/golden/app/src/main/res"
+  HYDROID_TREES_RES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/src/main/res"
   HYDROID_VERSION_HEADER="${PROJECT_SOURCE_DIR}/include/hydroid/res/Version.h"
   HYDROID_XID_TABLES="${PROJECT_SOURCE_DIR}/src/core/XidTables.inc")
 if(HYDROID_RES_REQUIRE_LOCALE_TESTS)
@@ -179,6 +192,21 @@ if(TARGET hydroid-rc)
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-feature-flags"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcFeatureFlags.cmake)
+  # It says on stderr which strings of a folder that loads are too large for an APK (#394).
+  add_test(NAME HydroidRc.TellsOfStringsTooLarge
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-too-large"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcTooLarge.cmake)
+  # It prints the XML files of a folder as `aapt2 dump xmltree` does.
+  add_test(NAME HydroidRc.PrintsXmlTrees
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DRES=${PROJECT_SOURCE_DIR}/golden/table/res"
+      "-DFRAMEWORK=${PROJECT_SOURCE_DIR}/framework/res"
+      "-DGOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/table_trees.txt"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-xmltree"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcXmlTree.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
   if(WIN32)
     add_test(NAME HydroidRc.FailsOnNonUnicodeArgument

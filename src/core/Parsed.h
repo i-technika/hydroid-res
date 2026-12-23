@@ -68,8 +68,13 @@ class Diagnostics {
   // An error aapt2 prints and goes on from. It does not fail the load, and is only given with one
   // that does (#339).
   void harmlessError(const Source& where, std::string message);
+  // As harmlessError(), but of something the table then has otherwise than written, which is given
+  // with a load that does not fail too (#385).
+  void notice(const Source& where, std::string message);
   bool failed() const { return failed_; }
+  // All of them, the notices too, in the order given.
   const std::vector<Diagnostic>& errors() const { return errors_; }
+  const std::vector<Diagnostic>& notices() const { return notices_; }
   // The Position of each error in the folder being read when it was given, or {} with none.
   const std::vector<Position>& positions() const { return positions_; }
   // Gives each error from now on the Position of what `folder` holds then, or none with nullptr,
@@ -78,6 +83,7 @@ class Diagnostics {
 
  private:
   std::vector<Diagnostic> errors_;
+  std::vector<Diagnostic> notices_;
   std::vector<Position> positions_;
   bool failed_ = false;
   const ParsedFolder* folder_ = nullptr;
@@ -239,30 +245,48 @@ struct SymbolDecl {
 };
 
 // An attribute of an XML file as aapt2's XmlReferenceLinker links it (#132): the <attr> its
-// namespace names, and its value, read against that <attr>, or as anything without one. The XML
-// file itself is not compiled yet (#100), so the table keeps nothing of it: a link that fails
-// only fails the load, as it fails aapt2 link.
+// namespace names, and its value, read against that <attr>, or as anything without one.
 struct ParsedXmlAttribute {
+  std::string ns;  // the URI, "" for none
+  std::string name;
   // pkg:attr/name of an attribute in a namespace of a package (namespacePackage), the package ""
   // for http://schemas.android.com/apk/res-auto.
   std::optional<ResName> attr;
   // A Literal for @null and @empty, a Reference or AttrRef with its package resolved as an XML
-  // namespace prefix, or the text of anything else as written, Raw.
+  // namespace prefix, or the text of anything else, Raw. Of all of them `text` is what is written.
   ParsedItem value;
 };
 
-// The attributes of an XML file, or of one that an <aapt:attr> in it holds, which aapt2 compile
-// makes a file of its own, but for those of the elements a feature flag takes out of it.
+// An element of an XML file, or text in one, as XmlTree::Node has it.
+struct ParsedXmlNode {
+  XmlTree::Kind kind = XmlTree::Kind::Element;
+  int line = 0;
+  uint32_t parent = 0;
+  std::string ns;
+  std::string name;  // of an element, or the text
+  struct Namespace {
+    std::string prefix;
+    std::string uri;
+    int line = 0;
+  };
+  std::vector<Namespace> namespaces;
+  size_t attributes = 0;  // how many of ParsedXmlFile::attributes, after those of the nodes before
+};
+
+// What an XML file holds, or one that an <aapt:attr> in it does, which aapt2 compile makes a file
+// of its own, but for the elements a feature flag takes out of it.
 struct ParsedXmlFile {
   ResType type = ResType::Anim;
   Config config;
   std::string name;  // of its resource
+  SourceFile source;
   // The package whose file aapt2 link takes it for, if not the one being loaded: "a" of a$b.xml. It
   // is the package of what its attributes name with none, too.
   std::string package;
   // Why aapt2 link cannot read the file, which stops it before it links any of the type, or none.
   // The file then has nothing else.
   std::optional<Diagnostic> unreadable;
+  std::vector<ParsedXmlNode> nodes;  // in the order written, the root first
   std::vector<ParsedXmlAttribute> attributes;
   // The errors of the android:featureFlag="" of its elements, which aapt2 link gives in place of
   // those of its attributes.
@@ -291,6 +315,11 @@ inline void Diagnostics::harmlessError(const Source& where, std::string message)
   errors_.push_back({where.file, where.line, std::move(message)});
   positions_.push_back(folder_ ? Position{folder_->resources.size(), folder_->symbols.size()}
                                : Position{});
+}
+
+inline void Diagnostics::notice(const Source& where, std::string message) {
+  notices_.push_back({where.file, where.line, message});
+  harmlessError(where, std::move(message));
 }
 
 // aapt2's IsValidResourceEntryName: an XID_Start character or '_', then XID_Continue ones, '.' and

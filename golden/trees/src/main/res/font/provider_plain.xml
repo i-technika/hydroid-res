@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<font-family xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fontProviderAuthority="com.example.fonts"
+    android:fontProviderPackage="com.example"
+    android:fontProviderQuery="name=Sans">
+</font-family>

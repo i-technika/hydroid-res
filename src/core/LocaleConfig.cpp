@@ -1,11 +1,15 @@
 // parseLocaleConfig: android.app.LocaleConfig.parseLocaleConfig on the file itself, as res/
-// holds it, and not as aapt2 compiles it.
+// holds it, with its two attributes read as aapt2 compiles them.
 
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 
 #include "core/ResScanner.h"
+#include "core/TableBuilder.h"
+#include "core/ValuesParser.h"
+#include "core/Whitespace.h"
 #include "core/Xml.h"
 #include "hydroid/res/ConfigParser.h"
 #include "hydroid/res/Resources.h"
@@ -13,16 +17,23 @@
 namespace hydroid::res {
 namespace {
 
-// The value of the attribute android:`name` of `element`, if it has one.
-const char* androidAttribute(pugi::xml_node element, std::string_view name) {
+// TypedArray.getString of the attribute android:`name` of `element`, whose format is string: the
+// text aapt2 writes of it, up to its first NUL, where Android's String ends. nullopt, Android's
+// null, if there is none, or it is @null or @empty. A reference stays as it is written.
+std::optional<std::string> androidString(pugi::xml_node element, std::string_view name) {
   for (pugi::xml_attribute a : element.attributes()) {
     if (detail::isNamespaceDeclaration(a)) continue;
     if (detail::localName(a.name()) == name &&
         detail::attributeNamespace(element, a) == detail::kAndroidNamespace) {
-      return a.value();
+      const std::string_view text = detail::trim(a.value());
+      if (text == "@null" || text == "@empty") return std::nullopt;
+      std::string value = detail::buildXmlString(a.value());
+      detail::writeToPool(value);
+      if (const size_t nul = value.find('\0'); nul != std::string::npos) value.resize(nul);
+      return value;
     }
   }
-  return nullptr;
+  return std::nullopt;
 }
 
 // Locale.forLanguageTag, which leaves out the first subtag that is not well-formed and all those
@@ -62,7 +73,7 @@ std::optional<LocaleConfig> parseLocaleConfig(const std::filesystem::path& file,
   }
 
   LocaleConfig config;
-  // The names as written, of which the default must be one.
+  // The names as Android has them, whole, of which the default must be one.
   std::set<std::string> names;
   // Only the children of the root, as XmlUtils.nextElementWithin gives them; others are skipped.
   for (pugi::xml_node child : root.children()) {
@@ -73,9 +84,9 @@ std::optional<LocaleConfig> parseLocaleConfig(const std::filesystem::path& file,
     // so a name of several is several locales. A <locale> without a name is "null" to it, a
     // language no user's locale is of, and a name with no language is the root locale, which
     // matches no other: both are left out, as they would change nothing.
-    const char* name = androidAttribute(child, "name");
-    if (name == nullptr || !names.insert(name).second) continue;
-    std::string_view rest = name;
+    const std::optional<std::string> name = androidString(child, "name");
+    if (!name || !names.insert(*name).second) continue;
+    std::string_view rest = *name;
     for (;;) {
       const size_t comma = rest.find(',');
       if (std::optional<Config> locale = forLanguageTag(rest.substr(0, comma))) {
@@ -89,15 +100,15 @@ std::optional<LocaleConfig> parseLocaleConfig(const std::filesystem::path& file,
     }
   }
 
-  if (const char* defaultLocale = androidAttribute(root, "defaultLocale")) {
-    // LocaleConfig takes it only if it is, as written, one of the names.
-    if (names.count(defaultLocale) == 0) {
-      return fail(doc.line(root), "default locale '" + std::string(defaultLocale) +
-                                      "' is not one of the <locale> names");
+  if (const std::optional<std::string> defaultLocale = androidString(root, "defaultLocale")) {
+    // LocaleConfig takes it only if it is, letter for letter, one of the names.
+    if (names.count(*defaultLocale) == 0) {
+      return fail(doc.line(root),
+                  "default locale '" + *defaultLocale + "' is not one of the <locale> names");
     }
     // A default with no language is the root locale, which ResourcesImpl gives AssetManager2 as
     // "und": a language of its own, which no value is of.
-    config.defaultLocale = forLanguageTag(defaultLocale);
+    config.defaultLocale = forLanguageTag(*defaultLocale);
     if (!config.defaultLocale) config.defaultLocale = parseLanguageTag("und");
   }
   return config;
