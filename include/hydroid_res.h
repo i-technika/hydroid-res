@@ -335,8 +335,9 @@ typedef struct hydroid_res_typed_array hydroid_res_typed_array;
 /* The values of the `attr_count` attributes `attrs`, in any order, as those that
  * hydroid_res_table_styleable gives; `attrs` may be NULL when `attr_count` is 0. As
  * hydroid::res::obtainStyledAttributes: of each the first there is of that in `set`, which may be
- * NULL; the style of `set`; the style the theme gives the attribute `def_style_attr`, or without
- * one, or another resource with items, as an array, the style `def_style_res`, both 0 for none; and
+ * NULL; the style of `set`; the style, or another resource with items, as an array, that the
+ * theme gives the attribute `def_style_attr`, or, if it gives none or the table has not that one
+ * for the configuration, or not one of its parents, the style `def_style_res`, both 0 for none; and
  * the theme's. NULL if there was no memory for it, or if `set` has an attribute or a style of a
  * kind that cannot be written, or a REFERENCE or ATTR_REF to 0. `set` is not needed once it
  * returns. `generation` is as hydroid_res_resources_value has it, and is left as it was if NULL is

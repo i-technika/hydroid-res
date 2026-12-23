@@ -882,7 +882,7 @@ TEST(CApi, GivesTheAttributesOfAStyleable) {
             "<item type='styleable' name='alias'>@color/red</item></resources>");
   dir.write("values-land/v.xml",
             "<resources><declare-styleable name='Land'><attr name='b'/></declare-styleable>"
-            "</resources>");
+            "<item type='styleable' name='View'>@null</item></resources>");
   CTable table;
   ASSERT_EQ(hydroid_res_table_add_package(table.table, dir.path().u8string().c_str(), "com.example",
                                           0x7f),
@@ -894,6 +894,7 @@ TEST(CApi, GivesTheAttributesOfAStyleable) {
     return found;
   };
 
+  // Its other value, of values-land/, is no list.
   const uint32_t* attrs = nullptr;
   size_t count = 5;
   ASSERT_EQ(hydroid_res_table_styleable(table.table, idOf("@styleable/View"), &attrs, &count), 1);
@@ -939,6 +940,40 @@ TEST(CApi, GivesTheAttributesOfAStyleable) {
     EXPECT_EQ(attrs, nullptr);
     EXPECT_EQ(count, 0u);
   }
+}
+
+TEST(CApi, GivesTheStyleablesOfEachPackage) {
+  TempDir app;
+  app.write("values/v.xml",
+            "<resources><attr name='a'/><declare-styleable name='View'><attr name='a'/>"
+            "</declare-styleable></resources>");
+  TempDir library;
+  library.write("values/v.xml",
+                "<resources><attr name='x'/><attr name='y'/><declare-styleable name='View'>"
+                "<attr name='y'/><attr name='x'/></declare-styleable></resources>");
+  CTable table;
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, library.path().u8string().c_str(),
+                                          "com.example.library", 0x30),
+            1)
+      << hydroid_res_table_error(table.table);
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, app.path().u8string().c_str(), "com.example",
+                                          0x7f),
+            1)
+      << hydroid_res_table_error(table.table);
+  const auto attrsOf = [&](const char* package) {
+    const uint32_t id = hydroid_res_table_find(table.table, "@styleable/View", package);
+    const uint32_t* attrs = nullptr;
+    size_t count = 0;
+    EXPECT_EQ(hydroid_res_table_styleable(table.table, id, &attrs, &count), 1) << package;
+    return std::vector<uint32_t>(attrs, attrs + count);
+  };
+  const auto idOf = [&](const char* name) {
+    return hydroid_res_table_find(table.table, name, nullptr);
+  };
+  EXPECT_EQ(attrsOf("com.example.library"),
+            (std::vector<uint32_t>{idOf("com.example.library:attr/y"),
+                                   idOf("com.example.library:attr/x")}));
+  EXPECT_EQ(attrsOf("com.example"), std::vector<uint32_t>{idOf("com.example:attr/a")});
 }
 
 TEST(CApi, GivesTheAttributesOfAView) {

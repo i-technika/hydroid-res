@@ -176,7 +176,8 @@ class TypedArray {
 //   2. the style of `set`;
 //   3. the style the theme gives the attribute `defStyleAttr`, as ?android:attr/buttonStyle;
 //   4. the style `defStyleRes`, only if 3 has none: `defStyleAttr` is 0, the theme has no value of
-//      it, or that is no reference to a style, or another bag such as an array, that the table has;
+//      it, that is no reference to a style, or another bag such as an array, or the table has not
+//      that one for the configuration, or not one of its parents;
 //   5. the theme's own.
 // A value that is ?attr/x is what the theme gives x, and then references are followed, as
 // Theme::attr says; one that cannot be is left as TypedArray::Item says. @null, wherever it is, is

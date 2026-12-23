@@ -264,7 +264,7 @@ Once a candidate is picked, references are followed to the end, and attribute va
 1. An attribute written directly in the layout XML
 2. The `style="@style/X"` of that element
 3. defStyleAttr: the style that attribute (say `?android:attr/textViewStyle`) points to in the theme
-4. defStyleRes: only when 3 is 0, not in the theme, or points to no style (or other bag, such as an array) in the table
+4. defStyleRes: only when 3 is 0, not in the theme, or points to no style (or other bag, such as an array) that the table has, with all its parents, for the current configuration
 5. The same attribute directly in the theme
 
 A value found is resolved through the theme if it is `?attr`, and through the table if it is `@`, and then put in the TypedArray. Attributes a view handles by itself, such as `android:textAppearance`, are implemented on the view's side, at a lower priority than direct attributes.
