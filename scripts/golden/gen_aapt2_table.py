@@ -7,7 +7,9 @@
   golden/aapt2/table_cases.json small res/ folders, each with what aapt2 dumps of it, or null
                                 where aapt2 rejects it, with the first error it gives,
                                 of compile or link, though it goes on from it, as from that of
-                                the name of @+id/-a in a values file (#339)
+                                the name of @+id/-a in a values file (#339). Where it takes one
+                                with strings too large for an APK, "too_large" is how many errors
+                                it gives of them (#385). What RUNS has is written shorter there
   golden/aapt2/table_trees.txt  what `aapt2 dump xmltree` prints of each XML file of the first, and
   golden/aapt2/app_trees.txt    of the second, after a line "# " and its path in the APK. The cases
                                 have theirs too.
@@ -106,6 +108,15 @@ def layout(attributes, body=None):
     if body is not None:
         files.update(values(body))
     return files
+
+
+# What a case has in place of a long run of one character, in its files and in the dumps of them, for
+# the golden file to stay small: the most bytes a string of an APK can have, 32,767, one more, and
+# as many U+1F600, of 6 bytes each there, as fit, which leaves room for one byte.
+RUNS = {"{a*32767}": "a" * 32767, "{b*32768}": "b" * 32768, "{c*32768}": "c" * 32768,
+        "{d*32768}": "d" * 32768, "{space*32768}": " " * 32768, "{U+1F600*5461}": "\U0001f600" * 5461}
+# The error aapt2 prints for a string over that, which it writes as STRING_TOO_LARGE, and goes on.
+TOO_LARGE = "string too large to encode using UTF-8 written instead as 'STRING_TOO_LARGE'"
 
 
 # name -> files of res/ (text). Folders of one or two files each, mostly what aapt2 rejects and
@@ -1339,6 +1350,7 @@ CASES = {
     "attr-empty-format": values("<attr name='a' format=''/>"),
     "attr-limits": values("<attr name='a' format='integer' min=' -5 ' max='0x10'/>"),
     "attr-bad-min": values("<attr name='a' format='integer' min='abc'/>"),
+    "attr-negative-hex-min": values("<attr name='a' format='integer' min='-0x10'/>"),
     "attr-empty-min": values("<attr name='a' format='integer' min=''/>"),
     "attr-limits-no-integer": values("<attr name='a' format='color' min='1'/>"),
     "attr-limits-no-format": values("<attr name='a' max='1'/>"),
@@ -1434,6 +1446,18 @@ CASES = {
     "enum-values": values("<attr name='a'><enum name='x' value=' 5 '/><enum name='y' value='0x7fffffff'/>"
                           "<enum name='z' value='-2147483648'/></attr>"),
     "enum-bad-value": values("<attr name='a'><enum name='x' value='q'/></attr>"),
+    "enum-negative-hex-value": values("<attr name='a'><enum name='x' value='-0x10'/></attr>"),
+    # In values files too a hex number is a float where no integer is taken or it has a sign (#386).
+    "hex-numbers": values("<dimen name='a'>0x10px</dimen><dimen name='b'>0x10</dimen>"
+                          "<item type='dimen' name='c'>-0x10</item><item type='dimen' name='d' format='float'>0X1f</item>"
+                          "<integer-array name='e'><item>0x10</item></integer-array>"
+                          "<array name='f'><item>-0x10</item><item>0x10</item><item>0x10%p</item><item>0x10dp</item></array>"
+                          "<attr name='g' format='float'/><attr name='h' format='dimension|string'/><attr name='i'/>"
+                          "<style name='S'><item name='g'>0x10</item><item name='h'>0x1.8p1dp</item>"
+                          "<item name='i'>-0x10</item></style>"),
+    "hex-number-integer": values("<integer name='a'>-0x10</integer>"),
+    "hex-number-style-integer": values("<attr name='a' format='integer'/>"
+                                       "<style name='S'><item name='a'>-0x10</item></style>"),
     "enum-no-value": values("<attr name='a'><enum name='x'/></attr>"),
     "enum-no-name": values("<attr name='a'><enum value='1'/></attr>"),
     "enum-twice": values("<attr name='a'><enum name='x' value='1'/><enum name='x' value='2'/></attr>"),
@@ -2347,7 +2371,8 @@ CASES = {
     # are read, and no more.
     "tree-literals": {
         "xml/a.xml": "<a a='16dp' b=' 16dp ' c='#fff' d='0x10' e='1.5' f='50%' g='10%p' h='true' i='FALSE'"
-                     " j='@null' k='@empty' l='-7' m='@layout/a' n='?attr/x' o='07' p='1e3' q='#12'/>",
+                     " j='@null' k='@empty' l='-7' m='@layout/a' n='?attr/x' o='07' p='1e3' q='#12'"
+                     " r='-0x10' s='0X1f' t='0x1.8p1dp' u='0x10%' v='0x10dp' w='1e39'/>",
         "layout/a.xml": "<b/>", **values("<attr name='x'/>")},
     "tree-strings": {
         "xml/a.xml": "<a a='' b=' ' c='  x  y ' d='\\n' e='\"q  q\"' f='\\u0041' g='\\@x' h='\\?x' i=\"it's\""
@@ -2367,6 +2392,17 @@ CASES = {
                  "<attr name='d' format='dimension'/><attr name='p' format='fraction'/><attr name='any'/>"
                  "<attr name='es' format='string'><enum name='two' value='2'/></attr>"
                  "<attr name='r' format='reference'/><attr name='se' format='string|integer'/>")},
+    # A hex number is an integer where the attribute takes one and it has no sign, else a float (#386).
+    "tree-hex-numbers": {
+        "xml/a.xml": f"<a {AUTO} app:f='-0x10' app:d='0x10px' app:p='0x10%' app:fs='0x10' app:fi='0x10'"
+                     " app:fi2='-0x10' app:is='-0x10' app:ds='0x10dp' app:ds2='0x1p4dp'/>",
+        **values("<attr name='f' format='float'/><attr name='d' format='dimension'/>"
+                 "<attr name='p' format='fraction'/><attr name='fs' format='float|string'/>"
+                 "<attr name='fi' format='float|integer'/><attr name='fi2' format='float|integer'/>"
+                 "<attr name='is' format='integer|string'/><attr name='ds' format='dimension|string'/>"
+                 "<attr name='ds2' format='dimension|string'/>")},
+    "tree-hex-number-integer": {
+        "xml/a.xml": f"<a {AUTO} app:i='-0x10'/>", **values("<attr name='i' format='integer'/>")},
     "tree-attr-strings": {
         "xml/a.xml": f"<a {AUTO} app:a='  x  y ' app:b='\\u0041\\n' app:c='\"q\"' app:d='@string/s' app:e='' app:f='#x'/>",
         **values("".join(f"<attr name='{n}' format='string'/>" for n in "abcdef") + "<string name='s'>s</string>")},
@@ -2396,6 +2432,43 @@ CASES = {
                                  "</aapt:attr>x<!-- c --><b android:alpha='0.5'/>")},
     # By an id it had while staged a resource is not named; by its name it has its own.
     "framework-staged-attr": values("<item type='string' name='s'>?android:attr/shouldUseDefaultUnfoldTransition</item>"),
+    # A string over 32,767 bytes, in Java's UTF-8, aapt2 writes as STRING_TOO_LARGE (#385).
+    "too-large-string": values("<string name='most'>{a*32767}</string><string name='more'>{b*32768}</string>"
+                               "<string name='most6'>{U+1F600*5461}a</string>"
+                               "<string name='more6'>{U+1F600*5461}ab</string>"
+                               "<string name='same'>{b*32768}</string>"
+                               "<string name='quoted'>\"{a*32767}\"</string>"),
+    "too-large-styled": values("<string name='s'>x<b>{b*32768}</b><i>y</i></string>"
+                               "<string name='t'>x<{c*32768}>y</{c*32768}></string>"
+                               "<string name='u'><b>{a*32767}</b></string>"),
+    "too-large-items": values("<string-array name='a'><item>x</item><item>{b*32768}</item></string-array>"
+                              "<plurals name='p'><item quantity='other'>{c*32768}</item></plurals>"
+                              "<attr name='t' format='string'/><attr name='i' format='integer'/>"
+                              "<style name='S'><item name='t'>{d*32768}</item>"
+                              "<item name='i'>1{space*32768}</item></style>"),
+    "too-large-name": {
+        "xml/a.xml": f"<a {AUTO} x='@string/{{b*32768}}' app:{{c*32768}}='{{d*32768}}'/>",
+        **values("<string name='{b*32768}'>x</string><string name='s'>@string/{b*32768}</string>"
+                 "<attr name='{c*32768}'><enum name='{d*32768}' value='1'/></attr>")},
+    "too-large-names-alike": values("<string name='{b*32768}'>x</string><string name='{b*32768}b'>y</string>"),
+    "too-large-left-out": values("<string name='s' product='default'>x</string>"
+                                 "<string name='s' product='tablet'>{b*32768}</string>"
+                                 "<string name='t' android:featureFlag='com.probe.off'>{b*32768}</string>"
+                                 "<string name='u'>u</string>"),
+    # The attributes stay in the order of what is written.
+    "too-large-xml": {
+        "xml/a.xml": f"<a xmlns:p='{{c*32768}}' xmlns:q='Z' xmlns:{{d*32768}}='urn:d' {TOOLS} p:x='1' q:x='2'"
+                     " {b*32768}='3' Z='4' a='{a*32767}' tools:x='{b*32768}y'>  {a*32767}<p:b/>"
+                     "<{b*32768}>{c*32768}</{b*32768}></a>",
+        "xml/b.xml": "<a x='{b*32768}'>\n<b x='{b*32768}'/></a>",
+        "xml/c.xml": f"<a {AUTO} x='1{{space*32768}}' y='{{U+1F600*5461}}ab' app:t='{{b*32768}}' app:i='7{{space*32768}}'/>",
+        **values("<attr name='t' format='string'/><attr name='i' format='integer'/>")},
+    "too-large-inline-attr": {"drawable/d.xml": inline("<aapt:attr name='x'><b y='{b*32768}'/></aapt:attr>"
+                                                       "<c y='{b*32768}'/>")},
+    # Link writes each XML file once it has linked it, and the table last.
+    "too-large-before-error": {"xml/a.xml": "<a x='{b*32768}'/>", "xml/b.xml": "<a x='@string/missing'/>"},
+    "too-large-in-file-of-error": {"xml/a.xml": "<a x='{b*32768}' y='@string/missing'/>",
+                                   **values("<string name='s'>{b*32768}</string>")},
 }
 
 
@@ -2508,11 +2581,25 @@ def trees_of(aapt2: Path, apk: Path, workers: int = 1) -> dict:
         return dict(zip(names, [tree for trees in pool.map(run, batches) for tree in trees]))
 
 
+def with_runs(text: str) -> str:
+    """`text` of a case with what RUNS has for each name."""
+    for name, run in RUNS.items():
+        text = text.replace(name, run)
+    return text
+
+
+def without_runs(text: str) -> str:
+    """with_runs() the other way."""
+    for name, run in RUNS.items():
+        text = text.replace(run, name)
+    return text
+
+
 def link_dump(aapt2: Path, jar, res: Path, package: str, work: Path, flags: dict = {},
-              trees: dict = None):
+              trees: dict = None, too_large: list = None):
     """Compiles and links `res`, against `jar` unless None: (the dump, None), or (None, the first
     error), which can be one compile prints and does not fail on, where link fails. Puts what
-    trees_of() gives in `trees`, if given."""
+    trees_of() gives in `trees`, if given, and each TOO_LARGE of a link that passes in `too_large`."""
     work.mkdir(parents=True, exist_ok=True)
     # A zip, which fails on two files that compile to the same .flat name, as a folder would not.
     archive = work / "c.zip"
@@ -2545,6 +2632,8 @@ def link_dump(aapt2: Path, jar, res: Path, package: str, work: Path, flags: dict
         if result.returncode == 0:
             if trees is not None:
                 trees.update(trees_of(aapt2, apk))
+            if too_large is not None:
+                too_large += [error for _, error in aapt2_errors(result.stderr) if error == TOO_LARGE]
             return dump_of(aapt2, apk), None
     errors = aapt2_errors(result.stderr)
     if not errors:
@@ -2552,16 +2641,16 @@ def link_dump(aapt2: Path, jar, res: Path, package: str, work: Path, flags: dict
     return None, (passed + errors)[0][1]
 
 
-def run_case(aapt2: Path, jar: Path, tmp: Path, name: str, trees: dict):
+def run_case(aapt2: Path, jar: Path, tmp: Path, name: str, trees: dict, too_large: list):
     res = tmp / name / "res"
     for rel, text in CASES[name].items():
         path = res / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(text.encode("utf-8"))
+        path.write_bytes(with_runs(text).encode("utf-8"))
     res.mkdir(parents=True, exist_ok=True)
     if name in ANDROID_CASES:
-        return link_dump(aapt2, None, res, "android", tmp / name / "out", CASE_FLAGS, trees)
-    result = link_dump(aapt2, jar, res, CASE_PACKAGE, tmp / name / "out", CASE_FLAGS, trees)
+        return link_dump(aapt2, None, res, "android", tmp / name / "out", CASE_FLAGS, trees, too_large)
+    result = link_dump(aapt2, jar, res, CASE_PACKAGE, tmp / name / "out", CASE_FLAGS, trees, too_large)
     if name not in FRAMEWORK_CASES:
         # The test loads these without the framework, and so with no id for what they name of it.
         for path in [path for path, tree in trees.items() if re.search(r"[(@?]0x01", tree)]:
@@ -2777,21 +2866,25 @@ def main() -> None:
               f"{framework_trees_out.relative_to(ROOT)}")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             trees = {name: {} for name in CASES}
+            too_large = {name: [] for name in CASES}
             results = dict(zip(CASES, pool.map(
-                lambda n: run_case(aapt2, jar, tmp, n, trees[n]), CASES)))
+                lambda n: run_case(aapt2, jar, tmp, n, trees[n], too_large[n]), CASES)))
 
     cases_out.parent.mkdir(parents=True, exist_ok=True)
     with open(cases_out, "w", encoding="utf-8", newline="\n") as out:
         # One case a line, so that a change shows as the cases it changes.
         out.write(f'{{"generated": {json.dumps(HEADER)},\n "package": "{CASE_PACKAGE}",\n'
                   f' "flags": {json.dumps(CASE_FLAGS)},\n'
+                  f' "runs": {json.dumps({name: [run[0], len(run)] for name, run in RUNS.items()}, ensure_ascii=False)},\n'
                   ' "cases": [\n')
         rows = []
         for name, files in CASES.items():
             dump, error = results[name]
-            row = {"name": name, "files": files, "aapt2": dump}
+            row = {"name": name, "files": files, "aapt2": dump and without_runs(dump)}
             if trees[name]:
-                row["trees"] = trees[name]
+                row["trees"] = {path: without_runs(tree) for path, tree in trees[name].items()}
+            if too_large[name]:
+                row["too_large"] = len(too_large[name])
             if name in ANDROID_CASES:
                 row["package"] = "android"
             if name in FRAMEWORK_CASES:

@@ -146,7 +146,7 @@ class TypedArray {
   // text read as an integer, decimal, 0x or # hex, or octal after a 0. getInteger: not a text.
   HYDROID_RES_API std::optional<int32_t> getInt(size_t index) const;
   HYDROID_RES_API std::optional<int32_t> getInteger(size_t index) const;
-  // getFloat: a Float, what getInteger gives, or a text that is a decimal number.
+  // getFloat: a Float, what getInteger gives, or a text that is a number, decimal or as 0x1p4.
   HYDROID_RES_API std::optional<float> getFloat(size_t index) const;
   // getColor: 0xAARRGGBB, of what getInteger reads. A color that is a file, a <selector> of
   // colors, is nullopt: to read one takes the theme, and a TypedArray keeps values only.

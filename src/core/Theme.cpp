@@ -276,13 +276,15 @@ std::optional<int32_t> textToInt(std::string_view s) {
   return static_cast<int32_t>(0u - static_cast<uint32_t>(*value));  // "--2147483648" wraps
 }
 
-// Float.parseFloat, but for the texts parseFloatValue does not take (ValueParser.h).
+// Float.parseFloat, but for the texts parseFloatValue does not take (ValueParser.h). Java takes a
+// hex number too, but only with an exponent: "0x1p4" is 16, and "0x10" none.
 std::optional<float> textToFloat(std::string_view s) {
   while (!s.empty() && static_cast<unsigned char>(s.back()) <= ' ') s.remove_suffix(1);
   while (!s.empty() && static_cast<unsigned char>(s.front()) <= ' ') s.remove_prefix(1);
   if (s.empty()) return std::nullopt;
   if (s.back() == 'f' || s.back() == 'F' || s.back() == 'd' || s.back() == 'D') s.remove_suffix(1);
   if (s.empty() || (s.back() != '.' && (s.back() < '0' || s.back() > '9'))) return std::nullopt;
+  if (s.find_first_of("xX") != s.npos && s.find_first_of("pP") == s.npos) return std::nullopt;
   const std::optional<Value> value = parseFloatValue(s);
   if (!value || value->kind() != ValueKind::Float) return std::nullopt;
   return value->floatValue();

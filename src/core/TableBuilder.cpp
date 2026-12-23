@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <set>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -51,6 +53,31 @@ constexpr size_t kNotAFile = std::numeric_limits<size_t>::max();
 // other), type and name, one value for each configuration and product.
 using FileKey = std::tuple<size_t, std::string, Key>;
 using FileTable = std::map<FileKey, PendingEntry>;
+
+// The most bytes a string of a pool of an APK can have, as aapt2 writes it, and what it writes in
+// place of a longer one (StringPool's EncodeString, #385).
+constexpr size_t kMaxPooledBytes = 0x7fff;
+constexpr const char* kTooLarge = "STRING_TOO_LARGE";
+
+// The bytes of `s` in a pool, in Java's modified UTF-8: a code point past U+FFFF, of 4 bytes in
+// UTF-8, is two surrogates of 3 each.
+size_t pooledBytes(const std::string& s) {
+  return s.size() + 2 * static_cast<size_t>(std::count_if(s.begin(), s.end(), [](char c) {
+                      return static_cast<unsigned char>(c) >= 0xf0;
+                    }));
+}
+
+bool isTooLarge(const std::string& s) {
+  // Most need no count: those that fit if every code point of them is of 4 bytes.
+  return s.size() > kMaxPooledBytes / 3 * 2 && pooledBytes(s) > kMaxPooledBytes;
+}
+
+// aapt2's words, and then of what `s`, which is too large, is: "it", "the name of the resource".
+std::string tooLargeMessage(const std::string& s, const std::string& what) {
+  return std::string("string too large to encode using UTF-8 written instead as '") + kTooLarge +
+         "': " + what + " has " + std::to_string(pooledBytes(s)) + " bytes, more than " +
+         std::to_string(kMaxPooledBytes);
+}
 
 std::string nameOf(ResType type, const std::string& entry) {
   return std::string(toString(type)) + "/" + entry;
@@ -328,10 +355,25 @@ class Linker {
         return;
       }
       for (; file != end; ++file) {
+        // aapt2 writes each file, with a string pool of its own, as soon as it has linked it, if it
+        // links, and so gives the errors of its strings before those of the next file.
+        const size_t errors = diag_.errors().size();
         linkXmlFile(*file, minSdk);
+        const std::vector<Diagnostic> tooLarge = takeTooLarge();
+        if (diag_.errors().size() == errors) {
+          for (const Diagnostic& d : tooLarge) diag_.notice({d.file, d.line}, d.message);
+        }
         *file = ParsedXmlFile();
       }
     }
+  }
+
+  // The strings linked since the last call that are too large for a pool, each once for a file,
+  // where it is first. They are in the package as written until buildPackage() replaces them, as
+  // aapt2 still sorts by them.
+  std::vector<Diagnostic> takeTooLarge() {
+    seenTooLarge_.clear();
+    return std::exchange(tooLarge_, {});
   }
 
  private:
@@ -349,13 +391,14 @@ class Linker {
       XmlTree::Node node;
       node.kind = parsed.kind;
       node.line = parsed.line;
-      node.ns = pooled(parsed.ns);
-      node.name = pooled(parsed.name);
+      node.ns = pooled(parsed.ns, file.source, parsed.line);
+      node.name = pooled(parsed.name, file.source, parsed.line);
       node.parent = parsed.parent;
       node.firstNamespace = static_cast<uint32_t>(tree.namespaces.size());
       node.firstAttribute = static_cast<uint32_t>(tree.attributes.size());
       for (const ParsedXmlNode::Namespace& n : parsed.namespaces) {
-        tree.namespaces.push_back({pooled(n.prefix), pooled(n.uri), n.line});
+        tree.namespaces.push_back(
+            {pooled(n.prefix, file.source, n.line), pooled(n.uri, file.source, n.line), n.line});
       }
       bool angle = false;
       for (const auto end = attribute + static_cast<ptrdiff_t>(parsed.attributes); attribute != end;
@@ -415,8 +458,8 @@ class Linker {
   std::optional<XmlTree::Attribute> linkXmlAttribute(const ParsedXmlAttribute& attribute) {
     const ParsedItem& value = attribute.value;
     XmlTree::Attribute out;
-    out.ns = pooled(attribute.ns);
-    out.name = pooled(attribute.name);
+    out.ns = pooled(attribute.ns, value.source);
+    out.name = pooled(attribute.name, value.source);
     const AttrInfo* info = nullptr;
     if (attribute.attr && linksInto(attribute.attr->package)) {
       const ResName& attr = *attribute.attr;
@@ -437,7 +480,7 @@ class Linker {
           if (!linked) return std::nullopt;
           out.value = *linked;
         } else {
-          out.value = Value::string(pooled(value.text));
+          out.value = Value::string(pooled(value.text, value.source));
         }
         return out;
       case ParsedItem::Kind::Raw:
@@ -453,7 +496,7 @@ class Linker {
                                         attribute.attr->entry + " " + printed(*info));
           return std::nullopt;
         }
-        out.value = Value::string(pooled(buildXmlString(value.text)));
+        out.value = Value::string(pooled(buildXmlString(value.text), value.source));
         return out;
       case ParsedItem::Kind::Literal: out.value = value.literal; return out;
       case ParsedItem::Kind::String:
@@ -592,7 +635,21 @@ class Linker {
            "', which the file is taken for one of by the '$' in its name";
   }
 
-  uint32_t pooled(const std::string& s) {
+  // Notes `s`, which goes into a pool, if it is too large for one.
+  void checkSize(const std::string& s, const SourceFile& file, int line) {
+    if (!isTooLarge(s)) return;
+    const std::filesystem::path& path = file;
+    if (seenTooLarge_.emplace(path, s).second) {
+      tooLarge_.push_back({path, line, tooLargeMessage(s, "it")});
+    }
+  }
+
+  uint32_t pooled(const std::string& s, const Source& where) {
+    return pooled(s, where.file, where.line);
+  }
+
+  uint32_t pooled(const std::string& s, const SourceFile& file, int line) {
+    checkSize(s, file, line);
     const auto [it, added] =
         stringIndex_.emplace(s, static_cast<uint32_t>(package_.strings.size()));
     if (added) package_.strings.push_back(s);
@@ -609,8 +666,12 @@ class Linker {
         return item.kind == ParsedItem::Kind::Reference ? Value::reference(*id)
                                                         : Value::attrRef(*id);
       }
-      case ParsedItem::Kind::String: return Value::string(pooled(item.text));
+      case ParsedItem::Kind::String: return Value::string(pooled(item.text, item.source));
       case ParsedItem::Kind::StyledString:
+        checkSize(item.text, item.source.file, item.source.line);
+        for (const Span& span : item.spans) {
+          checkSize(span.name, item.source.file, item.source.line);
+        }
         package_.styledStrings.push_back({item.text, item.spans});
         return Value::styledString(static_cast<uint32_t>(package_.styledStrings.size() - 1));
       case ParsedItem::Kind::Id: return Value::id();
@@ -699,7 +760,7 @@ class Linker {
       // aapt2 keeps the text as written when it is not a valid string, an apostrophe and all.
       std::string why;
       const std::optional<std::string> s = buildString(text, &why);
-      return Value::string(pooled(s ? *s : text));
+      return Value::string(pooled(s ? *s : text, raw.source));
     }
     // RawString::Print.
     diag_.error(raw.source, expectedFormats(attr.formats) + " but got (raw string) " + text);
@@ -887,6 +948,9 @@ class Linker {
   const ResourceTable& deps_;
   Diagnostics& diag_;
   std::unordered_map<std::string, uint32_t> stringIndex_;
+  // What takeTooLarge() gives, and the file and text of each.
+  std::vector<Diagnostic> tooLarge_;
+  std::set<std::pair<std::filesystem::path, std::string>> seenTooLarge_;
   // What attrInfo() has read of each <attr>, by its id: nullopt for an id that is not one.
   std::unordered_map<ResId, std::optional<AttrInfo>> attrInfos_;
   // aapt2's CallSite: the package the XML file being linked is taken for one of, or "" for this one
@@ -1460,8 +1524,30 @@ std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name
                      const int c = compareConfigs(a.config, b.config);
                      return c != 0 ? c < 0 : a.name < b.name;
                    });
+  const std::vector<Diagnostic> tooLarge = linker.takeTooLarge();
   linker.linkXmlFiles(folder.xmlFiles, options.minSdk);
   if (diag.failed()) return std::nullopt;
+  // aapt2 link writes the table last: its values, and the names of its resources, but for those of
+  // styleables, which it has none of.
+  for (const Diagnostic& d : tooLarge) diag.notice({d.file, d.line}, d.message);
+  for (TypeTable& type : package.types) {
+    if (type.type == ResType::Styleable) continue;
+    for (Entry& entry : type.entries) {
+      if (!isTooLarge(entry.name)) continue;
+      const std::string what = std::string("the name of the ") + toString(type.type);
+      diag.notice(all.at({type.type, entry.name}).front().source,
+                  tooLargeMessage(entry.name, what));
+      entry.name = kTooLarge;
+    }
+  }
+  const auto replaceTooLarge = [](std::string& s) {
+    if (isTooLarge(s)) s = std::string(kTooLarge);
+  };
+  for (std::string& s : package.strings) replaceTooLarge(s);
+  for (StyledString& s : package.styledStrings) {
+    replaceTooLarge(s.text);
+    for (Span& span : s.spans) replaceTooLarge(span.name);
+  }
   return package;
 }
 

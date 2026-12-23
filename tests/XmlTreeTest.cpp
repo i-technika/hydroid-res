@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "CaseRuns.h"
 #include "Framework.h"
 #include "TempDir.h"
 #include "hydroid/res/Complex.h"
@@ -27,6 +28,7 @@
 namespace hydroid::res {
 namespace {
 
+using test::CaseRuns;
 using test::frameworkTable;
 using test::TempDir;
 
@@ -134,9 +136,10 @@ TEST(XmlTree, FrameworkLikeAndroidJar) {
 }
 
 // The cases of Aapt2TableTest that have an XML file: text, namespaces, literals, escapes, the order
-// of attributes, flags, <aapt:attr>s and <gradient>s.
+// of attributes, flags, <aapt:attr>s, <gradient>s and strings too large for an APK.
 TEST(XmlTree, CasesLikeAapt2) {
   const nlohmann::json golden = nlohmann::json::parse(readFile(HYDROID_AAPT2_TABLE_CASES));
+  const CaseRuns runs(golden);
   LoadOptions options;
   options.featureFlags = golden.at("flags").get<std::map<std::string, bool>>();
   int cases = 0;
@@ -146,7 +149,7 @@ TEST(XmlTree, CasesLikeAapt2) {
     SCOPED_TRACE(c.at("name").get<std::string>());
     TempDir dir;
     for (const auto& [path, content] : c.at("files").items()) {
-      dir.write("res/" + path, content.get<std::string>());
+      dir.write("res/" + path, runs.in(content));
     }
     ResourceTable table = c.value("framework", false) ? frameworkTable() : ResourceTable();
     ASSERT_NO_FATAL_FAILURE(load(table, dir.path() / "res",
@@ -159,7 +162,7 @@ TEST(XmlTree, CasesLikeAapt2) {
         ADD_FAILURE() << "no " << path;
         continue;
       }
-      EXPECT_EQ(dumpOf(root->second), tree.get<std::string>()) << path;
+      EXPECT_EQ(dumpOf(root->second), runs.in(tree)) << path;
     }
   }
   EXPECT_GT(cases, 80);
@@ -281,6 +284,31 @@ TEST_F(XmlTreeWalk, LeavesAndroidAsWrittenWithoutIt) {
   EXPECT_EQ(a.attribute(1).text, " @android:color/white");
   EXPECT_EQ(a.attribute(2).name, "width");
   EXPECT_EQ(a.attribute(2).value.kind(), ValueKind::Dimension);
+}
+
+// What ValueParser.h rejects of the numbers aapt2 takes is a String where one is allowed, with no
+// diagnostic (root() fails on any), and an error where not.
+TEST_F(XmlTreeWalk, KeepsNumbersItDoesNotTakeAsStrings) {
+  const XmlNode a = root(
+      "<a xmlns:app='http://schemas.android.com/apk/res-auto' app:d='3e12dp' n='-1e39dp'"
+      " o='-0x10'/>",
+      "<attr name='d' format='dimension|string'/>");
+  ASSERT_TRUE(a);
+  ASSERT_EQ(a.attributeCount(), 3u);
+  EXPECT_EQ(a.attribute(0).value.kind(), ValueKind::String);
+  EXPECT_EQ(a.attribute(0).text, "3e12dp");
+  EXPECT_EQ(a.attribute(1).value.kind(), ValueKind::String);
+  EXPECT_EQ(a.attribute(1).text, "-1e39dp");
+  EXPECT_EQ(a.attribute(2).value, Value::floating(-16));
+
+  TempDir dir;
+  dir.write("res/xml/a.xml",
+            "<a xmlns:app='http://schemas.android.com/apk/res-auto' app:d='3e12dp'/>");
+  dir.write("res/values/v.xml", "<resources><attr name='d' format='dimension'/></resources>");
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  EXPECT_FALSE(table.addPackage(dir.path() / "res", kPackage, kAppPackageId, {}, &errors));
+  EXPECT_FALSE(errors.empty());
 }
 
 TEST_F(XmlTreeWalk, GivesGradientsAnAngleUpToApi29) {
