@@ -14,10 +14,10 @@
 #include "hydroid/res/Resources.h"
 #include "hydroid/res/Value.h"
 
-// Themes, and the attributes of a view, as Android's Resources.Theme and
-// Theme.obtainStyledAttributes work them out (AssetManager2.cpp and AttributeResolution.cpp).
-// golden/styles/data holds what Android gave TextView and Button under several themes, and
-// GoldenStyleTest checks these against it.
+// Themes, the attributes of a view, and the items of an array, as Android's Resources.Theme,
+// Theme.obtainStyledAttributes and Resources.obtainTypedArray work them out (AssetManager2.cpp,
+// AttributeResolution.cpp and android_util_AssetManager.cpp). golden/styles/data holds what Android
+// gave TextView and Button under several themes, and GoldenStyleTest checks these against it.
 
 namespace hydroid::res {
 
@@ -99,10 +99,11 @@ struct AttributeSet {
   ResId source = 0;
 };
 
-// The values of a list of attributes, as android.content.res.TypedArray, by their place in the
-// list. What it points to is of the table, and good for as long as any pointer into that
-// (ResourceTable), but for the texts of the AttributeSet, those of an element of an XML file too
-// (attributeSet, XmlTree.h), which it has copies of.
+// The values of a list of attributes (obtainStyledAttributes), or the items of an array
+// (obtainTypedArray), as android.content.res.TypedArray, by their place in it. What it points to is
+// of the table, and good for as long as any pointer into that (ResourceTable), but for the texts of
+// the AttributeSet, those of an element of an XML file too (attributeSet, XmlTree.h), which it has
+// copies of.
 //
 // The get functions give nullopt where Android's take their default, for a value that is @null,
 // @empty or not there, and also where they throw, for a value of a kind they do not read. So
@@ -116,17 +117,19 @@ class TypedArray {
     // read, with `id` the resource that is not there, and `candidate` what it was read from, or
     // nullptr if it is the one written in the style, the theme or the AttributeSet. An AttrRef is
     // one the theme has no value of, or whose value there leads to nothing: the one that is
-    // written, with an `id` of 0; or what a reference led to (Theme::attr).
+    // written, with an `id` of 0; or what a reference led to (Theme::attr). An item of an array
+    // that is ?attr/x is always left so, as there is no theme to look in.
     // `package` is nullptr for a value of the AttributeSet itself. Its text, if it is a String, is
     // kept here, and getString gives it as that of any other.
     ResolvedValue value;
     // TypedArray.getSourceResourceId: the style that has the value, or the source of the
-    // AttributeSet. 0 for none, and for a value the theme itself has.
+    // AttributeSet. 0 for none, for a value the theme itself has, and for an item of an array.
     ResId source = 0;
   };
 
   size_t size() const { return items_.size(); }
   // getIndexCount and getIndex: the places with a value, in order. @null is none, and @empty is.
+  // Empty for the items of an array, whatever they are: obtainTypedArray counts none in Android.
   const std::vector<size_t>& indices() const { return indices_; }
   // `index` is less than size(), here and in all that follows.
   const Item& operator[](size_t index) const { return items_[index]; }
@@ -184,6 +187,8 @@ class TypedArray {
                                                            const std::vector<ResId>& attrs,
                                                            ResId defStyleAttr, ResId defStyleRes,
                                                            uint32_t* generation);
+  friend HYDROID_RES_API std::optional<TypedArray> obtainTypedArray(const Resources& resources,
+                                                                    ResId id, uint32_t* generation);
   friend struct TypedArrayAccess;  // of the library alone: reads `strings_` for the C API
 
   std::vector<Item> items_;
@@ -211,5 +216,17 @@ HYDROID_RES_API TypedArray obtainStyledAttributes(const Theme& theme, const Attr
                                                   const std::vector<ResId>& attrs,
                                                   ResId defStyleAttr = 0, ResId defStyleRes = 0,
                                                   uint32_t* generation = nullptr);
+
+// Resources.obtainTypedArray: the items of the array `id`, an <array>, a <string-array> or an
+// <integer-array>, in the order written, for the configuration of `resources`. A reference is
+// followed as Resources::getValue follows it, and ?attr/x is left as it is.
+// nullopt if `id` is no array, or has none for the configuration, where Android throws; so too for
+// one that is written as a reference to an array, <item type="array">@array/x</item>. Android gives
+// the entries of a style, plurals or an attribute as those of an array; here they are none.
+// nullopt too if the reference of an item leads to nothing, for all of them: Android then gives a
+// TypedArray with a length of -1, of which nothing can be read. `generation`, if given, is set to
+// the generation of `resources` the items are of.
+HYDROID_RES_API std::optional<TypedArray> obtainTypedArray(const Resources& resources, ResId id,
+                                                           uint32_t* generation = nullptr);
 
 }  // namespace hydroid::res

@@ -440,8 +440,23 @@ const int height = a.getDimensionPixelSize(0, metrics).value_or(0);  // 96: 48dp
 
 The attributes of an element are given as an `AttributeSet`, a list of ids and values, which
 `attributeSet` makes of an element of an XML file ([XML files](#xml-files)). A theme follows its `Resources`: after `setConfiguration` it has
-the values of the new configuration, with the same styles. The C API has the same, from
-`hydroid_res_theme_create` on.
+the values of the new configuration, with the same styles.
+
+`obtainTypedArray` gives the items of an `<array>`, a `<string-array>` or an `<integer-array>` as a
+`TypedArray` too, as Android's does:
+
+```cpp
+const auto icons = hydroid::res::obtainTypedArray(resources, *table.find("com.example:array/icons"));
+for (size_t i = 0; icons && i < icons->size(); i++) {
+  const hydroid::res::ResId icon = icons->getResourceId(i).value_or(0);  // @drawable/...
+}
+```
+
+The C API has the same, from `hydroid_res_theme_create` and
+`hydroid_res_resources_obtain_typed_array` on. A dimension or a fraction that is read by itself is
+turned into pixels by `hydroid_res_complex_to_dimension` and the like, as by those of `Complex.h`,
+and `hydroid_res_table_name` has the name of an id. Where a C function can run out of memory it
+returns -1, which C takes for true, so compare with `== 1`; `hydroid_res.h` has the few that differ.
 
 ## XML files
 

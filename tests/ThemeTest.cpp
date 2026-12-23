@@ -1,6 +1,6 @@
-// Theme and obtainStyledAttributes (Theme.h), in tables the tests write: the order the values of an
-// attribute are looked for in, what references and @null do on the way, and how the values convert.
-// GoldenStyleTest checks them against what Android gave its own views.
+// Theme, obtainStyledAttributes and obtainTypedArray (Theme.h), in tables the tests write: the
+// order the values of an attribute are looked for in, what references and @null do on the way, and
+// how the values convert. GoldenStyleTest checks them against what Android gave its own views.
 
 #include <gtest/gtest.h>
 
@@ -98,6 +98,9 @@ struct App {
     for (const char* a : attrs) ids.push_back(id(std::string("attr/") + a));
     const TypedArray array = obtainStyledAttributes(theme, set, ids, defStyleAttr, defStyleRes);
     EXPECT_EQ(array.size(), attrs.size());
+    return show(array);
+  }
+  std::vector<std::string> show(const TypedArray& array) const {
     std::vector<std::string> out;
     for (size_t i = 0; i < array.size(); i++) {
       std::string s = show(array[i].value);
@@ -672,6 +675,105 @@ TEST(ObtainStyledAttributes, EndsTheSearchAtNullAndEmpty) {
 }
 
 // A view with the value `value` alone.
+TEST(ObtainTypedArray, GivesTheItemsOfAnArrayInTheirOrder) {
+  const App app(
+      "<attr name='a'/><string name='s'>text</string><string name='t'>@string/s</string>"
+      "<item type='string' name='of_attr'>?attr/a</item><item type='string' "
+      "name='null'>@null</item>"
+      "<style name='S'/>"
+      "<array name='other'><item>5</item></array>"
+      "<array "
+      "name='mixed'><item>@string/t</item><item>2</item><item>here</item><item>?attr/a</item>"
+      "<item>@string/of_attr</item><item>@null</item><item>@string/null</item><item>@empty</item>"
+      "<item>@style/S</item><item>@array/other</item><item>2</item></array>"
+      "<string-array name='strings'><item>12</item><item>@string/s</item></string-array>"
+      "<integer-array name='integers'><item>0x10</item><item>-3</item></integer-array>"
+      "<array name='none'/>");
+  const std::optional<TypedArray> mixed = obtainTypedArray(app.resources, app.id("array/mixed"));
+  ASSERT_TRUE(mixed);
+  // What is written in the array itself has no id, and what a reference led to has that of the
+  // last. There is no theme to look ?attr/a up in.
+  EXPECT_EQ(app.show(*mixed),
+            (Strings{"text of string/s", "2", "here", "?attr/a", "?attr/a of string/of_attr",
+                     "@null", "@null of string/null", "@empty", "@style/S of style/S",
+                     "@array/other of array/other", "2"}));
+  EXPECT_FALSE(mixed->hasValue(5));
+  EXPECT_FALSE(mixed->hasValue(7));
+  EXPECT_TRUE(mixed->hasValueOrEmpty(7));
+  EXPECT_EQ(mixed->getResourceId(0), app.id("string/s"));
+  EXPECT_FALSE(mixed->getResourceId(1));
+  EXPECT_EQ(mixed->getInt(1), 2);
+  // TypedArray.getIndexCount is 0 for an array, though the places have values.
+  EXPECT_TRUE(mixed->indices().empty());
+
+  const std::optional<TypedArray> strings =
+      obtainTypedArray(app.resources, app.id("array/strings"));
+  ASSERT_TRUE(strings);
+  EXPECT_EQ(app.show(*strings), (Strings{"12", "text of string/s"}));
+  EXPECT_EQ(strings->getInt(0), 12);
+  EXPECT_FALSE(strings->getInteger(0));
+  const std::optional<TypedArray> integers =
+      obtainTypedArray(app.resources, app.id("array/integers"));
+  ASSERT_TRUE(integers);
+  EXPECT_EQ(app.show(*integers), (Strings{"16", "-3"}));
+  const std::optional<TypedArray> none = obtainTypedArray(app.resources, app.id("array/none"));
+  ASSERT_TRUE(none);
+  EXPECT_EQ(none->size(), 0u);
+}
+
+TEST(ObtainTypedArray, IsOfTheConfiguration) {
+  App app(
+      "<string name='s'>port</string>"
+      "<array name='list'><item>@string/s</item><item>1</item></array>",
+      "<string name='s'>land</string><array name='list'><item>2</item><item>3</item>"
+      "<item>@string/s</item></array><array name='land'><item>4</item></array>");
+  const ResId list = app.id("array/list");
+  uint32_t generation = 0xdead;
+  std::optional<TypedArray> array = obtainTypedArray(app.resources, list, &generation);
+  ASSERT_TRUE(array);
+  EXPECT_EQ(app.show(*array), (Strings{"port of string/s", "1"}));
+  EXPECT_EQ(generation, app.resources.generation());
+  generation = 0xdead;
+  EXPECT_FALSE(obtainTypedArray(app.resources, app.id("array/land"), &generation));
+  EXPECT_EQ(generation, app.resources.generation());
+
+  app.turn("land");
+  array = obtainTypedArray(app.resources, list, &generation);
+  ASSERT_TRUE(array);
+  EXPECT_EQ(app.show(*array), (Strings{"2", "3", "land of string/s"}));
+  EXPECT_EQ(generation, app.resources.generation());
+  array = obtainTypedArray(app.resources, app.id("array/land"));
+  ASSERT_TRUE(array);
+  EXPECT_EQ(app.show(*array), Strings{"4"});
+}
+
+// Of one item whose reference leads to nothing, AssetManager.getResourceArray gives -1 for all.
+TEST(ObtainTypedArray, IsNoneOfWhatIsNoArrayOrLeadsToNothing) {
+  App app(
+      "<attr name='a'/><string name='s'>text</string><string name='mid'>@string/land</string>"
+      "<style name='S'><item name='a'>1</item></style>"
+      "<plurals name='p'><item quantity='other'>1</item></plurals>"
+      "<array name='list'><item>1</item></array><item type='array' name='alias'>@array/list</item>"
+      "<array name='broken'><item>1</item><item>@string/land</item><item>2</item></array>"
+      "<array name='far'><item>@string/mid</item></array>",
+      "<string name='land'>here</string>");
+  for (const char* name :
+       {"attr/a", "string/s", "style/S", "plurals/p", "array/alias", "array/broken", "array/far"}) {
+    EXPECT_FALSE(obtainTypedArray(app.resources, app.id(name))) << name;
+  }
+  const ResId list = app.id("array/list");
+  EXPECT_TRUE(obtainTypedArray(app.resources, list));
+  for (const ResId id : {ResId{0}, list + 0x100, list + 0x01000000, ResId{0xffffffff}}) {
+    EXPECT_FALSE(obtainTypedArray(app.resources, id)) << id;
+  }
+
+  app.turn("land");
+  const std::optional<TypedArray> whole = obtainTypedArray(app.resources, app.id("array/broken"));
+  ASSERT_TRUE(whole);
+  EXPECT_EQ(app.show(*whole), (Strings{"1", "here of string/land", "2"}));
+  EXPECT_TRUE(obtainTypedArray(app.resources, app.id("array/far")));
+}
+
 struct Converted {
   explicit Converted(const Value& value) : app("<attr name='a'/>") {
     AttributeSet set;
