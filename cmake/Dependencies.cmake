@@ -26,7 +26,9 @@ else()
   FetchContent_Declare(pugixml
     GIT_REPOSITORY https://github.com/zeux/pugixml.git
     GIT_TAG        v1.14
-    GIT_SHALLOW    TRUE)
+    GIT_SHALLOW    TRUE
+    # No such folder: FetchContent_MakeAvailable only fetches it, and add_subdirectory is below.
+    SOURCE_SUBDIR  hydroid-res-adds-it)
   # A parent project that made pugixml first decides its type, and FetchContent_MakeAvailable
   # would do nothing here, so only a pugixml made here is held static.
   FetchContent_GetProperties(pugixml)
@@ -41,6 +43,12 @@ else()
     set(hydroid_build_shared_libs ${BUILD_SHARED_LIBS})
     set(BUILD_SHARED_LIBS OFF)
     FetchContent_MakeAvailable(pugixml)
+    # pugixml has no option to install nothing, but EXCLUDE_FROM_ALL leaves out its install rules
+    # (#45), which FetchContent_Declare takes only since CMake 3.28. A parent project's own
+    # FetchContent_Declare(pugixml) counts, not the one above, and has added it already.
+    if(NOT TARGET pugixml::pugixml)
+      add_subdirectory(${pugixml_SOURCE_DIR} ${pugixml_BINARY_DIR} EXCLUDE_FROM_ALL)
+    endif()
     set(BUILD_SHARED_LIBS ${hydroid_build_shared_libs})
     # Nor does a shared hydroid-res export the pugixml it holds, on Linux and macOS.
     set_target_properties(pugixml-static PROPERTIES
