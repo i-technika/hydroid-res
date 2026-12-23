@@ -370,6 +370,15 @@ TEST(Hrt, ReadsAFileAtALongPath) {
     EXPECT_NE(table.package("com.example"), nullptr);
     EXPECT_EQ(whyNot(table, in / "missing.hrt"), "cannot read the file");
   }
+#ifdef _WIN32
+  {
+    // With \\?\ the dot is part of the name.
+    const std::filesystem::path dotted = detail::extended(in) / "b.";
+    writeBytes(dotted, toHrt(folder.packages().front()));
+    ResourceTable table;
+    EXPECT_EQ(whyNot(table, dotted), "");
+  }
+#endif
   std::filesystem::remove_all(detail::extended(dir.path() / part));
 }
 

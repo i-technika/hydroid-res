@@ -32,9 +32,11 @@ constexpr size_t kLongestFile = 259;
 constexpr size_t kLongestFolder = 247;
 
 // `path`, or on Windows, if its full path is longer than `longest`, the one with \\?\ that is taken
-// whatever its length.
+// whatever its length. With a `longest`, one that has \\?\ already is left as it is: there a dot or
+// a space at the end of a name is part of it, which fullPath() takes off.
 inline std::filesystem::path extended(const std::filesystem::path& path, size_t longest = 0) {
 #ifdef _WIN32
+  if (longest > 0 && path.native().rfind(L"\\\\?\\", 0) == 0) return path;
   const std::filesystem::path full = fullPath(path);
   const std::wstring& name = full.native();
   if (name.size() <= longest) return path;
