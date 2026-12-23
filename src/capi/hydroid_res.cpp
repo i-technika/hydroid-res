@@ -352,7 +352,9 @@ bool readOptions(const hydroid_res_load_options* given, hydroid_res_load_options
   out = hydroid_res_load_options{};
   // Every field, so that it fails to build once there are more: one added is read here too. It must
   // start at the sizeof the struct had before, or later, and not in its padding, which a program
-  // compiled with that struct sets to nothing.
+  // compiled with that struct sets to nothing. Nor may the struct end in padding of its own after
+  // it: a library from before the field reads that as options too, and a compiler may leave it
+  // other than 0. A field that must be 0 fills it.
   auto& [size, featureFlags, minSdk] = out;
   std::memcpy(&size, bytes, sizeof size);
   if (out.size < sizeof out.size) {
