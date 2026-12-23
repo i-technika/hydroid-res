@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(hydroid-res
-  VERSION 0.5.0
+  VERSION 1.0.0
   DESCRIPTION "Android resource system for Hydroid (UIKit, GTK4, WinUI 3)"
   LANGUAGES C CXX)
 
@@ -12,6 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(HYDROID_RES_BUILD_TESTS "Build hydroid-res unit and golden tests" ${PROJECT_IS_TOP_LEVEL})
 option(HYDROID_RES_BUILD_TOOLS "Build the hydroid-rc resource compiler" ${PROJECT_IS_TOP_LEVEL})
+option(HYDROID_RES_INSTALL "Install hydroid-res, its headers and its CMake package" ${PROJECT_IS_TOP_LEVEL})
 option(HYDROID_RES_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(HYDROID_RES_REQUIRE_LOCALE_TESTS
   "Fail, rather than skip, tests that need a decimal-comma locale where none is installed" OFF)
@@ -36,6 +37,10 @@ add_subdirectory(src)
 
 if(HYDROID_RES_BUILD_TOOLS)
   add_subdirectory(tools/hydroid-rc)
+endif()
+
+if(HYDROID_RES_INSTALL)
+  include(Install)
 endif()
 
 if(HYDROID_RES_BUILD_TESTS)

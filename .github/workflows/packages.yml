@@ -1,0 +1,54 @@
+name: Packages
+
+# Makes what a release has besides the source, and tries each with a project that has nothing else
+# of hydroid-res. It publishes nothing: README.md, "Making a release", says how a release gets them.
+# ci.yml calls it in its full scope, so that a change that breaks a package is seen before then.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cmake:
+    name: package (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu there is a runner of, as a library made with a newer glibc or
+          # libstdc++ does not link on an older one.
+          - { platform: linux-x64, os: ubuntu-22.04, options: --framework }
+          - { platform: linux-arm64, os: ubuntu-22.04-arm, options: "" }
+          - { platform: windows-x64, os: windows-2022, options: "" }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make the package, and build a project with it
+        run: python3 scripts/package/package.py ${{ matrix.platform }} --out dist ${{ matrix.options }}
+        shell: bash
+      - uses: actions/upload-artifact@v5
+        with:
+          name: package-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  apple:
+    name: package (macos-universal, XCFramework)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make the package, and build a project with it
+        run: python3 scripts/package/package.py macos-universal --out dist
+      - name: Make the XCFramework
+        run: python3 scripts/package/xcframework.py --out dist
+      - name: Use the XCFramework from Swift in a simulator
+        run: |
+          rc=$(ls build/package-trial/hydroid-res-*/bin/hydroid-rc)
+          scripts/package/test_swift.sh dist/CHydroidRes.xcframework.zip "$rc"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: package-apple
+          path: dist/*
+          if-no-files-found: error

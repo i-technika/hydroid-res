@@ -39,9 +39,9 @@ configure_file(${PROJECT_SOURCE_DIR}/cmake/VersionNumber.h.in
   ${hydroid_res_generated_include}/hydroid/res/VersionNumber.h @ONLY)
 
 target_include_directories(hydroid-res
-  PUBLIC  ${PROJECT_SOURCE_DIR}/include ${hydroid_res_generated_include}
+  PUBLIC  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+          $<BUILD_INTERFACE:${hydroid_res_generated_include}>
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(hydroid-res PRIVATE pugixml::pugixml expat::expat)
 target_compile_features(hydroid-res PUBLIC cxx_std_17)
 # Its floats round after each step, as Java's do: GCC, and Clang on arm64, may fuse a product and a
 # sum into one otherwise, and so may clang-cl with /arch:AVX2 (#382), for which MSVC is true too and
@@ -67,20 +67,33 @@ get_target_property(hydroid_res_type hydroid-res TYPE)
 if(hydroid_res_type STREQUAL "SHARED_LIBRARY")
   target_compile_definitions(hydroid-res PUBLIC HYDROID_RES_SHARED PRIVATE HYDROID_RES_BUILDING)
 endif()
+
+# A static library only names what it links, which whoever links it then needs. One that is to be
+# installed holds the objects of the pugixml and expat fetched for it instead, so that it is the
+# only file to link (#45). Installed ones are linked, and the CMake package looks for them again
+# (cmake/Install.cmake).
+if(HYDROID_RES_INSTALL AND hydroid_res_type STREQUAL "STATIC_LIBRARY"
+   AND hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)
+  foreach(dep IN ITEMS pugixml-static expat)
+    target_sources(hydroid-res PRIVATE $<TARGET_OBJECTS:${dep}>)
+    add_dependencies(hydroid-res ${dep})
+    target_include_directories(hydroid-res SYSTEM PRIVATE
+      $<TARGET_PROPERTY:${dep},INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(hydroid-res PRIVATE
+      $<TARGET_PROPERTY:${dep},INTERFACE_COMPILE_DEFINITIONS>)
+  endforeach()
+else()
+  target_link_libraries(hydroid-res PRIVATE pugixml::pugixml expat::expat)
+endif()
 set_target_properties(hydroid-res PROPERTIES
   C_VISIBILITY_PRESET hidden
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)
 
-# The shared library's file version, and the ABI version in its soname (#13). Every 0.x minor
-# release may break the ABI, so until 1.0 that is major.minor (libhydroid-res.so.0.x), and the
-# major alone after.
-if(PROJECT_VERSION_MAJOR EQUAL 0)
-  set(hydroid_res_soversion ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
-else()
-  set(hydroid_res_soversion ${PROJECT_VERSION_MAJOR})
-endif()
+# The shared library's file version, and the ABI version in its soname (#13). That is major.minor
+# (libhydroid-res.so.1.0), after 1.0 too: a minor release keeps the C API's ABI, but not that of the
+# C++ API, which the same file has (#102).
 set_target_properties(hydroid-res PROPERTIES
   VERSION ${PROJECT_VERSION}
-  SOVERSION ${hydroid_res_soversion})
+  SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
 hydroid_set_warnings(hydroid-res)

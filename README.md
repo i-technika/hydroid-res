@@ -9,12 +9,14 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | Path | What |
 | --- | --- |
 | `include/hydroid/res/` | Public C++ headers |
-| `include/hydroid_res.h` | Stable C API, used by the Swift adapter |
+| `include/hydroid_res.h` | Stable C API, used by the Swift adapter ([Compatibility](#compatibility)) |
+| `Package.swift` | The C API as a Swift package, of the XCFramework of a release ([Using a package](#using-a-package)) |
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests |
+| `tests/` | GoogleTest unit and golden tests, and `consumer/` and `swift/`, projects that use a package |
+| `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
 | `golden/styles/data/` | What Android's themes and `obtainStyledAttributes` gave views, dumped by the same app |
@@ -50,13 +52,16 @@ CMake must define `HYDROID_RES_SHARED` when it includes the headers.
 The version is `project()` in `CMakeLists.txt` and nowhere else. CMake generates
 `hydroid/res/VersionNumber.h` from it into `build/<preset>/include`, which a project that uses
 the headers without CMake must also put on its include path. Its `HYDROID_RES_VERSION` is the
-version of the headers, and `hydroid_res_version()` that of the library. The shared library's
-ABI version (its soname on Linux) is `major.minor` until 1.0, as a 0.x minor release may break
-the ABI, and the major alone after. A library is compatible with the headers when its ABI
-version is the same and, from 1.0, its minor is no older; the patch may differ either way. On
-Windows the DLL name carries no version, so a consumer of the shared library should check this
-when it starts. This holds between releases. The commits of `main` before a release already have
-its version, and may differ in ABI, so build the library and what uses it from the same commit.
+version of the headers, and `hydroid_res_version()` that of the library. What a release may change
+is in [Compatibility](#compatibility). The commits of `main` before a release already have its
+version, and may differ in ABI, so build the library and what uses it from the same commit.
+
+`cmake --install build/<preset> --prefix <folder>` writes the library, its headers, `hydroid-rc`, a
+CMake package and the licenses, and nothing of pugixml or expat, which are inside the library.
+[Using a package](#using-a-package) says how a project finds them. With
+`HYDROID_RES_USE_SYSTEM_DEPS`, a static library does not have them, and the CMake package looks for
+the installed ones. The test `Install.IsAllAConsumerNeeds` builds `tests/consumer/` with such a
+folder.
 
 On Windows, Visual Studio 2026 needs a CMake that knows its generator (CMake 4.3 does); with an
 older CMake, configure with `-G Ninja` from a developer prompt.
@@ -88,6 +93,95 @@ clang-format==23.1.5`); CI fails on any other formatting. To reformat:
 ```sh
 git ls-files -z -- '*.h' '*.cpp' | xargs -0 clang-format -i
 ```
+
+## Using a package
+
+Each release has these, made and tried by CI (`.github/workflows/packages.yml`). None needs the
+source of hydroid-res, or pugixml or expat, which are inside the library.
+
+| File | For |
+| --- | --- |
+| `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static library |
+| `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
+| `hydroid-res-<version>-windows-x64.zip` | Windows, Visual Studio 2022 or later: a CMake package, with the library of Debug and of Release |
+| `hydroid-res-<version>-macos-universal.tar.gz` | macOS 11 and later: a CMake package |
+| `hydroid-res-<version>-framework.zip` | The framework's resources: `framework.hrt`, the `files/` it names, and AOSP's `NOTICE` ([Compiled tables](#compiled-tables)) |
+
+**CMake.** Unpack the archive, and point `CMAKE_PREFIX_PATH` or `hydroid-res_ROOT` at its folder:
+
+```cmake
+project(app LANGUAGES C CXX)
+find_package(hydroid-res 1.0 CONFIG REQUIRED COMPONENTS rc)
+target_link_libraries(app PRIVATE hydroid::res)
+
+# res/ as a file that loads at once.
+add_custom_command(OUTPUT app.hrt
+  COMMAND hydroid::rc compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt com.example
+  DEPENDS hydroid::rc)
+```
+
+`hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
+which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any 1.0.x and no 1.1. A
+program of C alone needs `CXX` among its project's languages too, as the library links the C++
+runtime. `tests/consumer/` is such a project. The library in the packages is static; for a shared
+one, or another compiler, C++ library or C runtime, install a build of your own
+([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
+`hydroid::res` too.
+
+**Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
+`import CHydroidRes`, which is `hydroid_res.h`. Of the C++ API there is nothing in it. The library
+asks for the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs
+of file timestamps, so an app names a reason for `NSPrivacyAccessedAPICategoryFileTimestamp` in its
+privacy manifest: `C617.1`, for files in the app's own container.
+
+**Neither.** Put `include/` on the include path and link the library and the C++ runtime. On Windows
+that is `hydroid-res.lib` for `/MD` and `hydroid-resd.lib` for `/MDd`.
+
+An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
+has, and one that ships the framework's resources their `NOTICE`.
+
+## Compatibility
+
+From 1.0, and until 2.0:
+
+- **The C API** (`hydroid_res.h`) keeps its ABI: a program built with 1.0 works with the library of
+  a later 1.x as it is. A minor release may add functions, types and enumerators, and nothing that is
+  there changes or goes.
+- **The C++ API** (`hydroid/res/`) keeps its source, not its ABI. Build again for each minor
+  release, and with the same compiler, C++ library and settings as the library; a patch release
+  keeps the ABI. What builds with 1.0 builds with a later 1.x, but for what counts on this:
+  - A struct may get fields, anywhere in it, `Config` above all. Name the fields that are set, and
+    neither initialize one by position nor take it apart with a structured binding.
+  - An enum may get values: a `switch` has a `default`. Those of `ValueKind` only at the end. The
+    numbers of `ResType` are not fixed.
+  - The `nodes`, `namespaces` and `attributes` of `XmlTree` and `TypeTable::byName` are how the
+    library keeps them, not part of the API.
+  - Texts are for people, and may change: `dump`, `describe`, `operator<<`, `Diagnostic::message`,
+    `hydroid_res_table_error` and what `hydroid-rc` prints.
+  - `kEmulatedSdkVersion` goes up with the Android release that hydroid-res follows, and answers
+    with it, as Android's do.
+- **`.hrt` files** are of one format, which only a minor release changes, not a patch. They are then
+  compiled again; a file of another format does not load, and says so.
+
+The shared library's ABI version, its soname on Linux and macOS, is `major.minor`, as it has the C++
+API in it too. On Windows the DLL's name carries no version, so what uses a shared library through
+the C++ API should compare `hydroid_res_version()` with `HYDROID_RES_VERSION` when it starts: the
+major and minor are to be the same. Through the C API, the library may be newer.
+
+A program that includes X11's `Xlib.h`, which makes macros of `None`, `Bool` and `Status`, includes
+the headers of hydroid-res before it.
+
+## Making a release
+
+1. Set the version in `project()` of `CMakeLists.txt` and in the URL of `Package.swift`
+   (`CMake.SwiftPackageVersion` fails where they differ).
+2. Run CI in its full scope on that commit, and download the artifacts `package-*` of the run.
+3. Put the SHA-256 of its `CHydroidRes.xcframework.zip` into `Package.swift`. That commit may change
+   nothing else that the library is made of. Another run gives a file with another SHA-256, so keep
+   this one.
+4. Merge, tag the merge `v<version>`, and give the release the files of step 2, that XCFramework
+   among them. Swift packages of that version work from then on, so upload before the tag is
+   announced.
 
 ## Golden data
 
