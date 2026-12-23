@@ -401,17 +401,17 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
   `compile` warns of that, and of a folder with no resources, but does not fail.
 - **Images, fonts and raw files are not in it**, only where they are. `--files <folder>` copies them
   to the paths they have in an APK (`res/drawable-hdpi-v4/icon.png`), which is what
-  `FileRef::path` says. They are copied as they are in the folder, but for their permissions, where
-  an APK can have others: outside `raw/`, aapt2 compresses a PNG again, and takes the border off a
-  `.9.png` and writes what it says as chunks, `npTc` and others. XML files are in the `.hrt` file,
-  as trees.
+  `FileRef::path` says. Each copy has the bytes of the file in the folder, but not its permissions.
+  An APK can have other bytes: outside `raw/`, aapt2 compresses a PNG again, and takes the border
+  off a `.9.png` and writes what it says as chunks, `npTc` and others. XML files are in the `.hrt`
+  file, as trees.
 - **What it is made from stays as it is.** `compile` fails, before it writes anything, where `-o` or
   `--files` would write into the `res/` folder or that of `--framework`, or replace the `.hrt` file
   of `--framework`, or where `-o` is a file that `--files` copies. A path that starts with `-` is
   given as `./-name`.
 - **Several runs may write the same file at once**: it is then that of one of them, whole. One that
-  is killed can leave a `hydroid-rc-*.tmp` beside what it was writing, in the folder of `--files`
-  too, which can be deleted.
+  is killed can leave a file `hydroid-rc-*.tmp` beside what it was writing, in the folder of
+  `--files` too. That file can be deleted.
 - **One version of hydroid-res reads it**, that of the `hydroid-rc` that made it, or another of the
   same format. A file of another format, or one that is damaged, is an error that says so.
 
