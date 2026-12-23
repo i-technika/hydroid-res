@@ -31,7 +31,8 @@ struct PackedAccess;
 // follows it, so that c_str() is a C string of it, up to the first NUL it has itself. A copy is
 // std::string(text), and what else a std::string has is that of text.view(). It turns into no
 // std::string or path by itself where one is taken: a path of it is
-// std::filesystem::u8path(text.view()).
+// std::filesystem::u8path(text.view()). Give std::format text.view() too: of a Text, C++23 formats
+// a list of its characters.
 class Text {
  public:
   Text(const Text&) = delete;
