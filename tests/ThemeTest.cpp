@@ -170,6 +170,17 @@ TEST(Theme, AppliesAStyleOverOrUnderWhatItHas) {
   EXPECT_EQ(app.attr(moved, "b"), "1");
 }
 
+// The item of the parent that the style has its own for is no more, and so does not come after it.
+TEST(Theme, ForcesTheItemOfAStyleAndNotThatOfItsParent) {
+  const App app(
+      "<attr name='a'/><style name='Under'><item name='a'>1</item></style>"
+      "<style name='Base'><item name='a'>2</item></style>"
+      "<style name='Child' parent='Base'><item name='a'>3</item></style>");
+  Theme theme = app.theme({"Under"});
+  EXPECT_TRUE(theme.applyStyle(app.id("style/Child"), true));
+  EXPECT_EQ(app.attr(theme, "a"), "3");
+}
+
 // Android keeps the items of a style with an attribute twice as they are, and finds the first.
 TEST(Theme, TakesTheFirstOfAnAttributeAStyleGivesTwice) {
   const App app(
@@ -184,14 +195,14 @@ TEST(Theme, TakesTheFirstOfAnAttributeAStyleGivesTwice) {
 
 TEST(Theme, IsMadeAgainForAnotherConfiguration) {
   App app(
-      "<attr name='a'/><attr name='b'/>"
+      "<attr name='a'/><attr name='b'/><attr name='c'/>"
       "<style name='S'><item name='a'>1</item><item name='b'>@integer/i</item></style>"
+      "<style name='Child' parent='Land'><item name='c'>6</item></style>"
       "<style name='Later'><item name='a'>9</item></style><integer name='i'>5</integer>",
       "<style name='S'><item name='a'>2</item></style>"
-      "<style name='Land'><item name='b'>7</item></style>"
-      "<style name='Child' parent='Land'/>");
+      "<style name='Land'><item name='b'>7</item></style>");
   Theme theme = app.theme({"S"});
-  // A style, or a parent, with no value for the configuration.
+  // A style, or a parent, with no value for the configuration: Child has one of its own.
   EXPECT_FALSE(theme.applyStyle(app.id("style/Land"), false));
   EXPECT_FALSE(theme.applyStyle(app.id("style/Child"), false));
   EXPECT_TRUE(theme.applyStyle(app.id("style/Later"), false));
@@ -201,15 +212,29 @@ TEST(Theme, IsMadeAgainForAnotherConfiguration) {
   EXPECT_EQ(before, app.resources.generation());
   EXPECT_EQ(app.attr(theme, "a"), "1");
   EXPECT_EQ(app.attr(theme, "b"), "5");
+  EXPECT_EQ(app.attr(theme, "c"), "none");
   app.turn("land");
   uint32_t after = before;
   EXPECT_EQ(app.show(theme.attr(app.id("attr/a"), References::Follow, &after)), "2");
   EXPECT_NE(after, before);
   EXPECT_EQ(app.attr(theme, "b"), "7");
+  EXPECT_EQ(app.attr(theme, "c"), "6");
   EXPECT_EQ(app.attr(copy, "b"), "7");
   app.turn("port");
   EXPECT_EQ(app.attr(theme, "a"), "1");
   EXPECT_EQ(app.attr(theme, "b"), "5");
+  EXPECT_EQ(app.attr(theme, "c"), "none");
+}
+
+TEST(Theme, IsMadeAgainWithTheForceOfEachStyle) {
+  App app(
+      "<attr name='a'/><style name='Under'><item name='a'>1</item></style>"
+      "<style name='Over'><item name='a'>2</item></style>");
+  Theme theme = app.theme({"Under"});
+  EXPECT_TRUE(theme.applyStyle(app.id("style/Over"), true));
+  EXPECT_EQ(app.attr(theme, "a"), "2");
+  app.turn("land");
+  EXPECT_EQ(app.attr(theme, "a"), "2");
 }
 
 // ThemeKey.append moves a style applied again to the end, which only a theme made again shows.
@@ -406,6 +431,32 @@ TEST(ObtainStyledAttributes, TakesTheFirstOfFivePlaces) {
   // A view without a theme.
   EXPECT_EQ(app.obtain(Theme(app.resources), &set, {"a", "b"}, defStyle, 0),
             (Strings{"1 from id/file", "@null"}));
+}
+
+// GetStyleBag takes the bag the value of the attribute names, and follows no reference to one. That
+// of an array is one too, with nothing in it for a view.
+TEST(ObtainStyledAttributes, TakesTheDefStyleOfTheResourceForAnAliasButNotForAnArray) {
+  const App app(
+      "<attr name='a'/><attr name='toAlias'/><attr name='toArray'/>"
+      "<style name='S'><item name='a'>1</item></style>"
+      "<style name='OfRes'><item name='a'>2</item></style>"
+      "<item type='string' name='alias'>@style/S</item>"
+      "<string-array name='array'><item>x</item></string-array>"
+      "<style name='T'><item name='toAlias'>@string/alias</item>"
+      "<item name='toArray'>@array/array</item></style>");
+  const Theme theme = app.theme({"T"});
+  const ResId ofRes = app.id("style/OfRes");
+  EXPECT_EQ(app.obtain(theme, nullptr, {"a"}, app.id("attr/toAlias"), ofRes),
+            Strings{"2 from style/OfRes"});
+  EXPECT_EQ(app.obtain(theme, nullptr, {"a"}, app.id("attr/toArray"), ofRes), Strings{"@null"});
+}
+
+TEST(ObtainStyledAttributes, TakesTheFirstOfAnAttributeTheSetHasTwice) {
+  const App app("<attr name='a'/><attr name='b'/>");
+  AttributeSet set;
+  set.attributes = {app.write("a", Value::integer(1)), app.write("b", Value::integer(2)),
+                    app.write("a", Value::integer(3))};
+  EXPECT_EQ(app.obtain(Theme(app.resources), &set, {"a", "b"}), (Strings{"1", "2"}));
 }
 
 TEST(ObtainStyledAttributes, LeavesWhatLeadsToNothing) {
@@ -643,7 +694,9 @@ TEST(TypedArray, ReadsWhatAReferenceLeadsTo) {
   const TypedArray file = of("@raw/f");
   EXPECT_EQ(file.getString(0), "res/raw/f.txt");
   EXPECT_FALSE(file.getInt(0));
+  EXPECT_FALSE(file.getColor(0));
   EXPECT_EQ(file.getBoolean(0), false);
+  EXPECT_EQ(file.getResourceId(0), idOf("@raw/f"));
   const TypedArray style = of("@style/S");
   EXPECT_EQ(style.getResourceId(0), idOf("@style/S"));
   EXPECT_FALSE(style.getString(0));
