@@ -22,7 +22,9 @@ using test::TempDir;
 constexpr const char* kPackage = "com.example";
 
 struct App {
-  explicit App(const std::vector<std::pair<std::string, std::string>>& files) : resources(table) {
+  using Files = std::vector<std::pair<std::string, std::string>>;
+  // `library`, if any, are those of a package com.lib that `files` may name.
+  explicit App(const Files& files, const Files& library = {}) : resources(table) {
     framework.write("values/attrs.xml",
                     "<resources><attr name='font' format='reference'/>"
                     "<attr name='fontWeight' format='integer'/>"
@@ -48,7 +50,9 @@ struct App {
                     "</resources>");
     for (const auto& [path, text] : files) dir.write(path, text);
     std::vector<Diagnostic> errors;
+    for (const auto& [path, text] : library) lib.write(path, text);
     EXPECT_TRUE(table.addPackage(framework.path(), "android", kFrameworkPackageId, &errors) &&
+                (library.empty() || table.addPackage(lib.path(), "com.lib", 0x02, &errors)) &&
                 table.addPackage(dir.path(), kPackage, kAppPackageId, &errors))
         << (errors.empty() ? "" : errors[0].message);
   }
@@ -60,6 +64,7 @@ struct App {
   }
 
   TempDir framework;
+  TempDir lib;
   TempDir dir;
   ResourceTable table;
   Resources resources;
@@ -121,6 +126,64 @@ TEST(FontFamily, IsOfAFontAlone) {
   EXPECT_EQ(f->fonts[0].path, "res/font/sans.ttf");
   EXPECT_EQ(f->fonts[0].file->source, "font/sans.ttf");
   EXPECT_EQ(f->fonts[0].weight, FontFamily::kByFontTable);
+}
+
+// Two packages may have a font of one name, and then all else of the two is the same.
+TEST(FontFamily, SaysWhichResourceAFontIs) {
+  const App app(
+      {{"font/sans.ttf", "1"},
+       {"values/v.xml",
+        "<resources><item name='alias' type='font'>@com.lib:font/alias</item>"
+        "<string name='path'>res/font/sans.ttf</string></resources>"},
+       {"font/f.xml", family("xmlns:aapt='http://schemas.android.com/aapt'",
+                             "<font android:font='@font/sans'/>"
+                             "<font android:font='@com.lib:font/sans'/>"
+                             "<font android:font='@font/alias'/>"
+                             "<font android:font='@string/path'/>"
+                             "<font><aapt:attr name='android:font'><font-family/></aapt:attr>"
+                             "</font>")}},
+      {{"font/sans.ttf", "2"},
+       {"values/v.xml",
+        "<resources><public type='font' name='sans' id='0x02010000'/>"
+        "<public type='font' name='alias' id='0x02010001'/>"
+        "<item name='alias' type='font'>@font/sans</item></resources>"}});
+  const ResId ofApp = app.table.find("@font/sans", kPackage).value_or(0);
+  const ResId ofLib = app.table.find("@com.lib:font/sans").value_or(0);
+  const ResId part = app.table.find("@font/$f__0", kPackage).value_or(0);
+  EXPECT_EQ(packageId(ofApp), kAppPackageId);
+  EXPECT_EQ(ofLib, 0x02010000u);
+  EXPECT_NE(part, 0u);
+
+  const std::optional<FontFamily> f = app.family("font/f");
+  ASSERT_TRUE(f);
+  std::vector<ResId> ids;
+  for (const FontFamily::Font& font : f->fonts) {
+    SCOPED_TRACE(ids.size());
+    ids.push_back(font.id);
+    EXPECT_EQ(font.id != 0, font.file != nullptr);
+    if (font.id == 0) continue;
+    // Its value is the file itself, with no reference to follow, and of its package.
+    const std::optional<ResolvedValue> value =
+        app.resources.getValue(font.id, 0, nullptr, References::Keep);
+    ASSERT_TRUE(value);
+    ASSERT_EQ(value->value.kind(), ValueKind::File);
+    EXPECT_EQ(value->package, app.table.package(packageId(font.id)));
+    EXPECT_EQ(&value->package->files[value->value.index()], font.file);
+  }
+  EXPECT_EQ(ids, (std::vector<ResId>{ofApp, ofLib, ofLib, 0, part}));
+  EXPECT_EQ(f->fonts[0].path, f->fonts[1].path);
+  EXPECT_EQ(f->fonts[0].file->source, f->fonts[1].file->source);
+  EXPECT_EQ(f->fonts[3].path, "res/font/sans.ttf");
+  EXPECT_EQ(f->fonts[4].file->inlined, std::vector<uint32_t>{0});
+
+  // Of a font asked for alone, that of the file too.
+  const std::pair<const char*, ResId> alone[] = {
+      {"font/sans", ofApp}, {"com.lib:font/sans", ofLib}, {"font/alias", ofLib}};
+  for (const auto& [name, id] : alone) {
+    const std::optional<FontFamily> one = app.family(name);
+    ASSERT_TRUE(one && one->fonts.size() == 1) << name;
+    EXPECT_EQ(one->fonts[0].id, id) << name;
+  }
 }
 
 TEST(FontFamily, IsOfAProvider) {

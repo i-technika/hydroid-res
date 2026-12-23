@@ -4,11 +4,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -279,6 +282,77 @@ TEST(CApi, SaysWhyAPackageFailed) {
   EXPECT_NE(std::string(hydroid_res_table_error(c.table)), "");
 }
 
+// A folder that loads can have something to tell too, given in the form of the errors: its strings
+// too large for an APK (#394). So only what the function returns says whether it loaded.
+TEST(CApi, TellsOfStringsTooLargeThoughItLoads) {
+  const std::string more(32768, 'b');
+  TempDir dir;
+  dir.write("large/values/v.xml", "<resources>\n<string name='s'>" + more +
+                                      "</string>\n<bool name='" + more +
+                                      "'>true</bool></resources>");
+  dir.write("small/values/v.xml", "<resources><string name='s'>x</string></resources>");
+  const std::string large = (dir.path() / "large").u8string();
+  const std::string small = (dir.path() / "small").u8string();
+
+  ResourceTable table;
+  std::vector<Diagnostic> notices;
+  ASSERT_TRUE(
+      table.addPackage(std::filesystem::u8path(large), "com.example", kAppPackageId, &notices));
+  ASSERT_EQ(notices.size(), 2u);
+  std::ostringstream expected;
+  for (const Diagnostic& d : notices) expected << d << '\n';
+  EXPECT_NE(
+      expected.str().find("v.xml:2: string too large to encode using UTF-8 written instead as "
+                          "'STRING_TOO_LARGE'"),
+      std::string::npos)
+      << expected.str();
+
+  struct Add {
+    const char* function;
+    const char* name;  // that of the string
+    int (*add)(hydroid_res_table* to, const char* folder);
+  };
+  const Add adds[] = {
+      {"add_package", "com.example:string/s",
+       [](hydroid_res_table* to, const char* folder) {
+         return hydroid_res_table_add_package(to, folder, "com.example", 0x7f);
+       }},
+      {"add_package_with_flags", "com.example:string/s",
+       [](hydroid_res_table* to, const char* folder) {
+         return hydroid_res_table_add_package_with_flags(to, folder, "com.example", 0x7f,
+                                                         "a.b=true");
+       }},
+      {"add_package_with_options", "com.example:string/s",
+       [](hydroid_res_table* to, const char* folder) {
+         return hydroid_res_table_add_package_with_options(to, folder, "com.example", 0x7f,
+                                                           nullptr);
+       }},
+      {"add_framework", "android:string/s", hydroid_res_table_add_framework},
+  };
+  for (const Add& a : adds) {
+    SCOPED_TRACE(a.function);
+    CTable c;
+    EXPECT_EQ(a.add(c.table, large.c_str()), 1);
+    EXPECT_EQ(hydroid_res_table_error(c.table), expected.str());
+    const uint32_t id = hydroid_res_table_find(c.table, a.name, nullptr);
+    ASSERT_NE(id, 0u);
+    {
+      const CResources r(c.table);
+      hydroid_res_value v{};
+      ASSERT_EQ(hydroid_res_resources_value(r.resources, id, &v, nullptr), 1);
+      EXPECT_EQ(text(v), "STRING_TOO_LARGE");
+    }
+
+    // It is of the last call alone, whether that fails or loads with nothing to tell.
+    EXPECT_EQ(a.add(c.table, large.c_str()), 0);
+    const std::string again = hydroid_res_table_error(c.table);
+    EXPECT_NE(again.find("already loaded"), std::string::npos) << again;
+    EXPECT_EQ(again.find("STRING_TOO_LARGE"), std::string::npos) << again;
+    EXPECT_EQ(hydroid_res_table_add_package(c.table, small.c_str(), "com.other", 0x7e), 1);
+    EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  }
+}
+
 // The flags the folder names are those of the text, and it does not load without them (#309).
 TEST(CApi, LoadsWithFeatureFlags) {
   TempDir dir;
@@ -318,6 +392,111 @@ TEST(CApi, LoadsWithFeatureFlags) {
   EXPECT_STREQ(hydroid_res_table_error(c.table),
                "No name given for one or more flags in: a.b=true,\n");
   EXPECT_EQ(hydroid_res_table_find(c.table, "com.example:string/s", nullptr), 0u);
+}
+
+// The options are those within their size, and an option that is not known is an error unless it is
+// 0. They are given in as many bytes as they say, so that ASan sees a read past them.
+TEST(CApi, TakesTheOptionsWithinTheirSize) {
+  const std::string android = " xmlns:android='http://schemas.android.com/apk/res/android'";
+  TempDir framework;
+  framework.write("values/attrs.xml",
+                  "<resources><attr name='angle' format='float'/>"
+                  "<public type='attr' name='angle' id='0x010101a0'/></resources>");
+  TempDir dir;
+  dir.write("plain/drawable/g.xml", "<gradient" + android + "/>");
+  dir.write("flag/drawable/g.xml", "<gradient" + android + "/>");
+  dir.write("flag/values/v.xml", "<resources" + android +
+                                     "><string name='s' android:featureFlag='a.b'>s</string>"
+                                     "</resources>");
+  // What a newer header may have.
+  struct Newer {
+    hydroid_res_load_options known;
+    uint64_t added;
+  };
+  Newer options{};
+  options.known.feature_flags = "a.b=true";
+  options.known.min_sdk = 30;
+
+  struct Result {
+    int loaded;
+    std::string error;
+    size_t attributes;  // of the <gradient>: 1 with no min_sdk of 30, which gives it an angle
+  };
+  const auto load = [&](const char* folder, size_t size) {
+    options.known.size = size;
+    // The size itself is always read.
+    std::vector<unsigned char> given(std::max(size, sizeof size));
+    std::memcpy(given.data(), &options, given.size());
+    CTable c;
+    EXPECT_EQ(hydroid_res_table_add_package(c.table, framework.path().u8string().c_str(), "android",
+                                            kFrameworkPackageId),
+              1)
+        << hydroid_res_table_error(c.table);
+    Result out{};
+    out.loaded = hydroid_res_table_add_package_with_options(
+        c.table, (dir.path() / folder).u8string().c_str(), "com.example", 0x7f,
+        reinterpret_cast<const hydroid_res_load_options*>(given.data()));
+    out.error = hydroid_res_table_error(c.table);
+    const uint32_t id = hydroid_res_table_find(c.table, "com.example:drawable/g", nullptr);
+    EXPECT_EQ(id != 0, out.loaded == 1);
+    if (id == 0) return out;
+    const CResources r(c.table);
+    hydroid_res_xml_node root{};
+    EXPECT_EQ(hydroid_res_resources_xml(r.resources, id, 0, &root, nullptr, nullptr), 1);
+    hydroid_res_xml_info info{};
+    hydroid_res_xml_node_info(root, &info);
+    out.attributes = info.attribute_count;
+    return out;
+  };
+
+  // All of them, and with one of a newer header that is 0.
+  for (const size_t size : {sizeof(hydroid_res_load_options), sizeof(Newer)}) {
+    SCOPED_TRACE(size);
+    const Result all = load("flag", size);
+    EXPECT_EQ(all.loaded, 1) << all.error;
+    EXPECT_EQ(all.error, "");
+    EXPECT_EQ(all.attributes, 0u);
+  }
+
+  // Without min_sdk, or a part of it.
+  constexpr size_t kMinSdk = offsetof(hydroid_res_load_options, min_sdk);
+  for (const size_t size : {kMinSdk, kMinSdk + sizeof(int32_t) - 1}) {
+    SCOPED_TRACE(size);
+    const Result flags = load("flag", size);
+    EXPECT_EQ(flags.loaded, 1) << flags.error;
+    EXPECT_EQ(flags.attributes, 1u);
+  }
+  EXPECT_EQ(load("flag", kMinSdk + sizeof(int32_t)).attributes, 0u);
+
+  // Without the flags too, or with a part of the pointer to them.
+  constexpr size_t kFlags = offsetof(hydroid_res_load_options, feature_flags);
+  for (const size_t size : {kFlags, kFlags + sizeof(const char*) - 1}) {
+    SCOPED_TRACE(size);
+    const Result none = load("plain", size);
+    EXPECT_EQ(none.loaded, 1) << none.error;
+    EXPECT_EQ(none.attributes, 1u);
+    const Result flag = load("flag", size);
+    EXPECT_EQ(flag.loaded, 0);
+    EXPECT_NE(flag.error.find("Resource flag value undefined: 'a.b'"), std::string::npos)
+        << flag.error;
+  }
+
+  // A size that is not set, or is less than that of the size.
+  EXPECT_EQ(load("plain", 0).loaded, 0);
+  EXPECT_EQ(load("plain", 0).error,
+            "the size of the hydroid_res_load_options is 0: set it to its sizeof\n");
+  EXPECT_EQ(load("plain", sizeof(size_t) - 1).loaded, 0);
+
+  // An option that is not known, in any of its bytes.
+  for (const uint64_t added : {uint64_t{1}, uint64_t{1} << 63}) {
+    options.added = added;
+    const Result unknown = load("plain", sizeof(Newer));
+    EXPECT_EQ(unknown.loaded, 0);
+    EXPECT_NE(unknown.error.find("does not know"), std::string::npos) << unknown.error;
+    EXPECT_EQ(unknown.error.back(), '\n');
+    // Past the size it is not looked at.
+    EXPECT_EQ(load("plain", sizeof(hydroid_res_load_options)).loaded, 1);
+  }
 }
 
 // A path is UTF-8, and one that is not is an error, not an exception, on Windows, where it can
@@ -1333,6 +1512,13 @@ struct TreeApp {
     dir.write("font/f.xml", "<font-family" + android +
                                 "><font android:font='@font/sans' android:fontWeight='700'"
                                 " android:fontVariationSettings='axes'/></font-family>");
+    dir.write("values/fonts.xml",
+              "<resources><string name='path'>res/font/sans.ttf</string></resources>");
+    dir.write("font/parts.xml",
+              "<font-family xmlns:aapt='http://schemas.android.com/aapt'" + android +
+                  "><font android:font='@string/path'/>"
+                  "<font><aapt:attr name='android:font'><font-family/></aapt:attr></font>"
+                  "</font-family>");
     dir.write("font/p.xml", "<font-family" + android +
                                 " android:fontProviderAuthority='com.example.fonts.authority'"
                                 " android:fontProviderPackage='com.example.fonts.package'"
@@ -1342,6 +1528,7 @@ struct TreeApp {
               1)
         << hydroid_res_table_error(table.table);
     hydroid_res_load_options options{};
+    options.size = sizeof options;
     options.min_sdk = 24;
     EXPECT_EQ(hydroid_res_table_add_package_with_options(table.table, dir.path().u8string().c_str(),
                                                          "com.example", 0x7f, &options),
@@ -1568,12 +1755,14 @@ TEST(CApi, GivesTheFontsOfAFamily) {
   ASSERT_EQ(hydroid_res_font_family_font(family, 0, &font), 1);
   EXPECT_STREQ(font.path, "res/font/sans.ttf");
   EXPECT_EQ(std::string(font.source, font.source_length), "font/sans.ttf");
+  EXPECT_EQ(font.id, app.id("@font/sans"));
   EXPECT_EQ(font.weight, 700);
   EXPECT_EQ(font.italic, -1);
   EXPECT_EQ(font.ttc_index, 0);
   EXPECT_STREQ(font.variation_settings, "axes");
   EXPECT_EQ(hydroid_res_font_family_font(family, 1, &font), 0);
   EXPECT_EQ(font.path, nullptr);
+  EXPECT_EQ(font.id, 0u);
   hydroid_res_font_provider provider{};
   EXPECT_EQ(hydroid_res_font_family_provider(family, &provider), 0);
   hydroid_res_font_family_destroy(family);
@@ -1594,6 +1783,39 @@ TEST(CApi, GivesTheFontsOfAFamily) {
                                               nullptr),
             0);
   EXPECT_EQ(family, nullptr);
+}
+
+// The id of a font gives the value that says which part of its file it is, and a text has none.
+TEST(CApi, GivesTheResourceOfAFont) {
+  const TreeApp app;
+  hydroid_res_font_family* family = nullptr;
+  ASSERT_EQ(hydroid_res_resources_font_family(app.resources.resources, app.id("@font/parts"),
+                                              &family, nullptr),
+            1);
+  ASSERT_EQ(hydroid_res_font_family_count(family), 2u);
+  hydroid_res_font font{};
+  ASSERT_EQ(hydroid_res_font_family_font(family, 0, &font), 1);
+  EXPECT_STREQ(font.path, "res/font/sans.ttf");
+  EXPECT_EQ(font.source, nullptr);
+  EXPECT_EQ(font.id, 0u);
+
+  ASSERT_EQ(hydroid_res_font_family_font(family, 1, &font), 1);
+  EXPECT_EQ(font.id, app.id("@font/$parts__0"));
+  hydroid_res_value value{};
+  ASSERT_EQ(hydroid_res_resources_value(app.resources.resources, font.id, &value, nullptr), 1);
+  EXPECT_EQ(value.kind, HYDROID_RES_VALUE_FILE);
+  EXPECT_EQ(value.source, font.source);
+  EXPECT_EQ(source(value), "font/parts.xml");
+  EXPECT_EQ(inlined(value), std::vector<uint32_t>{0});
+  hydroid_res_font_family_destroy(family);
+
+  // A font alone.
+  ASSERT_EQ(hydroid_res_resources_font_family(app.resources.resources, app.id("@font/sans"),
+                                              &family, nullptr),
+            1);
+  ASSERT_EQ(hydroid_res_font_family_font(family, 0, &font), 1);
+  EXPECT_EQ(font.id, app.id("@font/sans"));
+  hydroid_res_font_family_destroy(family);
 }
 
 // A text written in the element is of the array, and one a reference leads to, or a style has, is
