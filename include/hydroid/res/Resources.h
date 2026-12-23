@@ -43,11 +43,13 @@ struct LocaleConfig {
 // language "null" to Android, or of a name with no language, the root locale, matches none of
 // the user's, and is left out. A default of no language is "und", as ResourcesImpl gives it.
 // Both attributes are read as aapt2 compiles them: with their \-escapes read ("\u0065n" is en),
-// up to a NUL one of them makes, and as if not there if @null or @empty. A reference to a string,
-// @string/x, takes a table to resolve, so it is taken for its text, a name of no language.
+// up to a NUL one of them makes, and as if not there if @null or @empty. But for a reference:
+// Android resolves @string/x, which takes a table, and here it is taken for its text, a name of no
+// language. So a <locale> of one is left out, and a default of one is "und" if a <locale> has the
+// same text, or else fails, though Android may have a default then.
 // nullopt, with what and where in `errors` if given, if the file cannot be read, is no XML, has
-// another root, or has a default that is not, letter for letter, one of the names: Android has no
-// default for an app then, and the locales without one change nothing.
+// another root, or has a default that is not, letter for letter, one of the names: but for that
+// reference, Android has no default for an app then, and the locales without one change nothing.
 HYDROID_RES_API std::optional<LocaleConfig> parseLocaleConfig(
     const std::filesystem::path& file, std::vector<Diagnostic>* errors = nullptr);
 
