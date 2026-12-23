@@ -1240,10 +1240,11 @@ TEST(ResourceTable, StringTooLarge) {
 TEST(ResourceTable, StringWithNul) {
   TempDir dir;
   ResourceTable table;
-  ASSERT_TRUE(load(table, dir,
-                   {{"values/v.xml",
-                     "<resources><string name='s'>\xf0\x9f\x98\x80x\\u0000y\xf0\x9f\x98\x80</string>"
-                     "<string name='styled'>a\\u0000\xea\xb0\x80<b>c</b></string></resources>"}}));
+  ASSERT_TRUE(
+      load(table, dir,
+           {{"values/v.xml",
+             "<resources><string name='s'>\xf0\x9f\x98\x80x\\u0000y\xf0\x9f\x98\x80</string>"
+             "<string name='styled'>a\\u0000\xea\xb0\x80<b>c</b></string></resources>"}}));
   const Package& p = table.packages()[0];
   EXPECT_EQ(p.strings[valueOf(table, "com.example:string/s").index()],
             "\xf0\x9f\x98\x80x" + std::string(8, '\0'));
