@@ -60,6 +60,27 @@ bool isTrue(const Value& value) {
   }
 }
 
+// The color of a value that is one itself, as Resources.getColor and TypedArray.getColor have it.
+std::optional<uint32_t> plainColor(const Value& value) {
+  switch (value.kind()) {
+    case ValueKind::Color: return value.argb();
+    case ValueKind::Int: return static_cast<uint32_t>(value.intValue());
+    case ValueKind::Bool: return value.boolValue() ? 0xffffffffu : 0;
+    case ValueKind::Id: return 0;
+    default: return std::nullopt;
+  }
+}
+
+// The file that may have the <selector> `value` is, or nullptr if it is none.
+const FileRef* selectorFile(const ResolvedValue& value) {
+  if (value.value.kind() != ValueKind::File || value.package == nullptr) return nullptr;
+  const FileRef& file = value.package->files[value.value.index()];
+  constexpr std::string_view kXml = ".xml";
+  const std::string_view path = file.path;
+  const bool isXml = path.size() >= kXml.size() && path.substr(path.size() - kXml.size()) == kXml;
+  return isXml ? &file : nullptr;
+}
+
 // Reads the colors of a theme, or of none, each file once.
 class Reader {
  public:
@@ -68,40 +89,67 @@ class Reader {
   // ResourcesImpl.loadColorStateList, of a value of a resource or an attribute.
   std::optional<ColorStateList> list(const ResolvedValue& value) {
     if (value.value.kind() == ValueKind::Color) return ColorStateList::of(value.value.argb());
-    if (value.value.kind() != ValueKind::File || value.package == nullptr) return std::nullopt;
-    const FileRef& file = value.package->files[value.value.index()];
-    constexpr std::string_view kXml = ".xml";
-    const std::string_view path = file.path;
-    if (path.size() < kXml.size() || path.substr(path.size() - kXml.size()) != kXml) {
-      return std::nullopt;
-    }
-    // One that is being read has no list yet, and so no list has it in it.
-    const auto [found, isNew] = files_.try_emplace(&file);
-    if (!isNew) return found->second;
-    std::optional<ColorStateList> read = list(xmlRoot(*value.package, value.value), value.id);
-    return files_[&file] = std::move(read);
+    const FileRef* const file = selectorFile(value);
+    if (file == nullptr) return std::nullopt;
+    colors_.try_emplace(file);
+    return read(start(file, xmlRoot(*value.package, value.value), value.id));
   }
 
-  // The color of `value`, as Resources.getColor and TypedArray.getColor have it.
+  // The color of `value`, or the default one of the list it is.
   std::optional<uint32_t> color(const ResolvedValue& value) {
-    switch (value.value.kind()) {
-      case ValueKind::Color: return value.value.argb();
-      case ValueKind::Int: return static_cast<uint32_t>(value.value.intValue());
-      case ValueKind::Bool: return value.value.boolValue() ? 0xffffffffu : 0;
-      case ValueKind::Id: return 0;
-      default: break;
-    }
+    if (const std::optional<uint32_t> plain = plainColor(value.value)) return plain;
     const std::optional<ColorStateList> colors = list(value);
     return colors ? std::make_optional(colors->defaultColor()) : std::nullopt;
   }
 
   // ColorStateList.inflate.
-  std::optional<ColorStateList> list(const XmlNode& selector, ResId source) {
-    if (!selector || selector.name() != "selector") return std::nullopt;
+  std::optional<ColorStateList> list(const XmlNode& selector) {
+    return read(start(nullptr, selector, 0));
+  }
+
+ private:
+  // A <selector> of which `items` are read, and `next` is the element after them.
+  struct Reading {
+    const FileRef* file;  // nullptr for one that is no file of its own
+    ResId source;
+    bool isSelector;
+    XmlNode next;
     std::vector<ColorStateList::Item> items;
-    for (XmlNode node = selector.firstElement(); node; node = node.nextElement()) {
+  };
+
+  static Reading start(const FileRef* file, const XmlNode& root, ResId source) {
+    const bool isSelector = root && root.name() == "selector";
+    return {file, source, isSelector, isSelector ? root.firstElement() : XmlNode(), {}};
+  }
+
+  // Reads `first` and the files it leads to. A color may be of a file whose color is of another,
+  // and so on for as many as a table has, so that each waits here for the next and not on the stack
+  // of the thread, which would overflow (#413).
+  std::optional<ColorStateList> read(Reading first) {
+    std::vector<Reading> waiting;
+    waiting.push_back(std::move(first));
+    for (;;) {
+      std::optional<ColorStateList> made;
+      if (std::optional<Reading> needed = readItems(waiting.back(), made)) {
+        waiting.push_back(std::move(*needed));
+        continue;
+      }
+      const FileRef* const file = waiting.back().file;
+      waiting.pop_back();
+      if (waiting.empty()) return made;
+      if (made) colors_[file] = made->defaultColor();
+    }
+  }
+
+  // Reads the items of `reading` that are left, and puts the list in `made`, which stays nullopt if
+  // there is none. Or gives the file that the color of an item is of, if that is not read yet: to
+  // be called again after it, for the same item.
+  std::optional<Reading> readItems(Reading& reading, std::optional<ColorStateList>& made) {
+    if (!reading.isSelector) return std::nullopt;
+    for (; reading.next; reading.next = reading.next.nextElement()) {
+      const XmlNode& node = reading.next;
       if (node.name() != "item") continue;
-      AttributeSet set = attributeSet(node, source);
+      AttributeSet set = attributeSet(node, reading.source);
       // Resources.obtainAttributes looks at no style="".
       if (!themed_) set.style = Value();
       static const std::vector<ResId> kAttrs = {kColor, kAlpha, kLStar};
@@ -110,7 +158,17 @@ class Reader {
       const auto isSet = [&](size_t i) {
         return values.hasValue(i) && values[i].value.value.kind() != ValueKind::AttrRef;
       };
-      const std::optional<uint32_t> base = isSet(0) ? color(values[0].value) : kMagenta;
+      std::optional<uint32_t> base = kMagenta;
+      if (isSet(0)) {
+        const ResolvedValue& value = values[0].value;
+        base = plainColor(value.value);
+        if (const FileRef* const file = selectorFile(value)) {
+          // One that is being read has no color yet, and so no list has it in it.
+          const auto [found, isNew] = colors_.try_emplace(file);
+          if (isNew) return start(file, xmlRoot(*value.package, value.value), value.id);
+          base = found->second;
+        }
+      }
       const std::optional<float> alpha = isSet(1) ? values.getFloat(1) : 1.0f;
       const std::optional<float> lStar = isSet(2) ? values.getFloat(2) : -1.0f;
       if (!base || !alpha || !lStar) return std::nullopt;
@@ -122,15 +180,16 @@ class Reader {
         if (a.attr == kColor || a.attr == kAlpha || a.attr == kLStar) continue;
         item.states.push_back(static_cast<int32_t>(isTrue(a.value) ? a.attr : 0u - a.attr));
       }
-      items.push_back(std::move(item));
+      reading.items.push_back(std::move(item));
     }
-    return ColorStateList(std::move(items));
+    made = ColorStateList(std::move(reading.items));
+    return std::nullopt;
   }
 
- private:
   const Theme& theme_;
   bool themed_;
-  std::map<const FileRef*, std::optional<ColorStateList>> files_;
+  // The default color of each file, nullopt for one that is being read or has none.
+  std::map<const FileRef*, std::optional<uint32_t>> colors_;
 };
 
 void setGeneration(const Theme& theme, uint32_t* generation) {
@@ -191,7 +250,7 @@ std::optional<ColorStateList> getColorStateList(const Resources& resources, ResI
 std::optional<ColorStateList> getColorStateList(const Theme& theme, const XmlNode& selector,
                                                 uint32_t* generation) {
   setGeneration(theme, generation);
-  return Reader(theme, /*themed=*/true).list(selector, 0);
+  return Reader(theme, /*themed=*/true).list(selector);
 }
 
 std::optional<uint32_t> getColor(const Theme& theme, ResId id, uint32_t* generation) {

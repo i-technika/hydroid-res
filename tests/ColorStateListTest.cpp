@@ -2,9 +2,23 @@
 // of the few attributes they take. GoldenTreeTest checks them against what Android made of such
 // files.
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -262,6 +276,97 @@ TEST(ColorStateList, IsNoneWhereAndroidThrows) {
   EXPECT_FALSE(getColorStateList(app.resources, app.id("integer/n")));
   EXPECT_EQ(getColor(app.resources, app.id("integer/n")), 5u);
   EXPECT_EQ(getColor(app.resources, app.id("bool/yes")), 0xffffffffu);
+}
+
+// Runs `f` on a thread with a stack of `size` bytes.
+void runWithStack(size_t size, const std::function<void()>& f) {
+  void* const argument = const_cast<std::function<void()>*>(&f);
+#ifdef _WIN32
+  const auto run = [](void* of) -> DWORD {
+    (*static_cast<const std::function<void()>*>(of))();
+    return 0;
+  };
+  const HANDLE thread =
+      CreateThread(nullptr, size, run, argument, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+  ASSERT_NE(thread, nullptr);
+  EXPECT_EQ(WaitForSingleObject(thread, INFINITE), WAIT_OBJECT_0);
+  CloseHandle(thread);
+#else
+  const auto run = [](void* of) -> void* {
+    (*static_cast<const std::function<void()>*>(of))();
+    return nullptr;
+  };
+  pthread_attr_t attributes;
+  ASSERT_EQ(pthread_attr_init(&attributes), 0);
+  ASSERT_EQ(pthread_attr_setstacksize(&attributes, size), 0);
+  pthread_t thread;
+  ASSERT_EQ(pthread_create(&thread, &attributes, run, argument), 0);
+  EXPECT_EQ(pthread_join(thread, nullptr), 0);
+  pthread_attr_destroy(&attributes);
+#endif
+}
+
+// A color of a file whose color is of another, and so on through more of them than a function that
+// calls itself for each gets to in such a stack: it took more than 260 bytes for one, in the build
+// it took the least in (#413). By night the last leads back to the first.
+TEST(ColorStateList, GoesOnThroughAnyNumberOfFiles) {
+  constexpr size_t kFiles = 1500;
+  constexpr size_t kStack = 256 * 1024;
+  std::vector<std::pair<std::string, std::string>> files = {
+      {"values/v.xml",
+       "<resources><attr name='a' format='color'/><color name='end'>#102030</color>"
+       "<style name='T'><item name='a'>@color/c0</item></style></resources>"},
+      {"values-night/v.xml", "<resources><color name='end'>@color/c0</color></resources>"},
+      {"layout/v.xml",
+       "<View xmlns:app='http://schemas.android.com/apk/res-auto' app:a='@color/c0'/>"}};
+  for (size_t i = 0; i < kFiles; i++) {
+    const std::string next = i + 1 < kFiles ? "c" + std::to_string(i + 1) : "end";
+    // The alpha of the first alone, as each has its own on what the next has.
+    files.emplace_back("color/c" + std::to_string(i) + ".xml",
+                       selector("<item android:color='@color/" + next + "'" +
+                                (i == 0 ? " android:alpha='0.5'" : "") + "/>"));
+  }
+  App app(files);
+  const ResId id = app.id("color/c0");
+  const Theme theme = app.theme("T");
+  const AttributeSet set = attributeSet(xmlRoot(app.resources, app.id("layout/v")));
+  const std::vector<ResId> attrs = {app.id("attr/a")};
+  for (const bool night : {false, true}) {
+    SCOPED_TRACE(night ? "night" : "day");
+    if (night) app.resources.setConfiguration(parseConfig("night").value());
+    const auto expected = night ? std::nullopt : std::make_optional(0x80102030u);
+    std::vector<std::optional<uint32_t>> colors;
+    std::vector<std::optional<ColorStateList>> lists;
+    ASSERT_NO_FATAL_FAILURE(runWithStack(kStack, [&] {
+      const TypedArray array = obtainStyledAttributes(theme, &set, attrs);
+      colors = {getColor(app.resources, id), getColor(theme, id), array.getColor(0, theme)};
+      lists = {getColorStateList(app.resources, id), getColorStateList(theme, id),
+               array.getColorStateList(0, theme),
+               getColorStateList(theme, xmlRoot(app.resources, id))};
+    }));
+    ASSERT_EQ(colors.size(), 3u);
+    ASSERT_EQ(lists.size(), 4u);
+    for (size_t i = 0; i < colors.size(); i++) EXPECT_EQ(colors[i], expected) << i;
+    for (size_t i = 0; i < lists.size(); i++) {
+      ASSERT_EQ(lists[i].has_value(), !night) << i;
+      if (!night) {
+        EXPECT_EQ(colorsOf(lists[i]), Colors{*expected}) << i;
+      }
+    }
+  }
+}
+
+// Each file is read once, however many colors are of it.
+TEST(ColorStateList, HasMoreThanOneColorOfAFile) {
+  const App app(
+      {{"color/a.xml", selector("<item android:state_pressed='true' android:color="
+                                "'@color/b'/><item android:color='@color/c'/>"
+                                "<item android:color='@color/b' android:alpha='0.5'/>")},
+       {"color/b.xml", selector("<item android:color='@color/c' android:alpha='0.5'/>")},
+       {"color/c.xml", selector("<item android:state_pressed='true' android:color='#111'/>"
+                                "<item android:color='#222'/>")}});
+  EXPECT_EQ(colorsOf(getColorStateList(app.resources, app.id("color/a"))),
+            (Colors{0x80222222u, 0xff222222u, 0x40222222u}));
 }
 
 TEST(ColorStateList, IsOfATypedArrayAndAnElement) {

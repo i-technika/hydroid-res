@@ -64,7 +64,9 @@ class ColorStateList {
 // The functions below give nullopt where Android's throw: for a resource that is not there or is no
 // color, for a file whose root is no <selector>, as a <gradient>, which is no list of colors and is
 // left to what draws it (xmlRoot), and for one with an android:color, android:alpha or
-// android:lStar that cannot be read. A color that names itself through others is nullopt too.
+// android:lStar that cannot be read. A color that names itself through others is nullopt too. One
+// that leads to its own through any number of files has it, and the stack of the thread need not be
+// larger for that.
 //
 // What a file names with ?attr/x is what the theme gives x, and a color it has none for is
 // magenta. Without a theme, every one is, and so is one that is a resource that is itself ?attr/x.
