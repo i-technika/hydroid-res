@@ -513,10 +513,17 @@ TEST(ObtainStyledAttributes, LeavesWhatLeadsToNothing) {
       app.id("style/S"));
   EXPECT_EQ(app.show(styled[2].value), "@string/land");
   EXPECT_EQ(app.show(styled[3].value), "@string/land");
+  // Nothing was read to come to these, though they have the id of what is not there.
+  for (const size_t i : {size_t{2}, size_t{3}}) {
+    EXPECT_EQ(styled[i].value.id, app.id("string/land")) << i;
+    EXPECT_EQ(styled[i].value.candidate, nullptr) << i;
+  }
   for (size_t i = 0; i < styled.size(); i++) EXPECT_EQ(styled[i].value.package, package) << i;
   const TypedArray written =
       obtainStyledAttributes(theme, &set, {app.id("attr/a"), app.id("attr/b")});
   EXPECT_EQ(written[0].value.package, nullptr);
+  EXPECT_EQ(written[0].value.id, app.id("string/land"));
+  EXPECT_EQ(written[0].value.candidate, nullptr);
   EXPECT_EQ(written[1].value.package, nullptr);
   app.turn("land");
   EXPECT_EQ(app.obtain(theme, nullptr, {"a", "b"}, 0, app.id("style/S")),

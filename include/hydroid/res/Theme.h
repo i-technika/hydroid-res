@@ -109,9 +109,10 @@ class TypedArray {
   struct Item {
     // Null if there is none, or it is @null. A Reference is one to a style or an array, as in
     // Resources::getValue, or one that leads to nothing, which Android leaves so: the last that was
-    // read, with `id` the resource that is not there, and `candidate` what it was read from. An
-    // AttrRef is one the theme has no value of, or whose value there leads to nothing: the one that
-    // is written, with an `id` of 0; or what a reference led to (Theme::attr).
+    // read, with `id` the resource that is not there, and `candidate` what it was read from, or
+    // nullptr if it is the one written in the style, the theme or the AttributeSet. An AttrRef is
+    // one the theme has no value of, or whose value there leads to nothing: the one that is
+    // written, with an `id` of 0; or what a reference led to (Theme::attr).
     // `package` is nullptr for a value of the AttributeSet itself. Its text, if it is a String, is
     // kept here, and getString gives it as that of any other.
     ResolvedValue value;

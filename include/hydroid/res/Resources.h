@@ -60,7 +60,8 @@ struct ResolvedValue {
   // The resource `value` is of: the last that a reference led to, or 0 for a value given to
   // Resources::resolve that needed none followed. As Android's TypedValue.resourceId.
   ResId id = 0;
-  // Of its values the one picked, for its configuration. nullptr where `id` is 0.
+  // Of its values the one picked, for its configuration. nullptr where `id` is 0, and for a
+  // reference to nothing that a TypedArray has as it is written (TypedArray::Item, Theme.h).
   const Candidate* candidate = nullptr;
 };
 
