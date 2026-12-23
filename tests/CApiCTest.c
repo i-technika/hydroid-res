@@ -22,7 +22,12 @@ int main(int argc, char** argv) {
   hydroid_res_value value;
   hydroid_res_table* table;
   hydroid_res_resources* resources;
+  hydroid_res_theme* theme;
+  hydroid_res_typed_array* array;
   uint32_t id;
+  uint32_t attrs[2];
+  uint32_t color = 0;
+  int32_t limited = 0;
 
   if (argc != 2) {
     fprintf(stderr, "usage: %s <table/res>\n", argv[0]);
@@ -68,6 +73,25 @@ int main(int argc, char** argv) {
         "resolved_value");
   check(value.kind == HYDROID_RES_VALUE_COLOR, "kind of what a reference leads to");
   check(id == hydroid_res_table_find(table, "@color/rgb8", package), "resolved_id");
+
+  /* A theme, and the attributes of a view in it. */
+  theme = hydroid_res_theme_create(resources);
+  if (!theme) return 1;
+  id = hydroid_res_table_find(table, "@style/Base", package);
+  check(hydroid_res_theme_apply_style(theme, id, 0) == 1, "apply_style");
+  attrs[0] = hydroid_res_table_find(table, "@attr/colorAttr", package);
+  attrs[1] = hydroid_res_table_find(table, "@attr/limited", package);
+  check(hydroid_res_theme_value(theme, attrs[0], &value, NULL, NULL) == 1, "theme_value");
+  check(value.kind == HYDROID_RES_VALUE_COLOR, "kind of a theme's value");
+  array = hydroid_res_obtain_styled_attributes(theme, NULL, attrs, 2, 0, 0, NULL);
+  if (!array) return 1;
+  check(hydroid_res_typed_array_length(array) == 2, "typed_array_length");
+  check(hydroid_res_typed_array_color(array, 0, &color) == 1, "typed_array_color");
+  check(color == 0xff00ff00u, "color");
+  check(hydroid_res_typed_array_int(array, 1, &limited) == 1, "typed_array_int");
+  check(limited == 3, "int");
+  hydroid_res_typed_array_destroy(array);
+  hydroid_res_theme_destroy(theme);
 
   hydroid_res_resources_destroy(resources);
   hydroid_res_table_destroy(table);

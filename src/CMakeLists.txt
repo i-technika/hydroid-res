@@ -11,6 +11,7 @@ add_library(hydroid-res
   core/Resources.cpp
   core/TableBuilder.cpp
   core/TableDump.cpp
+  core/Theme.cpp
   core/Value.cpp
   core/ValueParser.cpp
   core/ValuesParser.cpp

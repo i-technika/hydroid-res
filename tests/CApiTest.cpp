@@ -45,6 +45,20 @@ struct CResources {
   CResources& operator=(const CResources&) = delete;
   hydroid_res_resources* resources;
 };
+struct CTheme {
+  explicit CTheme(hydroid_res_theme* t) : theme(t) {}
+  ~CTheme() { hydroid_res_theme_destroy(theme); }
+  CTheme(const CTheme&) = delete;
+  CTheme& operator=(const CTheme&) = delete;
+  hydroid_res_theme* theme;
+};
+struct CTypedArray {
+  explicit CTypedArray(hydroid_res_typed_array* a) : array(a) {}
+  ~CTypedArray() { hydroid_res_typed_array_destroy(array); }
+  CTypedArray(const CTypedArray&) = delete;
+  CTypedArray& operator=(const CTypedArray&) = delete;
+  hydroid_res_typed_array* array;
+};
 
 // The C configuration of `c`, written here field by field rather than taken from the library, so
 // that a field the library leaves out of its conversion shows.
@@ -729,6 +743,172 @@ TEST(CApi, KeepsEveryFieldOfTheDevice) {
 TEST(CApi, DestroysNothingOfNull) {
   hydroid_res_table_destroy(nullptr);
   hydroid_res_resources_destroy(nullptr);
+  hydroid_res_theme_destroy(nullptr);
+  hydroid_res_typed_array_destroy(nullptr);
+}
+
+// An app of a theme, two styles and a value of each kind an attribute converts to.
+struct ThemedApp {
+  ThemedApp() {
+    dir.write("values/v.xml",
+              "<resources><attr name='a'/><attr name='b'/><attr name='c'/><attr name='d'/>"
+              "<attr name='button'/><string name='s'>text</string><color name='red'>#f00</color>"
+              "<style name='T'><item name='a'>?attr/b</item><item name='b'>@color/red</item>"
+              "<item name='button'>@style/Button</item></style>"
+              "<style name='Button'><item name='c'>5dp</item><item name='d'>@null</item></style>"
+              "<style name='More'><item name='b'>@string/s</item><item name='d'>1</item></style>"
+              "</resources>");
+    dir.write("values-land/v.xml",
+              "<resources><style name='Land'><item name='c'>7</item></style></resources>");
+    EXPECT_EQ(hydroid_res_table_add_package(table.table, dir.path().u8string().c_str(),
+                                            "com.example", 0x7f),
+              1)
+        << hydroid_res_table_error(table.table);
+  }
+  uint32_t id(const char* name) const {
+    const uint32_t found = hydroid_res_table_find(table.table, name, "com.example");
+    EXPECT_NE(found, 0u) << name;
+    return found;
+  }
+  TempDir dir;
+  CTable table;
+};
+
+TEST(CApi, GivesWhatAThemeGives) {
+  const ThemedApp app;
+  CResources r(app.table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  ASSERT_NE(t.theme, nullptr);
+  hydroid_res_value v{};
+  uint32_t id = 1;
+  uint32_t generation = 0xdead;
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), &v, &id, nullptr), 0);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
+  EXPECT_EQ(id, 0u);
+  EXPECT_EQ(hydroid_res_theme_apply_style(t.theme, app.id("@style/T"), 0), 1);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), &v, &id, &generation), 1);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_COLOR);
+  EXPECT_EQ(v.data, 0xffff0000u);
+  EXPECT_EQ(id, app.id("@color/red"));
+  EXPECT_EQ(generation, generationOf(r.resources));
+
+  CTheme copy(hydroid_res_theme_copy(t.theme));
+  ASSERT_NE(copy.theme, nullptr);
+  EXPECT_EQ(hydroid_res_theme_apply_style(copy.theme, app.id("@style/More"), 1), 1);
+  EXPECT_EQ(hydroid_res_theme_value(copy.theme, app.id("@attr/a"), &v, nullptr, nullptr), 1);
+  EXPECT_EQ(text(v), "text");
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), &v, nullptr, nullptr), 1);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_COLOR);
+  EXPECT_EQ(hydroid_res_theme_value(copy.theme, app.id("@attr/d"), &v, &id, nullptr), 1);
+  EXPECT_EQ(v.data, 1u);
+  EXPECT_EQ(id, 0u);
+
+  // One the device has no value of yet.
+  EXPECT_EQ(hydroid_res_theme_apply_style(t.theme, app.id("@style/Land"), 0), 0);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/c"), &v, nullptr, nullptr), 0);
+  hydroid_res_config device{};
+  device.orientation = 2;
+  ASSERT_EQ(hydroid_res_resources_set_configuration(r.resources, &device, nullptr, 0), 1);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/c"), &v, nullptr, nullptr), 1);
+  EXPECT_EQ(v.data, 7u);
+  EXPECT_EQ(hydroid_res_theme_clear(t.theme), 1);
+  EXPECT_EQ(hydroid_res_theme_value(t.theme, app.id("@attr/a"), &v, nullptr, nullptr), 0);
+}
+
+TEST(CApi, GivesTheAttributesOfAView) {
+  const ThemedApp app;
+  CResources r(app.table.table);
+  CTheme t(hydroid_res_theme_create(r.resources));
+  ASSERT_EQ(hydroid_res_theme_apply_style(t.theme, app.id("@style/T"), 0), 1);
+  const std::vector<uint32_t> attrs = {app.id("@attr/a"), app.id("@attr/b"), app.id("@attr/c"),
+                                       app.id("@attr/d")};
+  std::string written = "-12";
+  hydroid_res_attribute attribute{};
+  attribute.attr = app.id("@attr/b");
+  attribute.value.kind = HYDROID_RES_VALUE_STRING;
+  attribute.value.string = written.c_str();
+  attribute.value.string_length = written.size();
+  hydroid_res_attribute_set set{};
+  set.attributes = &attribute;
+  set.count = 1;
+  set.style.kind = HYDROID_RES_VALUE_REFERENCE;
+  set.style.data = app.id("@style/More");
+  set.source = app.id("@string/s");
+  uint32_t generation = 0xdead;
+  const CTypedArray a(hydroid_res_obtain_styled_attributes(
+      t.theme, &set, attrs.data(), attrs.size(), app.id("@attr/button"), 0, &generation));
+  ASSERT_NE(a.array, nullptr);
+  EXPECT_EQ(generation, generationOf(r.resources));
+  written = "gone";
+  ASSERT_EQ(hydroid_res_typed_array_length(a.array), 4u);
+  EXPECT_EQ(hydroid_res_typed_array_index_count(a.array), 4u);
+  EXPECT_EQ(hydroid_res_typed_array_index(a.array, 3), 3u);
+
+  hydroid_res_value v{};
+  uint32_t id = 1;
+  uint32_t source = 1;
+  EXPECT_EQ(hydroid_res_typed_array_value(a.array, 0, &v, &id, &source), 1);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_COLOR);
+  EXPECT_EQ(id, app.id("@color/red"));
+  EXPECT_EQ(source, 0u);
+  uint32_t color = 0;
+  EXPECT_EQ(hydroid_res_typed_array_color(a.array, 0, &color), 1);
+  EXPECT_EQ(color, 0xffff0000u);
+
+  EXPECT_EQ(hydroid_res_typed_array_value(a.array, 1, &v, &id, &source), 1);
+  EXPECT_EQ(text(v), "-12");
+  EXPECT_EQ(id, 0u);
+  EXPECT_EQ(source, app.id("@string/s"));
+  int32_t i = 5;
+  float f = 5;
+  EXPECT_EQ(hydroid_res_typed_array_integer(a.array, 1, &i), 0);
+  EXPECT_EQ(i, 5);
+  EXPECT_EQ(hydroid_res_typed_array_int(a.array, 1, &i), 1);
+  EXPECT_EQ(i, -12);
+  EXPECT_EQ(hydroid_res_typed_array_float(a.array, 1, &f), 1);
+  EXPECT_EQ(f, -12.0f);
+
+  const hydroid_res_display_metrics m = {1.5f, 1.5f, 240};
+  EXPECT_EQ(hydroid_res_typed_array_dimension(a.array, 2, &m, &f), 1);
+  EXPECT_EQ(f, 7.5f);
+  EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_offset(a.array, 2, &m, &i), 1);
+  EXPECT_EQ(i, 7);
+  EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_size(a.array, 2, &m, &i), 1);
+  EXPECT_EQ(i, 8);
+  i = 0;
+  EXPECT_EQ(hydroid_res_typed_array_layout_dimension(a.array, 2, &m, &i), 1);
+  EXPECT_EQ(i, 8);
+  EXPECT_EQ(hydroid_res_typed_array_fraction(a.array, 2, 1, 1, &f), 0);
+  EXPECT_EQ(hydroid_res_typed_array_value(a.array, 2, &v, &id, &source), 1);
+  EXPECT_EQ(source, app.id("@style/Button"));
+
+  int b = 5;
+  EXPECT_EQ(hydroid_res_typed_array_bool(a.array, 3, &b), 1);
+  EXPECT_EQ(b, 1);
+
+  // No element: attr/d is @null in the def style.
+  const CTypedArray none(hydroid_res_obtain_styled_attributes(
+      t.theme, nullptr, attrs.data(), attrs.size(), 0, app.id("@style/Button"), nullptr));
+  ASSERT_NE(none.array, nullptr);
+  EXPECT_EQ(hydroid_res_typed_array_index_count(none.array), 3u);
+  EXPECT_EQ(hydroid_res_typed_array_value(none.array, 3, &v, &id, &source), 0);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_NULL);
+  EXPECT_EQ(source, app.id("@style/Button"));
+  EXPECT_EQ(hydroid_res_typed_array_bool(none.array, 3, &b), 0);
+
+  // What no XML file can have, and no attribute at all.
+  attribute.value.kind = HYDROID_RES_VALUE_STYLE;
+  EXPECT_EQ(hydroid_res_obtain_styled_attributes(t.theme, &set, attrs.data(), attrs.size(), 0, 0,
+                                                 nullptr),
+            nullptr);
+  attribute.value.kind = HYDROID_RES_VALUE_REFERENCE;
+  EXPECT_EQ(hydroid_res_obtain_styled_attributes(t.theme, &set, attrs.data(), attrs.size(), 0, 0,
+                                                 nullptr),
+            nullptr);
+  const CTypedArray empty(
+      hydroid_res_obtain_styled_attributes(t.theme, nullptr, nullptr, 0, 0, 0, nullptr));
+  ASSERT_NE(empty.array, nullptr);
+  EXPECT_EQ(hydroid_res_typed_array_length(empty.array), 0u);
 }
 
 }  // namespace

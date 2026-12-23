@@ -67,6 +67,14 @@ HYDROID_RES_API float applyDimension(DimUnit unit, float value, const DisplayMet
 // TypedValue.complexToDimension (what Resources.getDimension returns). 0 for an unknown unit.
 HYDROID_RES_API float complexToDimension(uint32_t data, const DisplayMetrics& metrics);
 
+// TypedValue.complexToDimensionPixelOffset (Resources.getDimensionPixelOffset): that with its
+// fraction cut off.
+HYDROID_RES_API int32_t complexToDimensionPixelOffset(uint32_t data, const DisplayMetrics& metrics);
+
+// TypedValue.complexToDimensionPixelSize (Resources.getDimensionPixelSize): that rounded, half away
+// from 0, or 1 or -1 for a dimension that is not 0 and would round to it.
+HYDROID_RES_API int32_t complexToDimensionPixelSize(uint32_t data, const DisplayMetrics& metrics);
+
 // TypedValue.complexToFraction: "%" scales `base`, "%p" scales `parentBase`, else 0.
 HYDROID_RES_API float complexToFraction(uint32_t data, float base, float parentBase);
 

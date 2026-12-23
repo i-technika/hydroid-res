@@ -272,12 +272,20 @@ A value found is resolved through the theme if it is `?attr`, and through the ta
 ```cpp
 class Theme {
 public:
-  void applyStyle(ResId style, bool force);
-  std::optional<Value> attr(ResId attr) const;
+  explicit Theme(const Resources& resources);
+  bool applyStyle(ResId style, bool force);
+  std::optional<ResolvedValue> attr(ResId attr) const;
+};
+
+// The attributes of one element of a layout XML. R8 makes it of an XML element.
+struct AttributeSet {
+  std::vector<Attribute> attributes;  // (attribute id, value)
+  Value style;                        // style="...", @null if none
+  ResId source;                       // the resource id of that XML file
 };
 
 TypedArray obtainStyledAttributes(const Theme& theme,
-                                  const XmlElement* element,      // nullptr if none
+                                  const AttributeSet* set,         // nullptr if none
                                   const std::vector<ResId>& attrs, // the declare-styleable list
                                   ResId defStyleAttr, ResId defStyleRes);
 ```
@@ -314,10 +322,10 @@ There are two repositories. `hydroid-res` is a C++ library that depends on no UI
 | R3 | Config, the parser of folder names | Every folder of AOSP's framework res/ parses |  |
 | R4 | The scanner, the values parser, ResourceTable | Equal to `aapt2 dump resources` |  |
 | R5 | Qualifier matching, the choice of language, the cache of results | Equal to the golden data over the combined conditions | v0.1 · value lookup |
-| R6 | Resolving references, the framework resource bundle | Equal to the golden data, `@android:` included |  |
-| R7 | Styles, themes, obtainStyledAttributes | Equal to the dump of TextView and Button attributes | v0.2 · styles |
-| R8 | Color state lists, plurals, the XML trees of layout, drawable and font | The dump of a tree equals the original XML | v0.3 · trees |
-| R9 | The `hydroid-rc` build tool, the `.hrt` loader | A `.hrt` gives the same as loading res/ directly | v0.4 · binary |
+| R6 | Resolving references, the framework resource bundle | Equal to the golden data, `@android:` included | v0.2 · references |
+| R7 | Styles, themes, obtainStyledAttributes | Equal to the dump of TextView and Button attributes | v0.3 · styles |
+| R8 | Color state lists, plurals, the XML trees of layout, drawable and font | The dump of a tree equals the original XML | v0.4 · trees |
+| R9 | The `hydroid-rc` build tool, the `.hrt` loader | A `.hrt` gives the same as loading res/ directly | v0.5 · binary |
 | R10 | Freezing the API, packaging (XCFramework, CMake), documentation | view builds with binary dependencies alone | v1.0 |
 
 ### hydroid-view steps
@@ -327,11 +335,11 @@ There are two repositories. `hydroid-res` is a C++ library that depends on no UI
 | V1 | Filling in the iOS views: RTL, baseline alignment, ConstraintLayout and the other items left in the README | None (mock values) | A sample made in code is laid out as on Android |
 | V2 | The iOS adapter: collecting the Config, notifying of changes, the Swift wrapper | v0.1 | Values are resolved again on rotation and dark mode |
 | V3 | Bitmap and nine-patch drawables | v0.1 | Picking an image by density and stretching it are as on Android |
-| V4 | LayoutInflater (iOS) | v0.3 | A sample layout XML is laid out at the coordinates Android gives |
-| V5 | XML drawables (shape, selector, layer-list, vector), color state lists applied | v0.3 | Screenshots compare equal |
-| V6 | The GTK4 view hierarchy and adapter | v0.3 | The V4 and V5 samples give the same result |
-| V7 | The WinUI 3 view hierarchy and adapter | v0.3 | The V4 and V5 samples give the same result |
-| V8 | Switching shipped builds to loading `.hrt` | v0.4 | Startup time measured on the three platforms |
+| V4 | LayoutInflater (iOS) | v0.4 | A sample layout XML is laid out at the coordinates Android gives |
+| V5 | XML drawables (shape, selector, layer-list, vector), color state lists applied | v0.4 | Screenshots compare equal |
+| V6 | The GTK4 view hierarchy and adapter | v0.4 | The V4 and V5 samples give the same result |
+| V7 | The WinUI 3 view hierarchy and adapter | v0.4 | The V4 and V5 samples give the same result |
+| V8 | Switching shipped builds to loading `.hrt` | v0.5 | Startup time measured on the three platforms |
 
 R1\~R5 and V1 can go on at the same time. After that, view follows the res releases. GTK4 and WinUI 3 are both C++, so gathering the measure/layout logic into a C++ view core the two platforms share, before V6, makes V7 much lighter.
 

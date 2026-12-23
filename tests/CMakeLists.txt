@@ -18,6 +18,7 @@ add_executable(hydroid-res-tests
   ResourcesTest.cpp
   SdkBaselineTest.cpp
   SmokeTest.cpp
+  ThemeTest.cpp
   Utf8Test.cpp
   ValueParserTest.cpp
   ValueTest.cpp

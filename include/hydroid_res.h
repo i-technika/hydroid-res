@@ -1,9 +1,10 @@
 /* Stable C API over hydroid-res, used by the Swift (UIKit) adapter.
  *
- * What it gives: a table loaded from res/ folders, the configuration of a device, and the value of
- * a resource for it, with its references followed or as it is in the table, as the C++ API has
- * them (hydroid/res/ResourceTable.h, Resources.h). The items of a style, array or plurals are not
- * reachable yet. The API is not fixed before step 10, and may change.
+ * What it gives: a table loaded from res/ folders, the configuration of a device, the value of a
+ * resource for it, with its references followed or as it is in the table, and themes and the
+ * attributes of a view, as the C++ API has them (hydroid/res/ResourceTable.h, Resources.h,
+ * Theme.h). The items of an array or plurals are not reachable yet, nor those of a style but by a
+ * theme or a view. The API is not fixed before step 10, and may change.
  *
  * Text is UTF-8 everywhere, paths too. No function throws or stops the program on what it is
  * given: one that fails says so by what it returns. Every pointer argument must be valid, but
@@ -244,6 +245,141 @@ HYDROID_RES_API int hydroid_res_resources_resolved_value(const hydroid_res_resou
                                                          hydroid_res_value* out,
                                                          uint32_t* resolved_id,
                                                          uint32_t* generation);
+
+/* ---- Themes ----
+ *
+ * As Theme (hydroid/res/Theme.h): the styles applied to a theme, and the value they give each
+ * attribute. When the generation of its hydroid_res_resources changes, the next call makes the
+ * theme again of the same styles. The functions that take a const one may be called from any thread
+ * at any time, but not while the theme or the table changes. */
+typedef struct hydroid_res_theme hydroid_res_theme;
+
+/* A theme of `resources`, which must outlive it, with no style; or NULL if there is no memory for
+ * it. */
+HYDROID_RES_API hydroid_res_theme* hydroid_res_theme_create(const hydroid_res_resources* resources);
+/* A theme with the styles of `theme`, of the same hydroid_res_resources; NULL as above. */
+HYDROID_RES_API hydroid_res_theme* hydroid_res_theme_copy(const hydroid_res_theme* theme);
+/* NULL does nothing. */
+HYDROID_RES_API void hydroid_res_theme_destroy(hydroid_res_theme* theme);
+
+/* Adds what the style `style` gives, as Theme::applyStyle: an attribute the theme already has keeps
+ * its value, or takes that of the style if `force` is not 0. 1 if it did; 0 if the table has no
+ * such style for the configuration, or not one of its parents, and the theme only keeps `style` for
+ * a configuration that has it; -1 if there was no memory for it, when the theme may or may not have
+ * the style. */
+HYDROID_RES_API int hydroid_res_theme_apply_style(hydroid_res_theme* theme, uint32_t style,
+                                                  int force);
+/* Takes all the styles out of the theme. 1 if it did; 0 if there was no memory to take in what the
+ * table has changed, and nothing has changed. */
+HYDROID_RES_API int hydroid_res_theme_clear(hydroid_res_theme* theme);
+
+/* The value the theme gives the attribute `attr`, into `out`, with what is ?attr/x and every
+ * reference followed, as Theme::attr. `resolved_id`, if not NULL, is set to the resource the value
+ * is of, or to 0 for one that is written in a style itself. 1 if it has one; 0 if not, or if it
+ * leads to nothing, and `out` is a NULL value and `resolved_id` 0; -1 if there was no memory to
+ * look, and both are left as they were. A NULL value with 1 is an attribute that is @null.
+ * `generation` is as hydroid_res_resources_value has it. */
+HYDROID_RES_API int hydroid_res_theme_value(const hydroid_res_theme* theme, uint32_t attr,
+                                            hydroid_res_value* out, uint32_t* resolved_id,
+                                            uint32_t* generation);
+
+/* ---- The attributes of a view ---- */
+
+/* An attribute of an element of a layout XML: its id, and what is written, with the `kind`, `data`,
+ * `format`, `string` and `string_length` that a hydroid_res_value of it has. The rest of `value` is
+ * not read. Only the kinds from NULL to BOOL but STYLED_STRING can be written. */
+typedef struct hydroid_res_attribute {
+  uint32_t attr;
+  hydroid_res_value value;
+} hydroid_res_attribute;
+
+/* An element of a layout XML, as AttributeSet. All 0 is an element without attributes. */
+typedef struct hydroid_res_attribute_set {
+  const hydroid_res_attribute* attributes; /* may be NULL when `count` is 0 */
+  size_t count;
+  /* What style="" is: a REFERENCE to a style, or an ATTR_REF. Any other value for none. */
+  hydroid_res_value style;
+  uint32_t source; /* the resource of the file, @layout/x, or 0 */
+} hydroid_res_attribute_set;
+
+/* The subset of android.util.DisplayMetrics that turns a dimension into pixels. */
+typedef struct hydroid_res_display_metrics {
+  float density;        /* dp to px: dpi / 160 */
+  float scaled_density; /* sp to px */
+  float xdpi;           /* pt, in and mm to px */
+} hydroid_res_display_metrics;
+
+/* The values of a list of attributes, by their place in the list, as TypedArray. */
+typedef struct hydroid_res_typed_array hydroid_res_typed_array;
+
+/* The values of the `attr_count` attributes `attrs`, in any order, as
+ * hydroid::res::obtainStyledAttributes: of each the first there is of that in `set`, which may be
+ * NULL; the style of `set`; the style the theme gives the attribute `def_style_attr`, or without
+ * one the style `def_style_res`, both 0 for none; and the theme's. NULL if there was no memory for
+ * it, or if `set` has an attribute or a style of a kind that cannot be written, or a REFERENCE or
+ * ATTR_REF to 0. `set` is not needed once it returns. `generation` is as
+ * hydroid_res_resources_value has it, and is left as it was if NULL is returned. */
+HYDROID_RES_API hydroid_res_typed_array* hydroid_res_obtain_styled_attributes(
+    const hydroid_res_theme* theme, const hydroid_res_attribute_set* set, const uint32_t* attrs,
+    size_t attr_count, uint32_t def_style_attr, uint32_t def_style_res, uint32_t* generation);
+/* NULL does nothing. */
+HYDROID_RES_API void hydroid_res_typed_array_destroy(hydroid_res_typed_array* array);
+
+/* How many attributes there are. Each `index` below is less than that. */
+HYDROID_RES_API size_t hydroid_res_typed_array_length(const hydroid_res_typed_array* array);
+/* How many of them have a value, EMPTY being one and NULL none, and the index of the `at`th of
+ * those, from 0. */
+HYDROID_RES_API size_t hydroid_res_typed_array_index_count(const hydroid_res_typed_array* array);
+HYDROID_RES_API size_t hydroid_res_typed_array_index(const hydroid_res_typed_array* array,
+                                                     size_t at);
+
+/* The value at `index`, into `out`, as TypedArray::Item has it: NULL if there is none, or it is
+ * @null. `resolved_id`, if not NULL, is set to the resource the value is of, or 0, and `source`, if
+ * not NULL, to the style or the file it is written in, or 0. 1 if the value is not NULL, else 0. A
+ * text that was in the hydroid_res_attribute_set is of the array, and goes with it; all else is the
+ * table's, as that of any value. */
+HYDROID_RES_API int hydroid_res_typed_array_value(const hydroid_res_typed_array* array,
+                                                  size_t index, hydroid_res_value* out,
+                                                  uint32_t* resolved_id, uint32_t* source);
+
+/* The value at `index` as one type, into `out`, as Android's TypedArray and TypedArray of
+ * hydroid/res/Theme.h convert it. 1 if it is one; 0 if there is none, or it is none of that type,
+ * and `out` is left as it was, so that what it held is the default:
+ *   - int: a whole number, a bool (-1 for true), a color, or a text that is a whole number.
+ *   - integer: as int, but no text.
+ *   - bool: 1 or 0, of any value.
+ *   - float: a number, or a text that is one.
+ *   - color: 0xAARRGGBB.
+ *   - dimension: in pixels, _pixel_offset with the fraction cut off, and _pixel_size rounded, to 1
+ *     or -1 at least if it is not 0. layout_dimension is a pixel size, or a whole number, as
+ *     match_parent, -1.
+ *   - fraction: that of `base`, or of `parent_base` for a "%p". */
+HYDROID_RES_API int hydroid_res_typed_array_int(const hydroid_res_typed_array* array, size_t index,
+                                                int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_integer(const hydroid_res_typed_array* array,
+                                                    size_t index, int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_bool(const hydroid_res_typed_array* array, size_t index,
+                                                 int* out);
+HYDROID_RES_API int hydroid_res_typed_array_float(const hydroid_res_typed_array* array,
+                                                  size_t index, float* out);
+HYDROID_RES_API int hydroid_res_typed_array_color(const hydroid_res_typed_array* array,
+                                                  size_t index, uint32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension(const hydroid_res_typed_array* array,
+                                                      size_t index,
+                                                      const hydroid_res_display_metrics* metrics,
+                                                      float* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension_pixel_offset(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_display_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension_pixel_size(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_display_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_layout_dimension(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_display_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_fraction(const hydroid_res_typed_array* array,
+                                                     size_t index, float base, float parent_base,
+                                                     float* out);
 
 #ifdef __cplusplus
 }

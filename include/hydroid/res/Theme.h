@@ -1,0 +1,193 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "hydroid/res/Complex.h"
+#include "hydroid/res/Export.h"
+#include "hydroid/res/ResId.h"
+#include "hydroid/res/Resources.h"
+#include "hydroid/res/Value.h"
+
+// Themes, and the attributes of a view, as Android's Resources.Theme and
+// Theme.obtainStyledAttributes work them out (AssetManager2.cpp and AttributeResolution.cpp).
+// golden/styles/data holds what Android gave TextView and Button under several themes, and
+// GoldenStyleTest checks these against it.
+
+namespace hydroid::res {
+
+// The styles applied to a theme, and the value they give each attribute.
+//
+// A style has the items of its parents too, its own before those of its parent. The parent of a
+// style, the configuration and each value are those of the Resources the theme is of: when that
+// one's generation changes, the next call makes the theme again of the same styles, in their order,
+// as Android's Theme.rebase does.
+//
+// A const member may be called from any thread at any time, as those of Resources may, but not
+// while the theme itself changes (applyStyle, clear, an assignment) or the table does.
+class Theme {
+ public:
+  // Of `resources`, which must outlive this and stay where it is, with no style.
+  HYDROID_RES_API explicit Theme(const Resources& resources);
+  HYDROID_RES_API ~Theme();
+  // The same styles, of the same Resources: Theme.setTo.
+  HYDROID_RES_API Theme(const Theme& other);
+  HYDROID_RES_API Theme& operator=(const Theme& other);
+  HYDROID_RES_API Theme(Theme&& other) noexcept;
+  HYDROID_RES_API Theme& operator=(Theme&& other) noexcept;
+
+  // Theme.applyStyle: adds what the style gives. An attribute the theme already has keeps its
+  // value, or with `force` takes that of the style. An item that is @null is a value as any other.
+  // false if there is nothing to add: `style` is no style, the table has none of that id for the
+  // configuration, or has not one of its parents. It is still kept, as Android keeps it, and
+  // applied when the theme is made again for a configuration that has it.
+  HYDROID_RES_API bool applyStyle(ResId style, bool force);
+
+  // Theme.clear, with the styles forgotten.
+  HYDROID_RES_API void clear();
+
+  HYDROID_RES_API const Resources& resources() const;
+
+  // Theme.resolveAttribute: the value the theme gives `attr`. One that is ?attr/x is what the theme
+  // gives x, and so on; then, unless `references` is Keep, a reference is followed as
+  // Resources::getValue follows it. nullopt if the theme has no such attribute, if the attributes
+  // go on after the first and twenty more, or if a reference leads to nothing. A reference may
+  // lead to a resource that is ?attr/x in turn: Android stops there, and so does this.
+  // `id` of the result is 0 if no reference was followed. `generation`, if given, is set to the
+  // generation of the Resources the answer is of.
+  HYDROID_RES_API std::optional<ResolvedValue> attr(ResId attr,
+                                                    References references = References::Follow,
+                                                    uint32_t* generation = nullptr) const;
+
+  struct Impl;  // of the library alone
+
+ private:
+  friend struct ThemeAccess;
+  std::unique_ptr<Impl> impl_;
+};
+
+// An attribute of an element of an XML file: android:text="@string/ok".
+struct Attribute {
+  ResId attr = 0;
+  // What is written, as aapt2 compiles it for the formats of the attribute (parseLiteral,
+  // ValueParser.h): a reference, a color, a dimension, ... For a String the text is `text`, and
+  // Value::index is not read.
+  Value value;
+  std::string text;
+};
+
+// What obtainStyledAttributes reads of an element of a layout XML, as android.util.AttributeSet.
+struct AttributeSet {
+  // In any order. Of two of the same attribute, which an XML file cannot have, the first counts.
+  std::vector<Attribute> attributes;
+  // What style="" is: a reference to a style, or an AttrRef of an attribute whose value in the
+  // theme is one. Null, or any other value, for none.
+  Value style;
+  // The resource of the XML file, @layout/x, which TypedArray::sourceId says a value is from.
+  ResId source = 0;
+};
+
+// The values of a list of attributes, as android.content.res.TypedArray, by their place in the
+// list. What it points to is of the table, and goes as a ResolvedValue's does (Resources.h).
+//
+// The get functions give nullopt where Android's take their default, for a value that is @null,
+// @empty or not there, and also where they throw, for a value of a kind they do not read. So
+// `getColor(i).value_or(0)` is Android's getColor(i, 0) but that a wrong kind is 0 too; hasValue()
+// tells the two apart.
+class TypedArray {
+ public:
+  struct Item {
+    // Null if there is none, or it is @null. A Reference is one to a style or an array, as in
+    // Resources::getValue, or one that leads to nothing, which Android leaves so: the last that was
+    // read, with `id` the resource that is not there, and `candidate` what it was read from. An
+    // AttrRef is one the theme has no value of, or whose value there leads to nothing: the one that
+    // is written, with an `id` of 0; or what a reference led to (Theme::attr).
+    // `package` is nullptr for a value of the AttributeSet itself. Its text, if it is a String, is
+    // kept here, and getString gives it as that of any other.
+    ResolvedValue value;
+    // TypedArray.getSourceResourceId: the style that has the value, or the source of the
+    // AttributeSet. 0 for none, and for a value the theme itself has.
+    ResId source = 0;
+  };
+
+  size_t size() const { return items_.size(); }
+  // getIndexCount and getIndex: the places with a value, in order. @null is none, and @empty is.
+  const std::vector<size_t>& indices() const { return indices_; }
+  // `index` is less than size(), here and in all that follows.
+  const Item& operator[](size_t index) const { return items_[index]; }
+
+  // The value is there and is neither @null nor @empty; or it may be @empty.
+  HYDROID_RES_API bool hasValue(size_t index) const;
+  HYDROID_RES_API bool hasValueOrEmpty(size_t index) const;
+
+  // getString, of a String, a StyledString without its spans, or a File, whose path it is, as in
+  // Android. Android also gives a value that is no text one, "16.0dip", which this does not.
+  // What it points to goes with the TypedArray or the table.
+  HYDROID_RES_API std::optional<std::string_view> getString(size_t index) const;
+  // getBoolean: whether an Int, a Bool or a Color is not 0, or a text is "1", "true" or "TRUE".
+  // Any other value is false.
+  HYDROID_RES_API std::optional<bool> getBoolean(size_t index) const;
+  // getInt: an Int, a Color's 0xAARRGGBB, or a Bool, which is -1 for true, as aapt2 writes it; or a
+  // text read as an integer, decimal, 0x or # hex, or octal after a 0. getInteger: not a text.
+  HYDROID_RES_API std::optional<int32_t> getInt(size_t index) const;
+  HYDROID_RES_API std::optional<int32_t> getInteger(size_t index) const;
+  // getFloat: a Float, what getInteger gives, or a text that is a decimal number.
+  HYDROID_RES_API std::optional<float> getFloat(size_t index) const;
+  // getColor: 0xAARRGGBB, of what getInteger reads. A color that is a file, a <selector> of
+  // colors, is nullopt until step 8 (#100) reads those.
+  HYDROID_RES_API std::optional<uint32_t> getColor(size_t index) const;
+  // getDimension, getDimensionPixelOffset, which cuts the fraction off, and getDimensionPixelSize,
+  // which rounds, and is 1 or -1 for a size that is not 0 and would round to it.
+  HYDROID_RES_API std::optional<float> getDimension(size_t index,
+                                                    const DisplayMetrics& metrics) const;
+  HYDROID_RES_API std::optional<int32_t> getDimensionPixelOffset(
+      size_t index, const DisplayMetrics& metrics) const;
+  HYDROID_RES_API std::optional<int32_t> getDimensionPixelSize(size_t index,
+                                                               const DisplayMetrics& metrics) const;
+  // getLayoutDimension: what getInteger gives, as match_parent (-1), or a pixel size.
+  HYDROID_RES_API std::optional<int32_t> getLayoutDimension(size_t index,
+                                                            const DisplayMetrics& metrics) const;
+  // getFraction: "%" of `base`, "%p" of `parentBase`.
+  HYDROID_RES_API std::optional<float> getFraction(size_t index, float base,
+                                                   float parentBase) const;
+  // getResourceId: the resource the value is of, the last that a reference led to. For a style, an
+  // array or a file, what names it.
+  HYDROID_RES_API std::optional<ResId> getResourceId(size_t index) const;
+
+ private:
+  friend HYDROID_RES_API TypedArray obtainStyledAttributes(const Theme& theme,
+                                                           const AttributeSet* set,
+                                                           const std::vector<ResId>& attrs,
+                                                           ResId defStyleAttr, ResId defStyleRes,
+                                                           uint32_t* generation);
+
+  std::vector<Item> items_;
+  std::vector<size_t> indices_;
+  std::vector<std::string> strings_;  // of the AttributeSet
+};
+
+// Theme.obtainStyledAttributes: the value of each of `attrs`, the first there is of
+//   1. the attribute in `set`, if given;
+//   2. the style of `set`;
+//   3. the style the theme gives the attribute `defStyleAttr`, as ?android:attr/buttonStyle;
+//   4. the style `defStyleRes`, only if 3 has no style: `defStyleAttr` is 0, the theme has no value
+//      of it, or that is no reference to a style the table has;
+//   5. the theme's own.
+// A value that is ?attr/x is what the theme gives x, and then references are followed, as
+// Theme::attr says; one that cannot be is left as TypedArray::Item says. @null, wherever it is, is
+// no value and ends the search: a view with android:background="@null" has none, whatever its style
+// says. `attrs` may be in any order, as that of a <declare-styleable> is (StyleableDecl). Android's
+// must be in that of their ids, and it finds only some of others. Resources.obtainAttributes, of a
+// view without a theme, is this of a Theme with no style. `generation`, if given, is set to the
+// generation of the Resources the values are of.
+HYDROID_RES_API TypedArray obtainStyledAttributes(const Theme& theme, const AttributeSet* set,
+                                                  const std::vector<ResId>& attrs,
+                                                  ResId defStyleAttr = 0, ResId defStyleRes = 0,
+                                                  uint32_t* generation = nullptr);
+
+}  // namespace hydroid::res

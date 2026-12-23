@@ -5,6 +5,18 @@
 
 namespace hydroid::res {
 
+namespace {
+
+// Java's (int): the fraction cut off, the nearest int of one out of range, and 0 of a NaN.
+int32_t toJavaInt(float value) {
+  if (std::isnan(value)) return 0;
+  if (value >= 2147483648.0f) return INT32_MAX;
+  if (value < -2147483648.0f) return INT32_MIN;
+  return static_cast<int32_t>(value);
+}
+
+}  // namespace
+
 std::optional<uint32_t> floatToComplex(float value, uint32_t unit) {
   // Mirrors the unit branch of ResTable::stringToFloat. Every step stays in float like the
   // original: `f * (1 << 23) + .5f` rounds to 24 bits before the integer cast.
@@ -66,6 +78,18 @@ float complexToDimension(uint32_t data, const DisplayMetrics& metrics) {
   const uint32_t unit = complexUnit(data);
   if (unit > static_cast<uint32_t>(DimUnit::Mm)) return 0;
   return applyDimension(static_cast<DimUnit>(unit), complexToFloat(data), metrics);
+}
+
+int32_t complexToDimensionPixelOffset(uint32_t data, const DisplayMetrics& metrics) {
+  return toJavaInt(complexToDimension(data, metrics));
+}
+
+int32_t complexToDimensionPixelSize(uint32_t data, const DisplayMetrics& metrics) {
+  const float value = complexToFloat(data);
+  const float size = complexToDimension(data, metrics);
+  const int32_t rounded = toJavaInt(size >= 0 ? size + 0.5f : size - 0.5f);
+  if (rounded != 0 || value == 0) return rounded;
+  return value > 0 ? 1 : -1;
 }
 
 float complexToFraction(uint32_t data, float base, float parentBase) {
