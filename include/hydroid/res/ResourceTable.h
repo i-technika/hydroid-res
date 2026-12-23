@@ -418,7 +418,8 @@ struct LoadOptions {
 HYDROID_RES_API bool parseFeatureFlags(std::string_view text, std::map<std::string, bool>& flags,
                                        std::string* error = nullptr);
 
-// The packages of a table, read as a const std::vector<Package> is.
+// The packages of a table, in the order they were added. Of a const std::vector<Package> it has the
+// functions below, and no others, and its iterators only go forward, one at a time.
 class PackageList {
  public:
   class const_iterator {
@@ -505,10 +506,14 @@ class ResourceTable {
   // as hydroid-rc does, which Windows may refuse while it is mapped.
   // The packages it was compiled with, whose resources it names, must be loaded before it, and be
   // the same: compiled from the same folder, with the same options, by a hydroid-res that makes the
-  // same of it, whether from a .hrt file or not. On failure the table is left as it was, as it is
+  // same of it, whether from a .hrt file or not. One compiled without the package android, whose
+  // XML files name something in that, which was left alone, does not load into a table that has an
+  // android: it is to be compiled again with it. On failure the table is left as it was, as it is
   // by a std::bad_alloc, and why is added to `errors` if it is not null: also of a file that is of
   // the format of another version of hydroid-res, which reads only its own, or that is damaged,
-  // which is looked for in all of it first.
+  // which is looked for in all of it first. A file that loads adds nothing: the strings too large
+  // for an APK are STRING_TOO_LARGE in it, and are told of only as the folder is loaded to be
+  // compiled (Diagnostic).
   HYDROID_RES_API bool addHrt(const std::filesystem::path& file,
                               std::vector<Diagnostic>* errors = nullptr);
 

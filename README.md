@@ -389,16 +389,20 @@ if (!table.addHrt("framework.hrt", &errors) || !table.addHrt("app.hrt", &errors)
 
 The table is then the one the folders give, with the same ids. The file is mapped into memory and
 used from there, so nothing may write to it while a table has it; to replace it, a new one is
-renamed to it, as `hydroid-rc` does. In C it is `hydroid_res_table_add_hrt`.
+renamed to it, as `hydroid-rc` does. In C it is `hydroid_res_table_add_hrt`. A string too large for
+an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it, not the load.
 
 - **A file for each package.** It has the package's name and id, and what `--min-sdk` and
   `--feature-flags` made of it, so none of these is given again.
 - **The packages it names** something of, as the framework, are loaded before it, and are the ones
   it was compiled with: with another, or a changed one, it does not load, and is to be compiled
-  again. From a folder or from a `.hrt` file is the same.
+  again. From a folder or from a `.hrt` file is the same. Nor does one compiled without
+  `--framework`, whose XML files name something in `android`, load into a table that has `android`.
 - **Images, fonts and raw files are not in it**, only where they are. `--files <folder>` copies them
   to the paths they have in an APK (`res/drawable-hdpi-v4/icon.png`), which is what
-  `FileRef::path` says. XML files are in it, as trees.
+  `FileRef::path` says. They are copied as they are in the folder, where an APK can have others:
+  aapt2 compresses a PNG again, and takes the border off a `.9.png` and writes what it says as a
+  chunk, `npTc`. XML files are in the `.hrt` file, as trees.
 - **One version of hydroid-res reads it**, that of the `hydroid-rc` that made it, or another of the
   same format. A file of another format, or one that is damaged, is an error that says so.
 
@@ -475,9 +479,9 @@ if (!hydroid_res_table_add_package_with_options(table, "app/src/main/res", "com.
 ```
 
 Only the 1 or 0 of a `hydroid_res_table_add_` function says whether the folder or file loaded.
-`hydroid_res_table_error` has why it did not, but also what there is to tell of one that did: its
-strings too large for an APK, which are `STRING_TOO_LARGE` in the table, as aapt2 writes them.
-`hydroid-rc` writes those to stderr too, and goes on.
+`hydroid_res_table_error` has why it did not, but also what there is to tell of a folder that did:
+its strings too large for an APK, which are `STRING_TOO_LARGE` in the table, as aapt2 writes them.
+`hydroid-rc` writes those to stderr too, and goes on. Of a `.hrt` file that loaded there is nothing.
 
 ## Feature flags
 

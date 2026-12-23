@@ -100,9 +100,9 @@ struct AttributeSet {
 };
 
 // The values of a list of attributes, as android.content.res.TypedArray, by their place in the
-// list. What it points to is of the table, and goes as a ResolvedValue's does (Resources.h), but
-// for the texts of the AttributeSet, those of an element of an XML file too (attributeSet,
-// XmlTree.h), which it has copies of.
+// list. What it points to is of the table, and good for as long as any pointer into that
+// (ResourceTable), but for the texts of the AttributeSet, those of an element of an XML file too
+// (attributeSet, XmlTree.h), which it has copies of.
 //
 // The get functions give nullopt where Android's take their default, for a value that is @null,
 // @empty or not there, and also where they throw, for a value of a kind they do not read. So
@@ -140,7 +140,7 @@ class TypedArray {
   // ends before its first NUL, as Android's String does, here and in all that reads one below: of
   // "12\u0000x", which the table has whole (Package::strings), it is "12", and getInt 12. That is
   // so of a StyledString too, where Android throws for some spans that end past it. A text of the
-  // AttributeSet itself goes with the TypedArray, and any other with the table.
+  // AttributeSet itself goes with the TypedArray, and any other is of the table, as said above.
   HYDROID_RES_API std::optional<std::string_view> getString(size_t index) const;
   // getBoolean: whether an Int, a Bool or a Color is not 0, or a text is "1", "true" or "TRUE".
   // Any other value is false, but an empty text is none.
