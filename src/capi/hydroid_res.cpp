@@ -406,8 +406,8 @@ int addTo(hydroid_res_table* table, const char* folder, F&& add) {
     loaded = add(path, &errors);
     if (!errors.empty()) table->error = describeErrors(errors);
   } catch (...) {
-    // Out of memory, for the load or for the text of what it tells, so the error may not fit either;
-    // one that does says so.
+    // Out of memory, for the load or for the text of what it tells, so the error may not fit
+    // either; one that does says so.
     try {
       table->error = "out of memory\n";
     } catch (...) {
