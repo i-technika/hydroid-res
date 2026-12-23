@@ -23,7 +23,8 @@ add_executable(hydroid-res-tests
   Utf8Test.cpp
   ValueParserTest.cpp
   ValueTest.cpp
-  WhitespaceTest.cpp)
+  WhitespaceTest.cpp
+  XmlTreeTest.cpp)
 # src/ for the internal headers some tests use, as core/FieldCount.h.
 target_include_directories(hydroid-res-tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(hydroid-res-tests PRIVATE
@@ -32,12 +33,15 @@ target_link_libraries(hydroid-res-tests PRIVATE
 set(public_include_dirs "$<JOIN:$<TARGET_PROPERTY:hydroid-res,INTERFACE_INCLUDE_DIRECTORIES>,|>")
 target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_AAPT2_APP_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/app_table.txt"
+  HYDROID_AAPT2_APP_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/app_trees.txt"
   HYDROID_AAPT2_CONFIGS="${PROJECT_SOURCE_DIR}/golden/aapt2/configs.tsv"
   HYDROID_AAPT2_FRAMEWORK="${PROJECT_SOURCE_DIR}/golden/aapt2/framework.tsv"
+  HYDROID_AAPT2_FRAMEWORK_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/framework_trees.tsv"
   HYDROID_AAPT2_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/golden/gen_aapt2_values.py"
   HYDROID_AAPT2_STRINGS="${PROJECT_SOURCE_DIR}/golden/aapt2/strings.json"
   HYDROID_AAPT2_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/table.txt"
   HYDROID_AAPT2_TABLE_CASES="${PROJECT_SOURCE_DIR}/golden/aapt2/table_cases.json"
+  HYDROID_AAPT2_TABLE_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/table_trees.txt"
   HYDROID_AAPT2_VALUES="${PROJECT_SOURCE_DIR}/golden/aapt2/values.tsv"
   HYDROID_AOSP_RES_DIRS="${PROJECT_SOURCE_DIR}/golden/aosp/framework_res_dirs.txt"
   HYDROID_FRAMEWORK_RES_DIR="${PROJECT_SOURCE_DIR}/framework/res"
@@ -179,6 +183,14 @@ if(TARGET hydroid-rc)
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-feature-flags"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcFeatureFlags.cmake)
+  # It prints the XML files of a folder as `aapt2 dump xmltree` does.
+  add_test(NAME HydroidRc.PrintsXmlTrees
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DRES=${PROJECT_SOURCE_DIR}/golden/table/res"
+      "-DGOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/table_trees.txt"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-xmltree"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcXmlTree.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
   if(WIN32)
     add_test(NAME HydroidRc.FailsOnNonUnicodeArgument

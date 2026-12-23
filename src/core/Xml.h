@@ -41,6 +41,9 @@ class XmlDocument {
   pugi::xml_node root() const { return doc_.document_element(); }
   // The line of `node`, from 1.
   int line(pugi::xml_node node) const;
+  // Whether a comment comes between the text `text` and what is before it, which aapt2 then takes
+  // for text of its own, where it joins the pieces expat reports one after the other.
+  bool isAfterComment(pugi::xml_node text) const;
   // Whether load() failed before the end tag of `element`.
   bool isUnclosed(pugi::xml_node element) const;
 
@@ -50,6 +53,8 @@ class XmlDocument {
   std::unordered_map<const void*, int> lines_;
   // The elements load() failed in, one in another, likewise.
   std::unordered_set<const void*> unclosed_;
+  // The text after a comment, likewise.
+  std::unordered_set<const void*> afterComment_;
 };
 
 // "g" of "xliff:g", and the name itself when it has no prefix.
@@ -89,6 +94,9 @@ class NamespaceScope {
 // attribute.
 bool isNamespaceDeclaration(pugi::xml_attribute attr);
 
+// The "p" of xmlns:p="", and "" of xmlns="".
+std::string_view declaredPrefix(pugi::xml_attribute declaration);
+
 // xml::ExtractPackageFromNamespace: the package of http://schemas.android.com/apk/res/<package>
 // or .../apk/prv/res/<package>, the package being loaded ("") of .../apk/res-auto, and nullopt of
 // any other namespace.
@@ -97,6 +105,9 @@ struct NamespacePackage {
   bool isPrivate = false;  // .../apk/prv/res/<package>, which makes a private reference (#141)
 };
 std::optional<NamespacePackage> namespacePackage(std::string_view uri);
+
+// xml::BuildPackageNamespace: the namespace namespacePackage() reads `package` from.
+std::string packageNamespace(const NamespacePackage& package);
 
 // The package `prefix` stands for where `node` is: that of the nearest xmlns:`prefix`, on `node` or
 // an ancestor, that names a package (namespacePackage), past any that names another namespace, or

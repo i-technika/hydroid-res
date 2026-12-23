@@ -130,7 +130,8 @@ TEST(SdkBaseline, Aapt2GoldenComesFromScriptPins) {
   const std::regex made(R"(build-tools (\S+) and (\S+) on (\w+) \(\w+\)\.)");
   for (const char* path :
        {HYDROID_AAPT2_VALUES, HYDROID_AAPT2_CONFIGS, HYDROID_AAPT2_TABLE, HYDROID_AAPT2_APP_TABLE,
-        HYDROID_AAPT2_TABLE_CASES, HYDROID_AAPT2_STRINGS, HYDROID_AAPT2_FRAMEWORK}) {
+        HYDROID_AAPT2_TABLE_CASES, HYDROID_AAPT2_STRINGS, HYDROID_AAPT2_FRAMEWORK,
+        HYDROID_AAPT2_TABLE_TREES, HYDROID_AAPT2_APP_TREES, HYDROID_AAPT2_FRAMEWORK_TREES}) {
     std::ifstream in(path);
     ASSERT_TRUE(in) << "cannot open " << path;
     std::string header;

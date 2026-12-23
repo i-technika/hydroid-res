@@ -19,6 +19,7 @@
 #include "hydroid/res/Complex.h"
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/ValueParser.h"
+#include "hydroid/res/XmlTree.h"
 
 namespace hydroid::res {
 namespace {
@@ -103,9 +104,10 @@ float dumpedComplex(uint32_t data) {
 
 class ValuePrinter {
  public:
-  // `type` is that of the entry the value is of.
-  ValuePrinter(Printer& p, const Package& package, ResType type)
-      : p_(p), package_(package), type_(type) {}
+  // `type` is that of the entry the value is of. Without `names` a resource is printed by its id
+  // alone, as in the dump of an XML file, which aapt2 reads with no table.
+  ValuePrinter(Printer& p, const Package& package, ResType type, bool names = true)
+      : p_(p), package_(package), type_(type), names_(names) {}
 
   // What follows the configuration, on its line.
   void headline(const Value& v) {
@@ -142,6 +144,69 @@ class ValuePrinter {
         p_.print("(styleable) size=" + std::to_string(package_.styleables[v.index()].attrs.size()));
         break;
       default: item(v); break;
+    }
+  }
+
+  // A value that fits a Res_value, as Item::PrettyPrint writes it.
+  void item(const Value& v) {
+    switch (v.kind()) {
+      case ValueKind::Null: p_.print("@null"); break;
+      case ValueKind::Empty: p_.print("@empty"); break;
+      case ValueKind::Id: p_.print("(id)"); break;
+      case ValueKind::Reference: p_.print("@" + refName(v.ref())); break;
+      case ValueKind::AttrRef: p_.print("?" + refName(v.ref())); break;
+      case ValueKind::String: {
+        // aapt2 reads a string that starts with res/ back from an APK as a file, but in a string.
+        const std::string& s = package_.strings[v.index()];
+        if (type_ != ResType::String && s.rfind("res/", 0) == 0) {
+          file(s);
+        } else {
+          p_.print("\"" + s + "\"");
+        }
+        break;
+      }
+      case ValueKind::StyledString: {
+        const StyledString& s = package_.styledStrings[v.index()];
+        p_.print("(styled string) \"" + s.text + "\"");
+        for (const Span& span : s.spans) {
+          p_.print(" " + span.name + ":" + std::to_string(span.firstChar) + "," +
+                   std::to_string(span.lastChar));
+        }
+        break;
+      }
+      case ValueKind::Color: {
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "#%08x", static_cast<unsigned>(v.argb()));
+        p_.print(buf);
+        break;
+      }
+      case ValueKind::Int:
+        p_.print(v.intFormat() == IntFormat::Hex ? hex8(static_cast<uint32_t>(v.intValue()))
+                                                 : std::to_string(v.intValue()));
+        break;
+      case ValueKind::Bool: p_.print(v.boolValue() ? "true" : "false"); break;
+      case ValueKind::Float: p_.print(floatText(v.floatValue())); break;
+      case ValueKind::Dimension: {
+        static constexpr const char* kUnits[] = {"px", "dp", "sp", "pt", "in", "mm"};
+        const uint32_t unit = complexUnit(v.complexData());
+        p_.print(formatDouble(dumpedComplex(v.complexData()), std::ios_base::fixed) +
+                 (unit < 6 ? kUnits[unit] : "???"));
+        break;
+      }
+      case ValueKind::Fraction: {
+        const uint32_t unit = complexUnit(v.complexData());
+        p_.print(formatDouble(dumpedComplex(v.complexData()), std::ios_base::fixed) +
+                 (unit == kComplexUnitFraction         ? "%"
+                  : unit == kComplexUnitFractionParent ? "%p"
+                                                       : "???"));
+        break;
+      }
+      case ValueKind::File: file(package_.files[v.index()].path); break;
+      case ValueKind::Style:
+      case ValueKind::Array:
+      case ValueKind::Plurals:
+      case ValueKind::AttrDecl:
+      case ValueKind::StyleableDecl: headline(v); break;
     }
   }
 
@@ -209,7 +274,7 @@ class ValuePrinter {
   // The entry of `id` if it is of this package and in its APK, which a styleable is not (viewOf):
   // the dump of an APK knows the names of no others.
   const Entry* ownEntry(ResId id) const {
-    if (packageId(id) != package_.id) return nullptr;
+    if (!names_ || packageId(id) != package_.id) return nullptr;
     const TypeTable* type = package_.typeWithId(typeId(id));
     if (type == nullptr || type->type == ResType::Styleable) return nullptr;
     return package_.entry(id);
@@ -238,72 +303,10 @@ class ValuePrinter {
     }
   }
 
-  // A value that fits a Res_value, as Item::PrettyPrint writes it.
-  void item(const Value& v) {
-    switch (v.kind()) {
-      case ValueKind::Null: p_.print("@null"); break;
-      case ValueKind::Empty: p_.print("@empty"); break;
-      case ValueKind::Id: p_.print("(id)"); break;
-      case ValueKind::Reference: p_.print("@" + refName(v.ref())); break;
-      case ValueKind::AttrRef: p_.print("?" + refName(v.ref())); break;
-      case ValueKind::String: {
-        // aapt2 reads a string that starts with res/ back from an APK as a file, but in a string.
-        const std::string& s = package_.strings[v.index()];
-        if (type_ != ResType::String && s.rfind("res/", 0) == 0) {
-          file(s);
-        } else {
-          p_.print("\"" + s + "\"");
-        }
-        break;
-      }
-      case ValueKind::StyledString: {
-        const StyledString& s = package_.styledStrings[v.index()];
-        p_.print("(styled string) \"" + s.text + "\"");
-        for (const Span& span : s.spans) {
-          p_.print(" " + span.name + ":" + std::to_string(span.firstChar) + "," +
-                   std::to_string(span.lastChar));
-        }
-        break;
-      }
-      case ValueKind::Color: {
-        char buf[16];
-        std::snprintf(buf, sizeof buf, "#%08x", static_cast<unsigned>(v.argb()));
-        p_.print(buf);
-        break;
-      }
-      case ValueKind::Int:
-        p_.print(v.intFormat() == IntFormat::Hex ? hex8(static_cast<uint32_t>(v.intValue()))
-                                                 : std::to_string(v.intValue()));
-        break;
-      case ValueKind::Bool: p_.print(v.boolValue() ? "true" : "false"); break;
-      case ValueKind::Float: p_.print(floatText(v.floatValue())); break;
-      case ValueKind::Dimension: {
-        static constexpr const char* kUnits[] = {"px", "dp", "sp", "pt", "in", "mm"};
-        const uint32_t unit = complexUnit(v.complexData());
-        p_.print(formatDouble(dumpedComplex(v.complexData()), std::ios_base::fixed) +
-                 (unit < 6 ? kUnits[unit] : "???"));
-        break;
-      }
-      case ValueKind::Fraction: {
-        const uint32_t unit = complexUnit(v.complexData());
-        p_.print(formatDouble(dumpedComplex(v.complexData()), std::ios_base::fixed) +
-                 (unit == kComplexUnitFraction         ? "%"
-                  : unit == kComplexUnitFractionParent ? "%p"
-                                                       : "???"));
-        break;
-      }
-      case ValueKind::File: file(package_.files[v.index()].path); break;
-      case ValueKind::Style:
-      case ValueKind::Array:
-      case ValueKind::Plurals:
-      case ValueKind::AttrDecl:
-      case ValueKind::StyleableDecl: headline(v); break;
-    }
-  }
-
   Printer& p_;
   const Package& package_;
   ResType type_;
+  bool names_;
 };
 
 }  // namespace
@@ -443,6 +446,69 @@ void dump(std::ostream& os, const Package& package) {
 
 void dump(std::ostream& os, const ResourceTable& table) {
   for (const Package& package : table.packages()) dump(os, package);
+}
+
+void dump(std::ostream& os, const XmlNode& root) {
+  if (!root) return;
+  Printer p(os);
+  // Of an attribute or an element, "uri:name".
+  const auto name = [&](std::string_view ns, std::string_view local) {
+    if (!ns.empty()) p.print(ns).print(":");
+    p.print(local);
+  };
+  // The elements `node` is in, each with how far it has indented what is in it. No function here
+  // calls itself for the elements in one, as a tree a program makes may be of any depth.
+  std::vector<std::pair<XmlNode, int>> open;
+  const auto closeTo = [&](const XmlNode& parent) {
+    while (!open.empty() && open.back().first != parent) {
+      for (int i = 0; i < open.back().second; i++) p.undent();
+      open.pop_back();
+    }
+  };
+  for (XmlNode node = root; node; node = node.next(root)) {
+    closeTo(node == root ? XmlNode() : node.parent());
+    if (node.isText()) {
+      // ResTable::normalizeForOutput.
+      std::string text;
+      for (const char c : node.text()) {
+        if (c == '\\' || c == '"') text += '\\';
+        if (c == '\n') {
+          text += "\\n";
+        } else {
+          text += c;
+        }
+      }
+      p.println("T: '" + text + "'");
+      continue;
+    }
+    for (size_t i = 0; i < node.namespaceCount(); i++) {
+      const XmlNamespace n = node.namespaceAt(i);
+      p.print("N: ").print(n.prefix).print("=").print(n.uri);
+      p.println(" (line=" + std::to_string(n.line) + ")");
+      p.indent();
+    }
+    p.print("E: ");
+    name(node.ns(), node.name());
+    p.println(" (line=" + std::to_string(node.line()) + ")");
+    p.indent();
+    ValuePrinter values(p, node.package(), ResType::Anim, /*names=*/false);
+    for (size_t i = 0; i < node.attributeCount(); i++) {
+      const XmlAttribute a = node.attribute(i);
+      p.print("A: ");
+      name(a.ns, a.name);
+      if (a.attr != 0) p.print("(" + hex8(a.attr) + ")");
+      p.print("=");
+      if (a.value.kind() == ValueKind::String) {
+        p.print("\"").print(a.text).print("\"");
+        if (!a.text.empty()) p.print(" (Raw: \"").print(a.text).print("\")");
+      } else {
+        values.item(a.value);
+      }
+      p.println();
+    }
+    p.indent();
+    open.emplace_back(node, static_cast<int>(node.namespaceCount()) + 2);
+  }
 }
 
 std::string describe(const Package& package, ResType type, const Value& value) {

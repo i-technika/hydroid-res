@@ -87,14 +87,14 @@
 //     file, but for its root and an <aapt:attr>, is taken out with all in it where the flag is off,
 //     or on for "!name", so that nothing it names need be there; the ids its @+id/ make, and the
 //     files of the <aapt:attr>s in it, stay. Only on the root is it an attribute as any other too:
-//     aapt2 takes it off the elements it keeps, so that there it need not name an <attr>. The file
-//     itself is kept as it is, so that taking out the element, or the attribute, is for the XML
-//     trees to do.
+//     aapt2 takes it off the elements it keeps, so that there it need not name an <attr>. The
+//     XML trees have neither what is taken out nor those attributes.
 // It does not do what aapt2 link does by default beyond what the folder says, and what the golden
 // files are made without: add versions of styles and XML files for the attributes they use,
 // remove the values of a locale with no default, and remove values a more general configuration
 // repeats (--no-auto-version, --no-version-vectors, --no-version-transitions,
-// --no-resource-removal, --no-resource-deduping). Nor does it know an app's minSdk, and so it takes
+// --no-resource-removal, --no-resource-deduping). Nor does it look at an app's minSdk, but for what
+// LoadOptions::minSdk says, and so it takes
 // an XML file whose root is an <adaptive-icon> in any folder, where aapt2 wants a minSdk of 26 or a
 // folder of -v26 or later.
 //
@@ -111,8 +111,8 @@
 // beside string: <item type="string.x">, <string.x>, <public>, <java-symbol> and <public-group> of
 // one, and @+id.x/name in the package being loaded, wherever it is, in a tools: attribute too. So
 // is an id of an XML file that aapt2 link reads again as one of such a type, or of configVarying or
-// macro: @+id/string.x/com.example:n is com.example:string.x/id/n. The table keeps an XML file as a
-// file, and nothing of its contents; the XML trees are step 8.
+// macro: @+id/string.x/com.example:n is com.example:string.x/id/n. The table keeps no
+// file but as its path, and what an XML file holds, as aapt2 compiles it (XmlTree).
 
 namespace hydroid::res {
 
@@ -168,6 +168,43 @@ struct FileRef {
   // package, the references in such a file see those on the elements under its root, and, in place
   // of its root's own, those on the root of the whole file.
   std::vector<uint32_t> inlined;
+  // For an Xml file, its place in Package::xmlTrees, of which there are no more than its files.
+  uint32_t xmlTree = 0xffffffff;
+};
+
+// An XML file, or the XML an <aapt:attr> holds, as aapt2 compiles it: its elements and text in the
+// order written, the values of the attributes read for their <attr>. XmlTree.h has what goes
+// through one; what the text and attributes keep of the file is said there. A string is a position
+// in Package::strings, "" for a namespace that is not there.
+struct XmlTree {
+  // xmlns:prefix="uri", or xmlns="uri" with the prefix "".
+  struct Namespace {
+    uint32_t prefix = 0;
+    uint32_t uri = 0;
+    int32_t line = 0;
+  };
+  struct Attribute {
+    uint32_t ns = 0;
+    uint32_t name = 0;
+    ResId attr = 0;  // the <attr> it names, or 0
+    // Null, Empty, Reference, AttrRef, Color, Int, Bool, Float, Dimension, Fraction or String.
+    Value value;
+  };
+  enum class Kind : uint8_t { Element, Text };
+  struct Node {
+    Kind kind = Kind::Element;
+    int32_t line = 0;     // of the start tag, or of where the text starts
+    uint32_t ns = 0;      // of an element
+    uint32_t name = 0;    // of an element, or the text
+    uint32_t parent = 0;  // the element it is in, or 0, itself, for the root
+    uint32_t end = 0;     // the first node after it that is not in it
+    // Those of an element are the ones from its first to the first of the next node.
+    uint32_t firstNamespace = 0;
+    uint32_t firstAttribute = 0;
+  };
+  std::vector<Node> nodes;  // the root first
+  std::vector<Namespace> namespaces;
+  std::vector<Attribute> attributes;
 };
 
 // The value of a Style. Its items are in the order of their attribute ids; aapt2 keeps an
@@ -252,6 +289,7 @@ struct Package {
   std::vector<std::string> strings;  // String
   std::vector<StyledString> styledStrings;
   std::vector<FileRef> files;
+  std::vector<XmlTree> xmlTrees;
   std::vector<Style> styles;
   std::vector<Array> arrays;
   std::vector<Plurals> plurals;
@@ -325,6 +363,10 @@ struct LoadOptions {
   // In aapt2 a flag without :ro is one the app reads as it runs, which hydroid does not have
   // (parseFeatureFlags).
   std::map<std::string, bool> featureFlags;
+  // The app's minSdkVersion, as aapt2 link's --min-sdk-version, or 0 for none given. It is only
+  // read for the XML trees: up to 29, a <gradient> with no android:angle is given one of 0, as
+  // aapt2 gives it, since from Android 10 on a gradient with none goes from top to bottom.
+  int minSdk = 0;
 };
 
 // Reads `text`, what aapt2 takes after --feature-flags, "a.b:ro=true,c.d=false", into `flags`, over

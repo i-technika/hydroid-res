@@ -17,6 +17,7 @@ namespace hydroid::res::detail {
 // hold those of reading `folder`, with their positions in it: they fail it too, after compile
 // has given them among its own.
 std::optional<Package> buildPackage(ParsedFolder folder, const std::string& name, uint8_t id,
-                                    const ResourceTable& deps, Diagnostics& diag);
+                                    const LoadOptions& options, const ResourceTable& deps,
+                                    Diagnostics& diag);
 
 }  // namespace hydroid::res::detail

@@ -11,6 +11,7 @@
 #include "core/ResScanner.h"
 #include "core/TableBuilder.h"
 #include "core/ValuesParser.h"
+#include "hydroid/res/Version.h"
 
 namespace hydroid::res {
 namespace {
@@ -66,6 +67,7 @@ bool ResourceTable::addFramework(const std::filesystem::path& res,
   // The flags framework/res names, as they are in its release: android.jar has what they keep,
   // which gen_aapt2_table.py checks as it makes framework.tsv.
   LoadOptions options;
+  options.minSdk = kEmulatedSdkVersion;  // that of the framework is its own version
   options.featureFlags = {
       {"android.app.api_notification_action_custom", true},
       {"android.appwidget.flags.use_smaller_app_widget_system_radius", true},
@@ -97,7 +99,7 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
     const std::string packageName(name);
     detail::scanResFolder(res, packageName, options, folder, diag);
     diag.track(nullptr);
-    loaded = detail::buildPackage(std::move(folder), packageName, id, *this, diag);
+    loaded = detail::buildPackage(std::move(folder), packageName, id, options, *this, diag);
     if (loaded && loaded->types.empty() && !mayBeEmpty) {
       diag.error({res, 0}, "no resources; expected the framework's res/ folder");
       loaded.reset();
