@@ -562,8 +562,9 @@ struct Resources::Impl {
 
     // The parents are kept too, from the last on, as other styles have them, but only until they
     // have kMaxUnasked items: each has all it inherits, so those of a long chain would take the
-    // square of its length (#415). What a circle gives a style hangs on where it is entered, so of
-    // one only the style asked for is kept.
+    // square of its length (#415). In framework/res the parents of a style have 3,195 at most. What
+    // a circle gives a style hangs on where it is entered, so of one only the style asked for is
+    // kept.
     constexpr size_t kMaxUnasked = size_t{1} << 16;
     const std::vector<StyleBag::Item> none;
     const auto keep = [&](size_t first, size_t count) {

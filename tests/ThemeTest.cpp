@@ -193,6 +193,19 @@ TEST(Theme, TakesTheFirstOfAnAttributeAStyleGivesTwice) {
   EXPECT_EQ(app.attr(app.theme({"Child"}), "b"), "3");
 }
 
+// Of a parent's two, the item of the child takes the place of the first alone, as in GetBag, so the
+// second is left. It shows where a theme has the attribute and takes each item by force.
+TEST(Theme, LeavesTheSecondOfAnAttributeAParentGivesTwice) {
+  const App app(
+      "<attr name='a'/><style name='Under'><item name='a'>0</item></style>"
+      "<style name='Twice'><item name='a'>1</item><item name='a'>2</item></style>"
+      "<style name='Child' parent='Twice'><item name='a'>3</item></style>");
+  EXPECT_EQ(app.attr(app.theme({"Child"}), "a"), "3");
+  Theme theme = app.theme({"Under"});
+  EXPECT_TRUE(theme.applyStyle(app.id("style/Child"), true));
+  EXPECT_EQ(app.attr(theme, "a"), "2");
+}
+
 TEST(Theme, IsMadeAgainForAnotherConfiguration) {
   App app(
       "<attr name='a'/><attr name='b'/><attr name='c'/>"
