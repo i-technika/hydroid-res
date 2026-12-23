@@ -156,6 +156,9 @@ class Resources {
   // worst is older than they are, and has them thrown away at the next look. Not by one read
   // after them: setConfiguration may have been called in between, on another thread, and the
   // values of the configuration before would be kept as those of the new one.
+  // Each Resources counts its own, so only two of the same one can be compared. One that another is
+  // assigned to, or moved into, goes on with the number of that one, which may be what it was
+  // before with other values: throw away what is kept, and read the number again.
   HYDROID_RES_API uint32_t generation() const;
 
   // The value of the resource `id` for the configuration, or nullptr if the table has no such
