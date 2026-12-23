@@ -65,9 +65,6 @@ using res::ValueKind;
 // hydroid_res_config has a field for each of Config's, and the conversions below copy them all.
 static_assert(res::detail::fieldCount<Config>() == 29,
               "a field added to Config goes in hydroid_res_config and in toC and fromC too");
-static_assert(res::detail::fieldCount<hydroid_res_load_options>() == 3,
-              "an option added is read in readOptions too, and starts at the sizeof the struct had "
-              "before or later: what is in its padding is not set by a program compiled with that");
 
 // The numbers of the C API are those of the C++ one.
 static_assert(HYDROID_RES_VALUE_NULL == static_cast<int>(ValueKind::Null));
@@ -353,7 +350,11 @@ bool readOptions(const hydroid_res_load_options* given, hydroid_res_load_options
   // By its bytes, as there may be fewer of them than the struct has here.
   const char* const bytes = reinterpret_cast<const char*>(given);
   out = hydroid_res_load_options{};
-  std::memcpy(&out.size, bytes, sizeof out.size);
+  // Every field, so that it fails to build once there are more: one added is read here too. It must
+  // start at the sizeof the struct had before, or later, and not in its padding, which a program
+  // compiled with that struct sets to nothing.
+  auto& [size, featureFlags, minSdk] = out;
+  std::memcpy(&size, bytes, sizeof size);
   if (out.size < sizeof out.size) {
     error = "the size of the hydroid_res_load_options is " + std::to_string(out.size) +
             ": set it to its sizeof";
@@ -362,8 +363,8 @@ bool readOptions(const hydroid_res_load_options* given, hydroid_res_load_options
   const auto read = [&](auto& field, size_t offset) {
     if (offset + sizeof field <= out.size) std::memcpy(&field, bytes + offset, sizeof field);
   };
-  read(out.feature_flags, offsetof(hydroid_res_load_options, feature_flags));
-  read(out.min_sdk, offsetof(hydroid_res_load_options, min_sdk));
+  read(featureFlags, offsetof(hydroid_res_load_options, feature_flags));
+  read(minSdk, offsetof(hydroid_res_load_options, min_sdk));
   for (size_t i = sizeof out; i < out.size; i++) {
     if (bytes[i] == 0) continue;
     error = std::string("the hydroid_res_load_options has an option that hydroid-res ") +
