@@ -1074,6 +1074,56 @@ TEST(CApi, GivesTheAttributesOfAView) {
   EXPECT_EQ(hydroid_res_typed_array_length(empty.array), 0u);
 }
 
+// The value of a text with a NUL is all of it, of the table or of the array, and what is read of it
+// ends before the first one (#399).
+TEST(CApi, ReadsATextUpToItsFirstNul) {
+  TempDir dir;
+  dir.write(
+      "values/v.xml",
+      "<resources><attr name='bool'/><attr name='int'/><attr name='empty'/>"
+      "<style name='S'><item name='bool'>true\\u0000x</item><item name='int'>12\\u0000x</item>"
+      "<item name='empty'>\\u0000x</item></style></resources>");
+  dir.write("layout/v.xml",
+            "<View xmlns:app='http://schemas.android.com/apk/res-auto' app:bool='true\\u0000x'"
+            " app:int='12\\u0000x' app:empty='\\u0000x'/>");
+  CTable table;
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, dir.path().u8string().c_str(), "com.example",
+                                          0x7f),
+            1)
+      << hydroid_res_table_error(table.table);
+  const auto idOf = [&](const char* name) {
+    return hydroid_res_table_find(table.table, name, "com.example");
+  };
+  const CResources r(table.table);
+  const CTheme t(hydroid_res_theme_create(r.resources));
+  const std::vector<uint32_t> attrs = {idOf("@attr/bool"), idOf("@attr/int"), idOf("@attr/empty")};
+  hydroid_res_xml_node root{};
+  ASSERT_EQ(hydroid_res_resources_xml(r.resources, idOf("@layout/v"), 0, &root, nullptr, nullptr),
+            1);
+  const CTypedArray styled(hydroid_res_obtain_styled_attributes(
+      t.theme, nullptr, attrs.data(), attrs.size(), 0, idOf("@style/S"), nullptr));
+  const CTypedArray written(hydroid_res_obtain_styled_attributes_of_xml(
+      t.theme, root, 0, attrs.data(), attrs.size(), 0, 0, nullptr));
+  for (const hydroid_res_typed_array* array : {styled.array, written.array}) {
+    ASSERT_NE(array, nullptr);
+    int b = 5;
+    int32_t i = 5;
+    float f = 5;
+    EXPECT_EQ(hydroid_res_typed_array_bool(array, 0, &b), 1);
+    EXPECT_EQ(b, 1);
+    EXPECT_EQ(hydroid_res_typed_array_int(array, 1, &i), 1);
+    EXPECT_EQ(i, 12);
+    EXPECT_EQ(hydroid_res_typed_array_float(array, 1, &f), 1);
+    EXPECT_EQ(f, 12.0f);
+    EXPECT_EQ(hydroid_res_typed_array_bool(array, 2, &b), 0);
+    EXPECT_EQ(hydroid_res_typed_array_int(array, 2, &i), 0);
+    hydroid_res_value v{};
+    ASSERT_EQ(hydroid_res_typed_array_value(array, 1, &v, nullptr, nullptr), 1);
+    EXPECT_EQ(text(v), "12" + std::string(2, '\0'));
+    EXPECT_STREQ(v.string, "12");
+  }
+}
+
 TEST(CApi, TakesNoKindThatIsNone) {
   const ThemedApp app;
   CResources r(app.table.table);

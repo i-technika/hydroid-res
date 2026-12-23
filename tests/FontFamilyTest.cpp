@@ -157,6 +157,30 @@ TEST(FontFamily, IsOfAProvider) {
   EXPECT_EQ(half->fonts.size(), 1u);
 }
 
+// Its texts are those TypedArray gives, which end before the first NUL (#399).
+TEST(FontFamily, ReadsATextUpToItsFirstNul) {
+  const App app(
+      {{"font/sans.ttf", "1"},
+       {"values/v.xml", "<resources><string name='w'>700\\u0000x</string></resources>"},
+       {"font/f.xml", family("",
+                             "<font android:font='@font/sans' android:fontWeight='@string/w'"
+                             " android:fontVariationSettings='axes\\u0000x'/>")},
+       {"font/p.xml", family("android:fontProviderAuthority='a.b\\u0000x'"
+                             " android:fontProviderPackage='c\\u0000x'"
+                             " android:fontProviderQuery='\\u0000x'",
+                             "")}});
+  const std::optional<FontFamily> f = app.family("font/f");
+  ASSERT_TRUE(f);
+  ASSERT_EQ(f->fonts.size(), 1u);
+  EXPECT_EQ(f->fonts[0].weight, 700);
+  EXPECT_EQ(f->fonts[0].variationSettings, "axes");
+  const std::optional<FontFamily> p = app.family("font/p");
+  ASSERT_TRUE(p && p->provider);
+  EXPECT_EQ(p->provider->authority, "a.b");
+  EXPECT_EQ(p->provider->package, "c");
+  EXPECT_EQ(p->provider->query, "");
+}
+
 TEST(FontFamily, IsNoneWhereAndroidHasNone) {
   const App app({{"values/v.xml",
                   "<resources><attr name='font' format='reference'/>"

@@ -303,13 +303,18 @@ bool TypedArray::hasValueOrEmpty(size_t index) const {
 std::optional<std::string_view> TypedArray::getString(size_t index) const {
   const Value& value = items_[index].value.value;
   const Package* package = items_[index].value.package;
+  std::string_view text;
   if (value.kind() == ValueKind::String) {
-    return package != nullptr ? package->strings[value.index()] : strings_[value.index()];
+    text = package != nullptr ? package->strings[value.index()] : strings_[value.index()];
+  } else if (package != nullptr && value.kind() == ValueKind::StyledString) {
+    text = package->styledStrings[value.index()].text;
+  } else if (package != nullptr && value.kind() == ValueKind::File) {
+    text = package->files[value.index()].path;
+  } else {
+    return std::nullopt;
   }
-  if (package == nullptr) return std::nullopt;
-  if (value.kind() == ValueKind::StyledString) return package->styledStrings[value.index()].text;
-  if (value.kind() == ValueKind::File) return package->files[value.index()].path;
-  return std::nullopt;
+  // StringBlock makes its String of a C string (NewStringUTF), which ends at the first NUL.
+  return text.substr(0, text.find('\0'));
 }
 
 std::optional<bool> TypedArray::getBoolean(size_t index) const {
