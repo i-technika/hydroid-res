@@ -164,6 +164,10 @@ run(1 "${over}" compile "${res}" -o "${DIR}/new/res/raw/data.bin" --files new)
 if(EXISTS "${DIR}/APP/RES")
   run(1 "${over}" compile "${res}" -o "${DIR}/NEW/res/raw/DATA.bin" --files new)
 endif()
+if(CMAKE_HOST_WIN32)  # where a name does not end with these
+  run(1 "${over}" compile "${res}" -o "new/res/raw/data.bin." --files new)
+  run(1 "${over}" compile "${res}" -o "new/res/raw/data.bin " --files new)
+endif()
 if(EXISTS "${DIR}/new")
   message(FATAL_ERROR "hydroid-rc compile that is refused copies files")
 endif()
@@ -185,10 +189,10 @@ run(0 "" compile "${res}" -o "${DIR}/apart/res/data.bin" --files "${DIR}/apart"
 expect_files("${DIR}/apart" res/data.bin res/drawable-hdpi-v4/icon.png res/raw/data.bin)
 
 # Paths that Windows just takes, of up to 259 characters, though those of the temporary files beside
-# them are longer. It makes no folder of more than 247.
+# them are longer, and one that it takes only as \\?\. It makes a folder of more than 247 only so.
 string(LENGTH "${DIR}/long/" length)
 if(length LESS 200)
-  foreach(size IN ITEMS 240 255)
+  foreach(size IN ITEMS 240 255 270)
     math(EXPR pad "${size} - ${length} - 9")  # of /abcd.hrt
     string(REPEAT "o" ${pad} folder)
     file(MAKE_DIRECTORY "${DIR}/long/${folder}")
@@ -205,6 +209,28 @@ if(length LESS 200)
   endforeach()
 else()
   message(STATUS "No long paths: ${DIR} is one")
+endif()
+
+# The other forms of a path that Windows has: \\?\, and that of a share, where the disk is one.
+if(CMAKE_HOST_WIN32)
+  string(REPLACE "/" "\\" native "${DIR}")
+  string(REGEX REPLACE "^([A-Za-z]):" "\\\\\\\\localhost\\\\\\1$" share "${native}")
+  set(forms "\\\\?\\${native}")
+  if(EXISTS "${share}")
+    list(APPEND forms "${share}")
+  else()
+    message(STATUS "No share: ${share}")
+  endif()
+  foreach(form IN LISTS forms)
+    file(REMOVE_RECURSE "${DIR}/form")
+    file(MAKE_DIRECTORY "${DIR}/form")
+    run(0 "" compile "${res}" -o "${form}\\form\\a.hrt" --files "${form}\\form\\files")
+    expect_files("${DIR}/form" a.hrt ${copies})
+    run(1 "would be put in the folder it is made from"
+      compile "${res}" -o "${form}\\app\\res\\raw\\a.hrt")
+    run(1 "${into}" compile "${res}" -o "${no}" --files "${form}\\app")
+  endforeach()
+  expect_files("${res}" ${sources})
 endif()
 
 # Why it cannot write, in English and with no text of the system, and with nothing left behind.

@@ -6,6 +6,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -264,17 +265,31 @@ std::FILE* createFile(const fs::path& path) {
 #endif
 }
 
+// `path` as an absolute one, or as it is if there is none. On Windows it is as the system reads it,
+// with no / or .. in it, nor the dots and spaces that end a name, which are no part of it.
+fs::path fullPath(const fs::path& path) {
+#ifdef _WIN32
+  // Not by fs::absolute, which in MinGW's libstdc++ takes \\server\share and \\?\ for folders of
+  // the current drive.
+  const std::unique_ptr<wchar_t, void (*)(void*)> full(_wfullpath(nullptr, path.c_str(), 0),
+                                                       &std::free);
+  return full ? fs::path(full.get()) : path;
+#else
+  std::error_code error;
+  fs::path full = fs::absolute(path, error);
+  return error ? path : full;
+#endif
+}
+
 // `path` as Windows takes it whatever its length, where it takes no more than 259 characters of
 // another: the temporary file's may be longer than that of the file it is for.
 fs::path extended(const fs::path& path) {
 #ifdef _WIN32
-  std::error_code error;
-  const fs::path full = fs::absolute(path, error).lexically_normal().make_preferred();
-  if (error) return path;
+  const fs::path full = fullPath(path);
   const std::wstring& name = full.native();
   if (name.rfind(L"\\\\?\\", 0) == 0 || name.rfind(L"\\\\.\\", 0) == 0) return full;
   if (name.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC" + name.substr(1);  // \\server\share
-  return L"\\\\?\\" + name;
+  return name.find(L':') == 1 ? fs::path(L"\\\\?\\" + name) : full;
 #else
   return path;
 #endif
@@ -341,24 +356,24 @@ class NewFile {
   std::error_code error_;
 };
 
-// `path`, of which only a part may be there, absolute and with the links of that part followed.
+// `path`, of which only a part may be there, absolute and with the links of that part followed. But
+// MinGW's libstdc++ follows none, so what it builds does not see that -o or --files leads through a
+// symbolic link or a junction to the res/ folder that is compiled, or to that of --framework. Nor
+// does it with that msvcrt.dll for a path given as \\?\, where the file system finds nothing.
 fs::path resolved(const fs::path& path) {
   std::error_code error;
   // Absolute first: of a relative one with nothing there weakly_canonical may leave it relative.
-  fs::path at = fs::absolute(path, error);
+  fs::path at = fullPath(path);
   if (fs::path followed = fs::weakly_canonical(at, error); !error) return followed;
   return at;
 }
 
 // The folder that the file at `path` is in, or would be: of "a.hrt", the one this runs in.
-fs::path folderOf(const fs::path& path) {
-  std::error_code error;
-  const fs::path full = fs::absolute(path, error);
-  return error ? path.parent_path() : full.parent_path();
-}
+fs::path folderOf(const fs::path& path) { return fullPath(path).parent_path(); }
 
 // Whether the folder at `path`, which need not be there, is the folder `of` or in it, whatever the
-// two are written as: through links, and in another case where that names the same.
+// two are written as: through links that resolved() follows, and in another case where that names
+// the same.
 bool isIn(const fs::path& path, const fs::path& of) {
   fs::path at = resolved(path);
   while (true) {
@@ -386,7 +401,7 @@ bool isSameName(const fs::path& a, const fs::path& b) {
 bool isSame(const fs::path& a, const fs::path& b) {
   std::error_code error;
   if (fs::equivalent(a, b, error)) return true;
-  if (!isSameName(a.filename(), b.filename())) return false;
+  if (!isSameName(fullPath(a).filename(), fullPath(b).filename())) return false;
   // Up to a folder that is there, by the names of those that are not.
   fs::path x = resolved(folderOf(a));
   fs::path y = resolved(folderOf(b));
@@ -420,7 +435,8 @@ bool copyFile(const fs::path& from, const fs::path& to) {
 // .hrt file has in it.
 std::optional<fs::path> copyOf(const res::FileRef& file, const fs::path& to) {
   if (file.type == res::FileType::Xml) return std::nullopt;
-  return to / fs::u8path(file.path.view());
+  // With no / on Windows, which is no separator in a path that starts with \\?\.
+  return (to / fs::u8path(file.path.view())).make_preferred();
 }
 
 // Whether compile may write `package` to `to` and its files to `files`: not over what it is made
@@ -479,8 +495,14 @@ bool copyFiles(const res::Package& package, const fs::path& from, const fs::path
   for (const res::FileRef& file : package.files) {
     const std::optional<fs::path> target = copyOf(file, to);
     if (!target) continue;
+    fs::path folder = target->parent_path();
+#ifdef _WIN32
+    // Windows makes none of more than 247 characters otherwise. A shorter one is left as it is, as
+    // with that msvcrt.dll the file system finds none at a path of extended().
+    if (fullPath(folder).native().size() > 247) folder = extended(folder);
+#endif
     std::error_code error;
-    fs::create_directories(target->parent_path(), error);
+    fs::create_directories(folder, error);
     if (error) return failed("copy the file here", *target, error);
     if (!copyFile(from / fs::u8path(file.source.view()), *target)) return false;
   }
