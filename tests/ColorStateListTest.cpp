@@ -156,6 +156,36 @@ TEST(ColorStateList, ChangesTheAlphaAndTheLightness) {
                     0xff123456u, 0xff123456u}));
 }
 
+// Colors that come out off by one in a channel if the compiler fuses a product and a sum, which
+// src/CMakeLists.txt keeps it from (#382). Expected is what Android's Java makes of them in a JVM.
+// They tell only where there is an instruction to fuse into: on arm64, or x64 with AVX2 asked for.
+TEST(ColorStateList, KeepsTheFloatsOfJava) {
+  struct Case {
+    const char* color;
+    const char* lStar;
+    uint32_t expected;
+  };
+  const std::vector<Case> cases = {
+      {"#190de9", "32.176", 0xff211becu}, {"#efefef", "33.971", 0xff4f5050u},
+      {"#785588", "69.162", 0xffc39bd3u}, {"#7d49c1", "58.814", 0xffa874eeu},
+      {"#a2a2a5", "25.572", 0xff3c3d3fu}, {"#171c95", "25.868", 0xff262ca0u},
+      {"#2f1c34", "20.658", 0xff3f2b44u}, {"#fcfcfc", "33.096", 0xff4c4e4eu},
+      {"#383838", "86.6", 0xffdbd8d8u},   {"#3d2420", "78.483", 0xffe2b9b3u},
+      {"#34062a", "84.051", 0xffffbfe6u},
+  };
+  std::string items;
+  for (const Case& c : cases) {
+    items += std::string("<item android:color='") + c.color + "' android:lStar='" + c.lStar + "'/>";
+  }
+  const App app({{"color/c.xml", selector(items)}});
+  const Colors colors = colorsOf(getColorStateList(app.resources, app.id("color/c")));
+  ASSERT_EQ(colors.size(), cases.size());
+  for (size_t i = 0; i < cases.size(); i++) {
+    EXPECT_EQ(colors[i], cases[i].expected)
+        << std::hex << colors[i] << " of " << cases[i].color << " at " << cases[i].lStar;
+  }
+}
+
 TEST(ColorStateList, TakesTheColorsOfTheTheme) {
   const App app(
       {{"values/v.xml",
