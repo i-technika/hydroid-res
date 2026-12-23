@@ -291,7 +291,8 @@ struct Package {
   // makes: as many as the bytes the rest would have there, 6 for a code point past U+FFFF, so
   // "x\u0000yz" is an x and 3 NULs (#396). Android's own String of one ends before the first NUL,
   // as a C string does: "x". The text of a styled string is alike, and its spans stay where they
-  // were in the text as written, for which Android throws where one ends past that first NUL.
+  // were in the text as written: Android throws for one that ends past that first NUL, if it is of
+  // a tag that Android makes a span of, as <b>.
   std::vector<std::string> strings;
   std::vector<StyledString> styledStrings;
   std::vector<FileRef> files;

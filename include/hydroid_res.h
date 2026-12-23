@@ -177,7 +177,9 @@ typedef enum hydroid_res_value_kind {
  *   - FLOAT: `data` is the bits of the float.
  *   - DIMENSION, FRACTION: `data` is Android's complex data, with its unit (Complex.h).
  *   - STRING, STYLED_STRING: `string` is the text, `string_length` bytes long, which can hold a
- *     NUL before the one that ends it. A styled string's spans are not given.
+ *     NUL before the one that ends it. All after the first NUL is NUL then, as in the APK, and is
+ *     in `string_length`; read as a C string it ends where Android's own String does. A styled
+ *     string's spans are not given.
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
  *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
  *     XML, 2 a PNG. `source` is its file in the res/ folder that a hydroid_res_table_add_ function
