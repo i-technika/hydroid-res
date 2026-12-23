@@ -1,6 +1,7 @@
 #include "hydroid/res/ResourceTable.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <iterator>
 #include <memory>
 #include <ostream>
@@ -37,6 +38,21 @@ std::string key(std::string_view package, ResType type, std::string_view name) {
   k += '/';
   k += name;
   return k;
+}
+
+// Why the package `name` with the id `id` cannot be added to `table`, which has one of that name or
+// that id, or "" if it has none.
+std::string whyTaken(const ResourceTable& table, std::string_view name, uint8_t id) {
+  const Package* there = table.package(name);
+  if (!there) there = table.package(id);
+  if (!there) return "";
+  const auto described = [](std::string_view of, uint8_t with) {
+    char hex[16];
+    std::snprintf(hex, sizeof hex, "0x%02x", static_cast<unsigned>(with));
+    return std::string(of) + " with the package id " + hex;
+  };
+  return "cannot load " + described(name, id) + ": " + described(there->name, there->id) +
+         " is already loaded";
 }
 
 }  // namespace
@@ -89,9 +105,8 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
   detail::Diagnostics diag;
   if (name.empty() || id == 0) {
     diag.error({}, "a package needs a name and an id other than 0");
-  } else if (package(name) || package(id)) {
-    diag.error({}, "a package named " + std::string(name) + " or with the id " +
-                       std::to_string(id) + " is already loaded");
+  } else if (std::string why = whyTaken(*this, name, id); !why.empty()) {
+    diag.error({}, std::move(why));
   }
   std::shared_ptr<const Package> loaded;
   if (!diag.failed()) {
@@ -122,11 +137,9 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
 bool ResourceTable::addHrt(const std::filesystem::path& file, std::vector<Diagnostic>* errors) {
   std::string why;
   std::shared_ptr<const Package> loaded = detail::openHrt(file, &why);
-  if (loaded && (package(loaded->name) || package(loaded->id))) {
-    why = "a package named " + loaded->name + " or with the id " + std::to_string(loaded->id) +
-          " is already loaded";
-  } else if (loaded) {
-    why = detail::unmetDependency(*loaded, *this);
+  if (loaded) {
+    why = whyTaken(*this, loaded->name, loaded->id);
+    if (why.empty()) why = detail::unmetDependency(*loaded, *this);
   }
   if (!why.empty()) {
     if (errors) errors->push_back({file, 0, std::move(why)});
