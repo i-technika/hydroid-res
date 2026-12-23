@@ -66,6 +66,7 @@ std::optional<FontFamily> readFamily(const Resources& resources, const XmlNode& 
     FontFamily::Font font;
     font.path = std::move(*path);
     font.file = fileOf(values[0].value);
+    if (font.file != nullptr) font.id = values[0].value.id;
     font.weight = values.getInt(1).value_or(FontFamily::kByFontTable);
     font.italic = values.getInt(2).value_or(FontFamily::kByFontTable);
     font.ttcIndex = values.getInt(3).value_or(0);
@@ -90,6 +91,7 @@ std::optional<FontFamily> getFontFamily(const Resources& resources, ResId id,
   out.fonts.emplace_back();
   out.fonts.back().path = file->path;
   out.fonts.back().file = file;
+  out.fonts.back().id = value->id;
   return out;
 }
 

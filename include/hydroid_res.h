@@ -63,15 +63,23 @@ HYDROID_RES_API int hydroid_res_table_add_package_with_flags(hydroid_res_table* 
                                                              const char* res, const char* name,
                                                              uint8_t id, const char* flags);
 
-/* How a package is loaded, as LoadOptions. All 0 is as hydroid_res_table_add_package has it. */
+/* How a package is loaded, as LoadOptions. Set all of it to 0, as memset does, then `size`, then
+ * what is wanted: an option that is 0 is as hydroid_res_table_add_package has it. `size` says which
+ * options the program was compiled with, as those of the library it runs with may be more or fewer,
+ * and nothing past it is read:
+ *   - An option that is not all within `size` is as 0.
+ *   - Within `size`, what is past the options the library knows must be 0. If a byte of it is not,
+ *     the load fails, rather than leave out what was asked for.
+ *   - A `size` that is less than its own, as the 0 of one that was not set, fails too. */
 typedef struct hydroid_res_load_options {
+  size_t size;               /* sizeof(hydroid_res_load_options) */
   const char* feature_flags; /* as hydroid_res_table_add_package_with_flags takes them, or NULL */
   /* The minSdkVersion of the app, 0 for none: up to 29, a <gradient> with no android:angle has one
    * of 0 in its tree, as aapt2 gives it. */
   int32_t min_sdk;
 } hydroid_res_load_options;
 
-/* As hydroid_res_table_add_package, with `options`, which may be NULL. */
+/* As hydroid_res_table_add_package, with `options`, which may be NULL for none. */
 HYDROID_RES_API int hydroid_res_table_add_package_with_options(
     hydroid_res_table* table, const char* res, const char* name, uint8_t id,
     const hydroid_res_load_options* options);
@@ -591,6 +599,11 @@ typedef struct hydroid_res_font {
   size_t path_length;
   const char* source; /* as of a hydroid_res_value that is a FILE; NULL for a path that is a text */
   size_t source_length;
+  /* The resource the file is of, the last that a reference led to, or 0 for a path that is a text.
+   * Its high byte is the package whose res/ folder has `source`, and, until the generation changes,
+   * hydroid_res_resources_value gives the FILE it is, with the `inlined` of what an <aapt:attr>
+   * holds. */
+  uint32_t id;
   int32_t weight; /* 400, 700, ..., or -1 for what the file says */
   int32_t italic; /* 0 or 1, or -1 for what the file says */
   int32_t ttc_index;
