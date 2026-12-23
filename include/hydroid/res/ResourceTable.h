@@ -133,7 +133,8 @@ HYDROID_RES_API std::optional<ResType> parseResType(std::string_view name);
 
 // A tag in a string: <b>, or <font color="#f00">, whose name is then "font;color=#f00". It spans
 // the UTF-16 units firstChar to lastChar of the text, both included. An empty tag ends one before
-// it starts, as in aapt2, which makes <b></b> at the start end at 0xffffffff.
+// it starts, as in aapt2, which makes <b></b> at the start end at 0xffffffff. One can end, or start
+// too, past the end of a text that was too large for aapt2 (Diagnostic).
 struct Span {
   std::string name;
   uint32_t firstChar = 0;
@@ -320,14 +321,26 @@ struct Package {
   }
 };
 
-// A problem that keeps a res/ folder from loading. There are no warnings: where aapt2 only warns
-// and goes on, as of an id @+android:id/ makes in an XML file or a <public> in a folder with
-// qualifiers, hydroid goes on too and says nothing (#130), where it reads what is warned of at
-// all: what it does not read yet, as <overlayable>, is an error in any folder.
+// A problem of a res/ folder, which keeps it from loading but for the two below. There are no
+// warnings: where aapt2 only warns and goes on, as of an id @+android:id/ makes in an XML file or a
+// <public> in a folder with qualifiers, hydroid goes on too and says nothing (#130), where it reads
+// what is warned of at all: what it does not read yet, as <overlayable>, is an error in any folder.
 //
 // One error keeps no folder from loading by itself: that of the name of @+id/-a in a values file,
 // which no id can have. As in aapt2, it is then the text @+id/-a, an error only where text cannot
 // be. It is given in its place among the errors of a folder that another keeps from loading (#339).
+//
+// Another is given with a folder that loads too: that of a string of more than 32,767 bytes, in
+// UTF-8 but that a code point past U+FFFF counts for 6. aapt2 prints an error for it and goes on,
+// and what the APK has in its place, and so the table, is STRING_TOO_LARGE (#385). It can be
+//   - in a values file, a string, also as an item of a style, an array or plurals, or a tag of a
+//     styled string. The spans of one too large stay where they were in the text as written.
+//   - in an XML file, text, the value or name of an attribute, the name of an element, or the
+//     prefix or URI of a namespace.
+//   - the name of a resource, but for that of a styleable, which no APK has. The resource is then
+//     found by the name STRING_TOO_LARGE alone.
+// Each is given once for a file, where it is first, though aapt2 gives no file or line. With a
+// folder that fails, only those of the XML files that link are, as aapt2 writes the table last.
 //
 // The line is not always the one aapt2 gives. For the android:featureFlag of a style item, and for
 // text that is no string, as with an unescaped apostrophe, aapt2 gives the line of the end tag,
@@ -399,6 +412,8 @@ class ResourceTable {
   // an error, "file not found".
   // Nothing about the folder throws: a folder that cannot be opened or read, a file that cannot be
   // read, is an error in `errors` too, where aapt2 on Windows leaves a folder it cannot open out.
+  // A folder that loads can add to `errors` too, for its strings too large for an APK (Diagnostic),
+  // so only what this returns says whether it did.
   HYDROID_RES_API bool addPackage(const std::filesystem::path& res, std::string_view name,
                                   uint8_t id, std::vector<Diagnostic>* errors = nullptr);
   HYDROID_RES_API bool addPackage(const std::filesystem::path& res, std::string_view name,
