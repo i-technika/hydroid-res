@@ -220,6 +220,13 @@ if(TARGET hydroid-rc)
       "-DTABLE_GOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/table.txt"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-hrt"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcHrt.cmake)
+  # It writes nothing but what it is asked for, also when several run at once, and says what is
+  # wrong with what it is asked for (#407 to #412, #423).
+  add_test(NAME HydroidRc.WritesOnlyItsOwnFiles
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-writes"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcWrites.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
   if(WIN32)
     add_test(NAME HydroidRc.FailsOnNonUnicodeArgument
