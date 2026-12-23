@@ -1,14 +1,16 @@
 /* Stable C API over hydroid-res, used by the Swift (UIKit) adapter.
  *
- * What it gives: a table loaded from res/ folders, the configuration of a device, the value of a
- * resource for it, with its references followed or as it is in the table, and themes and the
- * attributes of a view, as the C++ API has them (hydroid/res/ResourceTable.h, Resources.h,
- * Theme.h). The items of an array or plurals are not reachable yet, nor those of a style but by a
- * theme or a view. The API is not fixed before step 10, and may change.
+ * What it gives: a table loaded from res/ folders, the attributes of a <declare-styleable>, the
+ * configuration of a device, the value of a resource for it, with its references followed or as it
+ * is in the table, and themes and the attributes of a view, as the C++ API has them
+ * (hydroid/res/ResourceTable.h, Resources.h, Theme.h). The items of an array or plurals are not
+ * reachable yet, nor what an attribute may hold (AttrDecl), nor the items of a style but by a theme
+ * or a view. The API is not fixed before step 10, and may change.
  *
  * Text is UTF-8 everywhere, paths too. No function throws or stops the program on what it is
  * given: one that fails says so by what it returns. Every pointer argument must be valid, but
- * where it says NULL is allowed. */
+ * where it says NULL is allowed; a hydroid_res_typed_array no longer is once the table has changed,
+ * as its comment says. */
 #ifndef HYDROID_RES_H
 #define HYDROID_RES_H
 
@@ -77,6 +79,15 @@ HYDROID_RES_API const char* hydroid_res_table_error(const hydroid_res_table* tab
  * no resource has the id 0. */
 HYDROID_RES_API uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name,
                                                 const char* default_package);
+
+/* The attributes of the <declare-styleable> `id`, "@styleable/X", in the order written, into
+ * `attrs`, `*count` ids that hydroid_res_obtain_styled_attributes takes as they are: `index` there
+ * is the place in this list. It is the same for every configuration. 1 if there is one; 0 if the
+ * table has no such resource, or it is anything else, and `attrs` is set to NULL and `count` to 0.
+ * One with no attributes is 1 and a `count` of 0, and `attrs` may be NULL for it too. The list is
+ * the table's, and stays until the table changes (the hydroid_res_table_add_ functions) or goes. */
+HYDROID_RES_API int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id,
+                                                const uint32_t** attrs, size_t* count);
 
 /* ---- The configuration of a device ----
  *
@@ -155,8 +166,8 @@ typedef enum hydroid_res_value_kind {
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", which is not where
  *     it is in the res/ folder, and `format` what aapt2 makes of it: 0 kept as it is, 1 compiled
  *     XML, 2 a PNG. `source` is its file in the res/ folder that a hydroid_res_table_add_ function
- *     read for the package of `id` (its high byte), or from
- *     hydroid_res_resources_resolved_value for that of `resolved_id`: the folder and name in UTF-8
+ *     read for the package of the resource (the high byte of its id), which is `resolved_id` from
+ *     a function that gives one, and else `id`: the folder and name in UTF-8
  *     with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long, which opens the file joined
  *     to that folder. `inlined`, `inlined_count` numbers, says which part of that file the value
  *     is: NULL and 0 for all of it. Otherwise it is only the XML that an <aapt:attr> of the file
@@ -273,21 +284,25 @@ HYDROID_RES_API int hydroid_res_theme_apply_style(hydroid_res_theme* theme, uint
  * table has changed, and nothing has changed. */
 HYDROID_RES_API int hydroid_res_theme_clear(hydroid_res_theme* theme);
 
-/* The value the theme gives the attribute `attr`, into `out`, with what is ?attr/x and every
- * reference followed, as Theme::attr. `resolved_id`, if not NULL, is set to the resource the value
- * is of, or to 0 for one that is written in a style itself. 1 if it has one; 0 if not, or if it
- * leads to nothing, and `out` is a NULL value and `resolved_id` 0; -1 if there was no memory to
- * look, and both are left as they were. A NULL value with 1 is an attribute that is @null.
- * `generation` is as hydroid_res_resources_value has it. */
+/* The value the theme gives the attribute `attr`, into `out`, as Theme::attr: one that is ?attr/x
+ * is what the theme gives x, and then every reference is followed if `follow` is not 0, or a
+ * reference is left as it is if it is 0, as Android's Theme.resolveAttribute with a resolveRefs of
+ * true or false. `resolved_id`, if not NULL, is set to the resource the value is of, or to 0 if no
+ * reference was followed. 1 if it has one; 0 if not, or if the references followed lead to nothing,
+ * and `out` is a NULL value and `resolved_id` 0; -1 if there was no memory to look, and both are
+ * left as they were. A NULL value with 1 is an attribute that is @null. `generation` is as
+ * hydroid_res_resources_value has it. */
 HYDROID_RES_API int hydroid_res_theme_value(const hydroid_res_theme* theme, uint32_t attr,
-                                            hydroid_res_value* out, uint32_t* resolved_id,
-                                            uint32_t* generation);
+                                            int follow, hydroid_res_value* out,
+                                            uint32_t* resolved_id, uint32_t* generation);
 
 /* ---- The attributes of a view ---- */
 
 /* An attribute of an element of a layout XML: its id, and what is written, with the `kind`, `data`,
  * `format`, `string` and `string_length` that a hydroid_res_value of it has. The rest of `value` is
- * not read. Only the kinds from NULL to BOOL but STYLED_STRING can be written. */
+ * not read. Only the kinds from NULL to BOOL but STYLED_STRING can be written. A `format` that is
+ * none of the kind's, as the 0 of a value with only `kind` and `data` set, is 28 for a COLOR and 16
+ * for an INT. */
 typedef struct hydroid_res_attribute {
   uint32_t attr;
   hydroid_res_value value;
@@ -297,7 +312,8 @@ typedef struct hydroid_res_attribute {
 typedef struct hydroid_res_attribute_set {
   const hydroid_res_attribute* attributes; /* may be NULL when `count` is 0 */
   size_t count;
-  /* What style="" is: a REFERENCE to a style, or an ATTR_REF. Any other value for none. */
+  /* What style="" is: a REFERENCE to a style, or an ATTR_REF. For none, a NULL, or any other value
+   * that can be written. */
   hydroid_res_value style;
   uint32_t source; /* the resource of the file, @layout/x, or 0 */
 } hydroid_res_attribute_set;
@@ -309,26 +325,33 @@ typedef struct hydroid_res_display_metrics {
   float xdpi;           /* pt, in and mm to px */
 } hydroid_res_display_metrics;
 
-/* The values of a list of attributes, by their place in the list, as TypedArray. */
+/* The values of a list of attributes, by their place in the list, as TypedArray. They do not
+ * change, and the functions that take a const one may be called from any thread at any time, but
+ * not while the table changes. What the values point to is the table's: once one of the
+ * hydroid_res_table_add_ functions has been called on it, whether it loaded or not, or the table is
+ * gone, only hydroid_res_typed_array_destroy may be called on the array. */
 typedef struct hydroid_res_typed_array hydroid_res_typed_array;
 
-/* The values of the `attr_count` attributes `attrs`, in any order, as
+/* The values of the `attr_count` attributes `attrs`, in any order, as those that
+ * hydroid_res_table_styleable gives; `attrs` may be NULL when `attr_count` is 0. As
  * hydroid::res::obtainStyledAttributes: of each the first there is of that in `set`, which may be
- * NULL; the style of `set`; the style the theme gives the attribute `def_style_attr`, or without
- * one the style `def_style_res`, both 0 for none; and the theme's. NULL if there was no memory for
- * it, or if `set` has an attribute or a style of a kind that cannot be written, or a REFERENCE or
- * ATTR_REF to 0. `set` is not needed once it returns. `generation` is as
- * hydroid_res_resources_value has it, and is left as it was if NULL is returned. */
+ * NULL; the style of `set`; the style, or another resource with items, as an array, that the
+ * theme gives the attribute `def_style_attr`, or, if it gives none or the table has not that one
+ * for the configuration, or not one of its parents, the style `def_style_res`, both 0 for none; and
+ * the theme's. NULL if there was no memory for it, or if `set` has an attribute or a style of a
+ * kind that cannot be written, or a REFERENCE or ATTR_REF to 0. `set` is not needed once it
+ * returns. `generation` is as hydroid_res_resources_value has it, and is left as it was if NULL is
+ * returned. */
 HYDROID_RES_API hydroid_res_typed_array* hydroid_res_obtain_styled_attributes(
     const hydroid_res_theme* theme, const hydroid_res_attribute_set* set, const uint32_t* attrs,
     size_t attr_count, uint32_t def_style_attr, uint32_t def_style_res, uint32_t* generation);
 /* NULL does nothing. */
 HYDROID_RES_API void hydroid_res_typed_array_destroy(hydroid_res_typed_array* array);
 
-/* How many attributes there are. Each `index` below is less than that. */
+/* How many attributes there are. An `index` below that is not less than that has no value. */
 HYDROID_RES_API size_t hydroid_res_typed_array_length(const hydroid_res_typed_array* array);
 /* How many of them have a value, EMPTY being one and NULL none, and the index of the `at`th of
- * those, from 0. */
+ * those, from 0, or the length of the array if there are not so many. */
 HYDROID_RES_API size_t hydroid_res_typed_array_index_count(const hydroid_res_typed_array* array);
 HYDROID_RES_API size_t hydroid_res_typed_array_index(const hydroid_res_typed_array* array,
                                                      size_t at);
@@ -344,10 +367,11 @@ HYDROID_RES_API int hydroid_res_typed_array_value(const hydroid_res_typed_array*
 
 /* The value at `index` as one type, into `out`, as Android's TypedArray and TypedArray of
  * hydroid/res/Theme.h convert it. 1 if it is one; 0 if there is none, or it is none of that type,
- * and `out` is left as it was, so that what it held is the default:
+ * or, of _float alone, there was no memory to read a text, and `out` is left as it was, so that
+ * what it held is the default:
  *   - int: a whole number, a bool (-1 for true), a color, or a text that is a whole number.
  *   - integer: as int, but no text.
- *   - bool: 1 or 0, of any value.
+ *   - bool: 1 or 0, of any value but EMPTY and a text that is empty, which are none.
  *   - float: a number, or a text that is one.
  *   - color: 0xAARRGGBB.
  *   - dimension: in pixels, _pixel_offset with the fraction cut off, and _pixel_size rounded, to 1

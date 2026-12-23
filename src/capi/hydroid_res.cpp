@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -221,7 +222,11 @@ hydroid_res_value toC(const res::Package* package, const res::Value& value) {
 // A value that can be written in an XML file; nullopt for any other. The text of a String is left
 // to the caller.
 std::optional<res::Value> fromC(const hydroid_res_value& v) {
-  switch (v.kind) {
+  // C may give any number, and to read one past the enum's as the enum is undefined.
+  std::underlying_type_t<hydroid_res_value_kind> kind;
+  static_assert(sizeof kind == sizeof v.kind);
+  std::memcpy(&kind, &v.kind, sizeof kind);
+  switch (kind) {
     case HYDROID_RES_VALUE_NULL: return res::Value::null();
     case HYDROID_RES_VALUE_EMPTY: return res::Value::empty();
     case HYDROID_RES_VALUE_ID: return res::Value::id();
@@ -233,7 +238,9 @@ std::optional<res::Value> fromC(const hydroid_res_value& v) {
       return res::Value::attrRef(v.data);
     case HYDROID_RES_VALUE_STRING: return res::Value::string(0);
     case HYDROID_RES_VALUE_COLOR:
-      return res::Value::color(v.data, static_cast<res::ColorFormat>(v.format));
+      return res::Value::color(v.data, v.format >= 28 && v.format <= 31
+                                           ? static_cast<res::ColorFormat>(v.format)
+                                           : res::ColorFormat::Argb8);
     case HYDROID_RES_VALUE_DIMENSION: return res::Value::dimensionFromComplex(v.data);
     case HYDROID_RES_VALUE_FRACTION: return res::Value::fractionFromComplex(v.data);
     case HYDROID_RES_VALUE_FLOAT: {
@@ -243,7 +250,7 @@ std::optional<res::Value> fromC(const hydroid_res_value& v) {
     }
     case HYDROID_RES_VALUE_INT:
       return res::Value::integer(static_cast<int32_t>(v.data),
-                                 static_cast<res::IntFormat>(v.format));
+                                 v.format == 17 ? res::IntFormat::Hex : res::IntFormat::Dec);
     case HYDROID_RES_VALUE_BOOL: return res::Value::boolean(v.data != 0);
     default: return std::nullopt;
   }
@@ -253,9 +260,12 @@ res::DisplayMetrics fromC(const hydroid_res_display_metrics& m) {
   return {m.density, m.scaled_density, m.xdpi};
 }
 
-// Writes what a get function of TypedArray gave to `out`, if it is there.
-template <typename T, typename U>
-int give(const std::optional<T>& value, U* out) {
+// Writes what `get`, a get function of TypedArray, gives for `index` and `args` to `out`, if there
+// is one, which TypedArray itself does not check `index` for.
+template <typename U, typename Get, typename... Args>
+int give(const hydroid_res_typed_array* array, size_t index, U* out, Get get, const Args&... args) {
+  if (index >= array->array.size()) return 0;
+  const auto value = (array->array.*get)(index, args...);
   if (!value) return 0;
   *out = *value;
   return 1;
@@ -349,6 +359,22 @@ uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name
   } catch (...) {
     return 0;
   }
+}
+
+int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id, const uint32_t** attrs,
+                                size_t* count) {
+  *attrs = nullptr;
+  *count = 0;
+  // A <declare-styleable> is of the default configuration in any folder, and that comes first.
+  const res::Entry* entry = table->table.entry(id);
+  if (!entry || entry->candidates.empty()) return 0;
+  const res::Value& value = entry->candidates.front().value;
+  if (value.kind() != ValueKind::StyleableDecl) return 0;
+  const std::vector<res::ResId>& of =
+      table->table.package(res::packageId(id))->styleables[value.index()].attrs;
+  *attrs = of.data();
+  *count = of.size();
+  return 1;
 }
 
 hydroid_res_resources* hydroid_res_resources_create(const hydroid_res_table* table) {
@@ -475,12 +501,12 @@ int hydroid_res_theme_clear(hydroid_res_theme* theme) {
   }
 }
 
-int hydroid_res_theme_value(const hydroid_res_theme* theme, uint32_t attr, hydroid_res_value* out,
-                            uint32_t* resolved_id, uint32_t* generation) {
+int hydroid_res_theme_value(const hydroid_res_theme* theme, uint32_t attr, int follow,
+                            hydroid_res_value* out, uint32_t* resolved_id, uint32_t* generation) {
   std::optional<res::ResolvedValue> found;
   uint32_t of = 0;
   try {
-    found = theme->theme.attr(attr, res::References::Follow, &of);
+    found = theme->theme.attr(attr, follow ? res::References::Follow : res::References::Keep, &of);
   } catch (...) {
     return -1;
   }
@@ -534,11 +560,18 @@ size_t hydroid_res_typed_array_index_count(const hydroid_res_typed_array* array)
 }
 
 size_t hydroid_res_typed_array_index(const hydroid_res_typed_array* array, size_t at) {
-  return array->array.indices()[at];
+  const std::vector<size_t>& indices = array->array.indices();
+  return at < indices.size() ? indices[at] : array->array.size();
 }
 
 int hydroid_res_typed_array_value(const hydroid_res_typed_array* array, size_t index,
                                   hydroid_res_value* out, uint32_t* resolved_id, uint32_t* source) {
+  if (index >= array->array.size()) {
+    *out = hydroid_res_value{};
+    if (resolved_id) *resolved_id = 0;
+    if (source) *source = 0;
+    return 0;
+  }
   const res::TypedArray::Item& item = array->array[index];
   *out = toC(item.value.package, item.value.value);
   if (item.value.value.kind() == ValueKind::String && !item.value.package) {
@@ -553,22 +586,22 @@ int hydroid_res_typed_array_value(const hydroid_res_typed_array* array, size_t i
 }
 
 int hydroid_res_typed_array_int(const hydroid_res_typed_array* array, size_t index, int32_t* out) {
-  return give(array->array.getInt(index), out);
+  return give(array, index, out, &res::TypedArray::getInt);
 }
 
 int hydroid_res_typed_array_integer(const hydroid_res_typed_array* array, size_t index,
                                     int32_t* out) {
-  return give(array->array.getInteger(index), out);
+  return give(array, index, out, &res::TypedArray::getInteger);
 }
 
 int hydroid_res_typed_array_bool(const hydroid_res_typed_array* array, size_t index, int* out) {
-  return give(array->array.getBoolean(index), out);
+  return give(array, index, out, &res::TypedArray::getBoolean);
 }
 
 int hydroid_res_typed_array_float(const hydroid_res_typed_array* array, size_t index, float* out) {
   // A text is read through parseFloatValue, which may allocate.
   try {
-    return give(array->array.getFloat(index), out);
+    return give(array, index, out, &res::TypedArray::getFloat);
   } catch (...) {
     return 0;
   }
@@ -576,36 +609,36 @@ int hydroid_res_typed_array_float(const hydroid_res_typed_array* array, size_t i
 
 int hydroid_res_typed_array_color(const hydroid_res_typed_array* array, size_t index,
                                   uint32_t* out) {
-  return give(array->array.getColor(index), out);
+  return give(array, index, out, &res::TypedArray::getColor);
 }
 
 int hydroid_res_typed_array_dimension(const hydroid_res_typed_array* array, size_t index,
                                       const hydroid_res_display_metrics* metrics, float* out) {
-  return give(array->array.getDimension(index, fromC(*metrics)), out);
+  return give(array, index, out, &res::TypedArray::getDimension, fromC(*metrics));
 }
 
 int hydroid_res_typed_array_dimension_pixel_offset(const hydroid_res_typed_array* array,
                                                    size_t index,
                                                    const hydroid_res_display_metrics* metrics,
                                                    int32_t* out) {
-  return give(array->array.getDimensionPixelOffset(index, fromC(*metrics)), out);
+  return give(array, index, out, &res::TypedArray::getDimensionPixelOffset, fromC(*metrics));
 }
 
 int hydroid_res_typed_array_dimension_pixel_size(const hydroid_res_typed_array* array, size_t index,
                                                  const hydroid_res_display_metrics* metrics,
                                                  int32_t* out) {
-  return give(array->array.getDimensionPixelSize(index, fromC(*metrics)), out);
+  return give(array, index, out, &res::TypedArray::getDimensionPixelSize, fromC(*metrics));
 }
 
 int hydroid_res_typed_array_layout_dimension(const hydroid_res_typed_array* array, size_t index,
                                              const hydroid_res_display_metrics* metrics,
                                              int32_t* out) {
-  return give(array->array.getLayoutDimension(index, fromC(*metrics)), out);
+  return give(array, index, out, &res::TypedArray::getLayoutDimension, fromC(*metrics));
 }
 
 int hydroid_res_typed_array_fraction(const hydroid_res_typed_array* array, size_t index, float base,
                                      float parent_base, float* out) {
-  return give(array->array.getFraction(index, base, parent_base), out);
+  return give(array, index, out, &res::TypedArray::getFraction, base, parent_base);
 }
 
 }  // extern "C"

@@ -235,7 +235,7 @@ For example, if the device is xxhdpi (480) and the only candidates are xhdpi (32
 
 **Choosing the language.** The device's list of preferred languages (say ko-KR, en-US) is gone through from the front, and the first language that the table (leaving out the `android` package) has resources of, in that language and script, becomes the device's language; then matching goes on (`Resources::setConfiguration`). If the packages other than `android` have no value that specifies a language (or only the pseudo-locales en-XA and ar-XB), the `android` package is looked at too. English (but not the pseudo-locale en-XA) counts as having resources even when it has none, because Android takes resources of no language to be English. As Android does, the `tl` of the table is compared as `fil` and the device's `tl` is left as it is, so `values-tl/` is no ground for choosing tl-PH (in the matching after the choice, the two are one language). If no language fits, or the list has only one, it is the first language. The choice is for the whole table and not for each resource, so a resource that has no value in the chosen language takes its value of no language (`values/`), not that of the next language. Falling back to a parent locale (es-MX → es-419 → es) is done by the locale matching above. From Android 15, if the app declares a default locale with its `LocaleConfig` (`Resources::setLocaleConfig`), this rule changes. All the languages of the list that the app supports are read in, in order, and each resource takes the value of the first of them that has one. So a resource that has no value in the first language takes that of the next. A value of no language (`values/`) counts as a value of the default locale. As on Android, the `LocaleConfig` takes effect from the next `setConfiguration` (golden `localeconfig`).
 
-**Cache.** `Resources` caches the result for each `ResId` and throws it away when the generation (`generation()`) changes. The generation goes up when `setConfiguration` changes the device's Config (rotation, dark mode, a change of scale) or when the table changes. Values made from the results can be cached by this number too.
+**Cache.** `Resources` caches the result for each `ResId` and throws it away when the generation (`generation()`) changes. The generation goes up when `setConfiguration` changes the device's Config (rotation, dark mode, a change of scale) or when the table changes. Values made from the results can be cached by this number too. Only numbers of the same `Resources` can be compared: after another is assigned to it or moved into it, what was kept has to go.
 
 ## Resolving values: references, themes and styles
 
@@ -245,7 +245,7 @@ Once a candidate is picked, references are followed to the end, and attribute va
 
 - `@type/name`: resolved again in the table. A reference may point to another reference, so this repeats. Cycles are ended as Android's `AssetManager2::ResolveReference` ends them, by a limit on the number of steps (twenty after the first reference) and by checking whether a resource names itself; the value is then the reference it stopped at. There is no visited set.
 - `@android:type/name`: looked up in the framework package (0x01).
-- `?attr/name`, `?android:attr/name`: looked up in the current Theme, and if the value found is another reference, the rules above repeat.
+- `?attr/name`, `?android:attr/name`: looked up in the current Theme, and if the value found is another reference, the rules above repeat. If following an `@` reference ends at a `?attr/`, it stops there, as Android does.
 - `@null` is an empty value, and `@+id/name` is registered as an entry of the id type at load.
 
 **The framework resource bundle.** Most of an app's resources lean on `@android:` and `?android:attr/`, so all of AOSP's `frameworks/base/core/res/res`, translations and images too, is in the repository's `framework/` (android17-release, 11,201 files, about 62 MB), and `ResourceTable::addFramework` reads it. The ids are those of the `android.jar` of android-37.0. AOSP is under Apache 2.0, so it can be bundled; the notice is `framework/NOTICE`. The `app:` attributes and themes of AppCompat and Material Components are added later, as packages of their own.
@@ -264,7 +264,7 @@ Once a candidate is picked, references are followed to the end, and attribute va
 1. An attribute written directly in the layout XML
 2. The `style="@style/X"` of that element
 3. defStyleAttr: the style that attribute (say `?android:attr/textViewStyle`) points to in the theme
-4. defStyleRes: only when 3 is 0 or not in the theme
+4. defStyleRes: only when 3 is 0, not in the theme, or points to no style (or other bag, such as an array) that the table has, with all its parents, for the current configuration
 5. The same attribute directly in the theme
 
 A value found is resolved through the theme if it is `?attr`, and through the table if it is `@`, and then put in the TypedArray. Attributes a view handles by itself, such as `android:textAppearance`, are implemented on the view's side, at a lower priority than direct attributes.

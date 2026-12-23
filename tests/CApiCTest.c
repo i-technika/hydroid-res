@@ -24,8 +24,12 @@ int main(int argc, char** argv) {
   hydroid_res_resources* resources;
   hydroid_res_theme* theme;
   hydroid_res_typed_array* array;
+  hydroid_res_attribute attribute;
+  hydroid_res_attribute_set set;
   uint32_t id;
   uint32_t attrs[2];
+  const uint32_t* styleable = NULL;
+  size_t count = 0;
   uint32_t color = 0;
   int32_t limited = 0;
 
@@ -81,8 +85,9 @@ int main(int argc, char** argv) {
   check(hydroid_res_theme_apply_style(theme, id, 0) == 1, "apply_style");
   attrs[0] = hydroid_res_table_find(table, "@attr/colorAttr", package);
   attrs[1] = hydroid_res_table_find(table, "@attr/limited", package);
-  check(hydroid_res_theme_value(theme, attrs[0], &value, NULL, NULL) == 1, "theme_value");
+  check(hydroid_res_theme_value(theme, attrs[0], 1, &value, NULL, NULL) == 1, "theme_value");
   check(value.kind == HYDROID_RES_VALUE_COLOR, "kind of a theme's value");
+  check(hydroid_res_theme_value(theme, attrs[0], 0, &value, NULL, NULL) == 1, "theme_value kept");
   array = hydroid_res_obtain_styled_attributes(theme, NULL, attrs, 2, 0, 0, NULL);
   if (!array) return 1;
   check(hydroid_res_typed_array_length(array) == 2, "typed_array_length");
@@ -90,7 +95,39 @@ int main(int argc, char** argv) {
   check(color == 0xff00ff00u, "color");
   check(hydroid_res_typed_array_int(array, 1, &limited) == 1, "typed_array_int");
   check(limited == 3, "int");
+  check(hydroid_res_typed_array_int(array, 2, &limited) == 0 && limited == 3, "int past the end");
+  check(hydroid_res_typed_array_index(array, 2) == 2, "typed_array_index past the end");
   hydroid_res_typed_array_destroy(array);
+
+  /* An element, with only what its attribute needs set, and then with a kind that is none. */
+  memset(&attribute, 0, sizeof attribute);
+  attribute.attr = attrs[1];
+  attribute.value.kind = HYDROID_RES_VALUE_INT;
+  attribute.value.data = 5;
+  memset(&set, 0, sizeof set);
+  set.attributes = &attribute;
+  set.count = 1;
+  array = hydroid_res_obtain_styled_attributes(theme, &set, attrs, 2, 0, 0, NULL);
+  if (!array) return 1;
+  check(hydroid_res_typed_array_value(array, 1, &value, NULL, NULL) == 1, "typed_array_value");
+  check(value.data == 5 && value.format == 16, "the format of an int with none");
+  hydroid_res_typed_array_destroy(array);
+  attribute.value.kind = (hydroid_res_value_kind)99;
+  check(hydroid_res_obtain_styled_attributes(theme, &set, attrs, 2, 0, 0, NULL) == NULL,
+        "a kind that is none");
+
+  /* The attributes of a <declare-styleable>, of which colorAttr is the first. */
+  id = hydroid_res_table_find(table, "@styleable/TableView", package);
+  check(hydroid_res_table_styleable(table, id, &styleable, &count) == 1, "table_styleable");
+  check(count == 4 && styleable != NULL && styleable[0] == attrs[0], "the attributes");
+  array = hydroid_res_obtain_styled_attributes(theme, NULL, styleable, count, 0, 0, NULL);
+  if (!array) return 1;
+  color = 0;
+  check(hydroid_res_typed_array_color(array, 0, &color) == 1 && color == 0xff00ff00u,
+        "the color of a styleable");
+  hydroid_res_typed_array_destroy(array);
+  check(hydroid_res_table_styleable(table, attrs[0], &styleable, &count) == 0, "no styleable");
+  check(styleable == NULL && count == 0, "no attributes");
   hydroid_res_theme_destroy(theme);
 
   hydroid_res_resources_destroy(resources);

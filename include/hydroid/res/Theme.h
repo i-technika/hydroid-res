@@ -136,7 +136,7 @@ class TypedArray {
   // What it points to goes with the TypedArray or the table.
   HYDROID_RES_API std::optional<std::string_view> getString(size_t index) const;
   // getBoolean: whether an Int, a Bool or a Color is not 0, or a text is "1", "true" or "TRUE".
-  // Any other value is false.
+  // Any other value is false, but an empty text is none.
   HYDROID_RES_API std::optional<bool> getBoolean(size_t index) const;
   // getInt: an Int, a Color's 0xAARRGGBB, or a Bool, which is -1 for true, as aapt2 writes it; or a
   // text read as an integer, decimal, 0x or # hex, or octal after a 0. getInteger: not a text.
@@ -182,8 +182,9 @@ class TypedArray {
 //   1. the attribute in `set`, if given;
 //   2. the style of `set`;
 //   3. the style the theme gives the attribute `defStyleAttr`, as ?android:attr/buttonStyle;
-//   4. the style `defStyleRes`, only if 3 has no style: `defStyleAttr` is 0, the theme has no value
-//      of it, or that is no reference to a style the table has;
+//   4. the style `defStyleRes`, only if 3 has none: `defStyleAttr` is 0, the theme has no value of
+//      it, that is no reference to a style, or another bag such as an array, or the table has not
+//      that one for the configuration, or not one of its parents;
 //   5. the theme's own.
 // A value that is ?attr/x is what the theme gives x, and then references are followed, as
 // Theme::attr says; one that cannot be is left as TypedArray::Item says. @null, wherever it is, is
