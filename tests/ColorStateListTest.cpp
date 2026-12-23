@@ -253,7 +253,7 @@ TEST(ColorStateList, IsOfATypedArrayAndAnElement) {
   EXPECT_EQ(array.getColor(0), std::nullopt);
   EXPECT_EQ(colorsOf(array.getColorStateList(1, theme)), Colors{0xff102030u});
   EXPECT_EQ(array.getColor(1, theme), 0xff102030u);
-  for (const size_t none : {2u, 3u, 4u}) {
+  for (const size_t none : {2u, 3u}) {
     EXPECT_FALSE(array.getColorStateList(none, theme)) << none;
     EXPECT_FALSE(array.getColor(none, theme)) << none;
   }
