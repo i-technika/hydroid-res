@@ -1524,11 +1524,71 @@ TEST(ParseLocaleConfig, ReadsANameAsLocaleForLanguageTagDoes) {
                " android:defaultLocale=\"fr\"><locale android:name=\"fr,de\"/></locale-config>")));
 }
 
+// The two attributes as aapt2 37.0.0 compiles them (dump xmltree), and TypedArray.getString reads
+// what it makes.
+TEST(ParseLocaleConfig, ReadsItsAttributesAsAapt2CompilesThem) {
+  TempDir dir;
+  const auto parse = [&](const std::string& defaultLocale, const std::string& name) {
+    return parseLocaleConfig(
+        writeFile(dir, std::string("<locale-config ") + kAndroid + " android:defaultLocale=\"" +
+                           defaultLocale + "\"><locale android:name=\"" + name +
+                           "\"/><locale android:name=\"fr\"/></locale-config>"));
+  };
+  // What is written, and the same as Android has it: the locale of both, and the default, which is
+  // one of the names only if the escapes of both are read.
+  const std::vector<std::pair<std::string, std::string>> cases = {
+      {R"(en\-US)", "en-US"},      {R"(\u0065n)", "en"},
+      {R"(en\u002dUS)", "en-US"},  {R"(en\)", "en"},
+      {R"(en\u00zz-US)", "en"},     // ends at a bad \u, with no error
+      {R"(en\u0000-US)", "en"},     // and at a NUL
+      {R"(en\u)", "en"},            // which this is too
+      {R"(en\ud800-US)", "en-US"},  // a surrogate is nothing
+  };
+  for (const auto& [written, read] : cases) {
+    for (const auto& [defaultLocale, name] :
+         {std::pair(written, written), std::pair(written, read), std::pair(read, written)}) {
+      SCOPED_TRACE(defaultLocale + " of " + name);
+      const std::optional<LocaleConfig> config = parse(defaultLocale, name);
+      ASSERT_TRUE(config);
+      ASSERT_EQ(config->supported.size(), 2u);
+      EXPECT_EQ(config->supported[0], parseLanguageTag(read));
+      EXPECT_EQ(config->defaultLocale, parseLanguageTag(read));
+    }
+  }
+
+  // An escaped comma or one of \u is one LocaleList splits at.
+  const std::optional<LocaleConfig> several = parse("fr", R"(en\,d\u0065\u002cja)");
+  ASSERT_TRUE(several);
+  ASSERT_EQ(several->supported.size(), 4u);
+
+  // null to Android: no default, and a <locale> without a name.
+  for (const char* null : {"@null", " @null ", "@empty"}) {
+    SCOPED_TRACE(null);
+    const std::optional<LocaleConfig> config = parse(null, null);
+    ASSERT_TRUE(config);
+    EXPECT_EQ(config->supported.size(), 1u);
+    EXPECT_FALSE(config->defaultLocale);
+  }
+
+  // Text of no language: no tag, whitespace and quotes, which are kept, and \@null, which is text.
+  // So is a reference, which only a table resolves.
+  for (const char* text : {"12", " en", "&quot;en&quot;", R"(e\'n)", R"(e\\n)", R"(e\nn)",
+                           R"(\@null)", "@string/x", "?attr/x"}) {
+    SCOPED_TRACE(text);
+    const std::optional<LocaleConfig> config = parse(text, text);
+    ASSERT_TRUE(config);
+    EXPECT_EQ(config->supported.size(), 1u);
+    ASSERT_TRUE(config->defaultLocale);
+    EXPECT_EQ(toString(*config->defaultLocale), "und");
+    EXPECT_FALSE(parse(text, "en"));
+  }
+}
+
 TEST(ParseLocaleConfig, FailsAsLocaleConfigDoes) {
   TempDir dir;
   const std::string open = std::string("<locale-config ") + kAndroid;
   for (const std::string& text : {
-           // A default that is not, as written, one of the names.
+           // A default that is not, letter for letter, one of the names.
            open +
                " android:defaultLocale=\"en-us\"><locale android:name=\"en-US\"/></locale-config>",
            open + " android:defaultLocale=\"de\"><locale android:name=\"fr\"/></locale-config>",
