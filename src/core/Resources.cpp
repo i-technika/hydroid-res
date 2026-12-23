@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <mutex>
 #include <optional>
@@ -253,6 +254,13 @@ bool isBag(const Value& value) {
     case ValueKind::AttrDecl: return true;
     default: return false;
   }
+}
+
+// ResourcesLock::serial of the next Resources::Impl. An address would not do, as that of one that
+// is gone may be given to another.
+uint64_t nextSerial() noexcept {
+  static std::atomic<uint64_t> last{0};
+  return ++last;
 }
 
 bool isReference(const Value& value) { return value.kind() == ValueKind::Reference; }
@@ -547,6 +555,7 @@ struct Resources::Impl {
   }
 
   const ResourceTable& table;
+  const uint64_t serial = nextSerial();
   std::mutex mutex;             // guards all that follows
   uint64_t tableRevision;       // of the table as the choice, `configs` and `cache` were made of it
   Config device;                // as setConfiguration was given it
@@ -675,6 +684,8 @@ ResourcesLock::ResourcesLock(const Resources& resources)
     : impl_(*resources.impl_), lock_(impl_.mutex) {
   impl_.syncWithTable();
 }
+
+uint64_t ResourcesLock::serial() const { return impl_.serial; }
 
 uint32_t ResourcesLock::generation() const { return impl_.generation; }
 

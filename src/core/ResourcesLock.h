@@ -35,14 +35,23 @@ class ResourcesLock {
  public:
   explicit ResourcesLock(const Resources& resources);
 
+  // A number of what `resources` holds now, a table and its configuration, that no other
+  // Resources has or had. It moves with that, so an assignment to `resources`, or a swap, changes
+  // it, where the generation, which each counts from 0, may be the same.
+  uint64_t serial() const;
   uint32_t generation() const;
 
   // AssetManager2::GetBag: nullptr if there is no value of `id` for the configuration, if it is no
-  // bag, or if a parent has none. It goes when the generation changes.
+  // bag, or if a parent has none. It goes when the generation, or the serial, changes.
+  // Of a style whose parent's parent has none, GetBag says so the first time only. That look leaves
+  // behind the ids it went through (cached_bag_resid_stacks_), so the next takes the parent for one
+  // of a circle, and gives the style's own items alone. What a style has would then hang on how
+  // often it was asked for, so here it is nullptr every time.
   const StyleBag* bag(ResId id) const;
 
   // AssetManager2::ResolveReference: what `reference`, a Reference, leads to. If that is nothing,
-  // `broken`, and `value` is as TypedArray::Item says of one that could not be followed.
+  // `broken`, and `value` is as TypedArray::Item says of one that could not be followed, but that
+  // its `package`, as its `candidate`, is nullptr if `reference` itself is the last that was read.
   struct Followed {
     ResolvedValue value;
     bool broken = false;
