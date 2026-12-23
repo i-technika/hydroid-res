@@ -113,15 +113,56 @@ FLOAT_EDGE_CASES = [
 DELIBERATE_REJECTS = {
     "dimen": [
         "-inf", "+inf", "-nan", "+nan", "-infinity", "+Infinity", "-INF", "-NaN", "-nan(1)",
-        "-infdp", "+nan%", "0x10", "0X10", "0x10px", "-0x10px", "0x1p4", "0x1.8p1dp", "0x.8",
+        "-infdp", "+nan%",
         "1e39", "-1e39", "1e39dp", "-1e39dp", "1e39%", "1e400", "3.4028236e38",
         "3.4028235677973367e38",
         "3e12dp", "-3e12dp", "2199023255552dp", "1e20px",
+        "0x1p128", "-0x1p128", "0x1.ffffffp127", "0x1p999999999999", "0x1p128dp", "0x1p128%",
+        "0x1p41dp", "-0x1p41dp", "0x1p48%",
     ],
-    "fraction": ["-inf", "0x10%", "1e39%", "-1e39%"],
-    # 0x100000000 is past an integer, so aapt2 reads it as a hex float, 2^32.
-    "any": ["-0x10", "0X10", "0x100000000", "-1e39dp"],
+    "fraction": ["-inf", "1e39%", "-1e39%"],
+    "any": ["-1e39dp", "3e12dp", "0x1p41dp"],
 }
+
+# Numbers aapt2 reads as hex floats, and what looks like one (#386), each under <dimen> and "any",
+# where the integer parser takes "0x10" first. "any" does not sample them, so that its other rows
+# stay.
+HEX_FLOATS = [
+    # Signs, the case of the letters, points and exponents.
+    "0x10", "-0x10", "+0x10", "0X10", "0X1f", "0XaBp0", "0x0", "-0x0", "-0X0p5", "0x.8", "0x1.",
+    "0x1.8", "0x1.p3", "0x1p4", "0x1P4", "0x1p+4", "0x1p-4", "0x1p04", " -0x10 ",
+    # Not numbers, or not only numbers.
+    "0x", "0X", "-0x", "0xg", "0x.", "0x.p1", "0x..8", "0x1.8.1", "0x1p", "0x1p+", "0x1p-",
+    "0x1p1.5", "0x1pp", "0x1p4e1", "0x1E+4", ".0x1", "00x10", "0x-1", "+-0x1", "0x1_0", "0x1,8",
+    "0x 1",
+    # Units. e, d and f are digits, so the d of dp is one unless an exponent is before it.
+    "0x10px", "-0x10px", "0x10in", "0x10mm", "0x10sp", "0x10pt", "0x10%", "0x10%p", "0x1.8px",
+    "0x10dp", "0x10dip", "0x10dpx", "0x1p4dp", "0x1p4dip", "0x1.8p1dp", "0x1p4px", "0x1p4%",
+    "0x1px", "0x1pt", "0x1p1pt", "0x1p+px", "0xpx", "0x.px", "0x%", "0x1e4", "0x1f", "0x1d",
+    "0x10 px", "0x10PX",
+    # Past an integer, and 1 or more off the double, which is a string under "any".
+    "0xffffffff", "0x100000000", "-0xffffffff", "0x1fffffffe", "0x1ffffffff", "0x100000001",
+    "0x1000001.0", "0x1000000.8", "0x1000001.00000000000000000001", "0x1000000.ffffffffffffffff",
+    # More than the 24 bits of a float: ties go to even, a hair above them up.
+    "0x1000001", "0x1000002", "0x1000003", "0xffffff7", "0xffffff8", "0x1.000001",
+    "0x1.000003", "0x1.0000010000000000000001", "0x1.0000030000000000000001",
+    "0x1.000000ffffffffffffffff", "0x1.000001000000000000000000000000000000000001",
+    "0x1.000001px", "0x1.0000010000000000000001px",
+    # Subnormals, underflow, FLT_MAX and exponents that no int holds.
+    "0x1p-126", "0x1.fffffcp-127", "0x1.fffffep-127", "0x1.fffffdp-127", "0x1.000002p-127",
+    "0x1.000006p-127", "0x1p-149", "0x1.8p-149", "0x1.7fffffp-149", "0x2.8p-149", "0x1.8p-150",
+    "0x1p-150", "-0x1p-150", "0x1p-151", "0x1p-999999999999", "-0x1p-4294967296",
+    "0x0p999999999999", "0x1.fffffep127", "0x1.fffffefffffffffp127", "0x1p127",
+    "0x0.0000000000000000000000000000000001p136", "0x1000000000000000000000000000000p-100",
+    # The rounding to a complex, and the largest under 2^41.
+    "0x1p-24dp", "0x1p-25dp", "0x1.fffffep40dp", "-0x1.fffffep40dp", "0x1p40%",
+    # At most 126 characters.
+    "0x" + "0" * 123 + "1", "0x" + "0" * 124 + "1", "0x1." + "0" * 117 + "1p0dp",
+    "0x1." + "0" * 118 + "1p0dp",
+]
+
+# The one text that hydroid rounds in another way than aapt2 does on Windows (see ValueParser.h).
+DELIBERATE_ROUNDING = [("dimen", "0x1.0000000000001p-150")]
 
 # What aapt2 makes of @null and @empty under every tag, which the values parser reads, not the
 # literal parsers (#36): @null a reference to 0, @empty TYPE_NULL with DATA_NULL_EMPTY.
@@ -173,6 +214,25 @@ def double_rounding_cases(rng: random.Random, count: int) -> list:
         unit = rng.choice(["", "", "", "px", "dp", "%"])
         if len(text + unit) <= 126:
             out.append(text + unit)
+    return out
+
+
+def random_hex_floats(count: int) -> list:
+    """Hex floats of up to 30 digits, half of them near the midpoint of two floats."""
+    rng = random.Random(386)
+    out = []
+    while len(out) < count:
+        digits = "".join(rng.choice("0123456789abcdefABCDEF") for _ in range(rng.randint(1, 30)))
+        if rng.random() < 0.5:
+            digits = (digits[:7] + rng.choice("08") + "0" * rng.randint(0, 20) +
+                      rng.choice(["", "1"]))
+        point = rng.randint(0, len(digits))
+        exponent = rng.choice([rng.randint(-160, -120), rng.randint(-120, 90), rng.randint(-9, 9)])
+        # Always with an exponent, after which the d of dp is no digit.
+        text = (rng.choice(["", "", "-", "+"]) + rng.choice(["0x", "0x", "0X"]) + digits[:point] +
+                "." + digits[point:] + f"p{exponent - 4 * point}")
+        # Dimensions and fractions stay under 2^41.
+        out.append(text + (rng.choice(["", *UNITS]) if exponent < 40 else ""))
     return out
 
 
@@ -235,7 +295,7 @@ def bool_inputs() -> list:
 
 
 def hex_float(text: str) -> bool:
-    """Whether strtof may read text as a hex float that hydroid rejects on purpose.
+    """Whether strtof may read text as a hex float, which HEX_FLOATS has instead.
 
     Under "any", hex past an integer (0X10, -0x10, 0x100000000) falls through to strtof. Only
     what hydroid's integer parser takes, 0x and at most 32 bits, is kept.
@@ -279,6 +339,11 @@ def inputs() -> list:
     pairs += [("integer", t) for t in ["0x10 ", " 0x10", " -0 "]]
     pairs += [("any", t) for t in any_inputs(rng, colors, integers, bools, floats)]
     pairs += [(tag, t) for tag, texts in DELIBERATE_REJECTS.items() for t in texts]
+    pairs += [(tag, t) for t in HEX_FLOATS for tag in ("dimen", "any")]
+    pairs += [("fraction", t) for t in ["0x10%", "0x10px", "-0x10"]]
+    pairs += [("integer", t) for t in ["-0x0", "+0x10", "0x1p4", "0x1.", "0x10px"]]
+    pairs += [("dimen", t) for t in random_hex_floats(200)]
+    pairs += DELIBERATE_ROUNDING
     pairs += [(tag, t) for tag in TAGS for t in NULL_AND_EMPTY]
     for tag, text in pairs:
         # The values XML would change these before aapt2 parses them (quotes, escapes,
