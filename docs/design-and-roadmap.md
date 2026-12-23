@@ -199,7 +199,7 @@ class Resources {                                // one table and one device con
   // The text of a plurals for a number, by the quantity rules of the language
   std::optional<ResolvedValue> getQuantityText(ResId id, int32_t quantity,
                                                uint32_t* generation = nullptr) const;
-  // The same for a value of an item of a style, array or plurals
+  // As getValue, for a value of an item of a style, array or plurals
   std::optional<ResolvedValue> resolve(const Package& package, const Value& value,
                                        uint32_t* generation = nullptr) const;
 };
