@@ -1,6 +1,7 @@
 #include "hydroid_res.h"
 
 #include <array>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <locale>
@@ -64,6 +65,9 @@ using res::ValueKind;
 // hydroid_res_config has a field for each of Config's, and the conversions below copy them all.
 static_assert(res::detail::fieldCount<Config>() == 29,
               "a field added to Config goes in hydroid_res_config and in toC and fromC too");
+static_assert(res::detail::fieldCount<hydroid_res_load_options>() == 3,
+              "an option added is read in readOptions too, and starts at the sizeof the struct had "
+              "before or later: what is in its padding is not set by a program compiled with that");
 
 // The numbers of the C API are those of the C++ one.
 static_assert(HYDROID_RES_VALUE_NULL == static_cast<int>(ValueKind::Null));
@@ -342,6 +346,33 @@ int giveNew(T** out, uint32_t* generation, Get get) {
   }
 }
 
+// Reads the options within the size of `given` into `out`, which has the others as 0. False, with
+// why in `error`, for a size that cannot be one, or an option that is not known here.
+bool readOptions(const hydroid_res_load_options* given, hydroid_res_load_options& out,
+                 std::string& error) {
+  // By its bytes, as there may be fewer of them than the struct has here.
+  const char* const bytes = reinterpret_cast<const char*>(given);
+  out = hydroid_res_load_options{};
+  std::memcpy(&out.size, bytes, sizeof out.size);
+  if (out.size < sizeof out.size) {
+    error = "the size of the hydroid_res_load_options is " + std::to_string(out.size) +
+            ": set it to its sizeof";
+    return false;
+  }
+  const auto read = [&](auto& field, size_t offset) {
+    if (offset + sizeof field <= out.size) std::memcpy(&field, bytes + offset, sizeof field);
+  };
+  read(out.feature_flags, offsetof(hydroid_res_load_options, feature_flags));
+  read(out.min_sdk, offsetof(hydroid_res_load_options, min_sdk));
+  for (size_t i = sizeof out; i < out.size; i++) {
+    if (bytes[i] == 0) continue;
+    error = std::string("the hydroid_res_load_options has an option that hydroid-res ") +
+            res::version() + " does not know, at byte " + std::to_string(i);
+    return false;
+  }
+  return true;
+}
+
 // What addPackage said, as hydroid_res_table_error gives it. The lines are the same in any
 // locale.
 std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
@@ -404,6 +435,7 @@ int hydroid_res_table_add_package(hydroid_res_table* table, const char* folder, 
 int hydroid_res_table_add_package_with_flags(hydroid_res_table* table, const char* folder,
                                              const char* name, uint8_t id, const char* flags) {
   hydroid_res_load_options options{};
+  options.size = sizeof options;
   options.feature_flags = flags;
   return hydroid_res_table_add_package_with_options(table, folder, name, id, &options);
 }
@@ -414,13 +446,15 @@ int hydroid_res_table_add_package_with_options(hydroid_res_table* table, const c
   return addTo(table, folder, [&](const auto& path, std::vector<res::Diagnostic>* errors) {
     res::LoadOptions with;
     if (options) {
+      hydroid_res_load_options of;
       std::string why;
-      if (options->feature_flags &&
-          !res::parseFeatureFlags(options->feature_flags, with.featureFlags, &why)) {
+      if (!readOptions(options, of, why) ||
+          (of.feature_flags &&
+           !res::parseFeatureFlags(of.feature_flags, with.featureFlags, &why))) {
         errors->push_back({{}, 0, why});
         return false;
       }
-      with.minSdk = options->min_sdk;
+      with.minSdk = of.min_sdk;
     }
     return table->table.addPackage(path, name, id, with, errors);
   });
@@ -926,6 +960,7 @@ int hydroid_res_font_family_font(const hydroid_res_font_family* family, size_t i
   const res::FontFamily::Font& font = family->family.fonts[index];
   setString(out->path, out->path_length, font.path);
   if (font.file) setString(out->source, out->source_length, font.file->source);
+  out->id = font.id;
   out->weight = font.weight;
   out->italic = font.italic;
   out->ttc_index = font.ttcIndex;
