@@ -252,6 +252,35 @@ bool hasFramework(const res::ResourceTable& table) {
          table.find("android:attr/label") == res::ResId{0x01010001};
 }
 
+// Loads the folder that an -I gives into `table`, as the framework. One says neither its package
+// nor its id, minSdk or flags, and those of the framework alone are known, so any other is an
+// error, as every folder is to aapt2's -I. False, with why in `errors`: what to give in its place
+// goes before what is wrong with the folder, which of a library is that it is not the framework.
+bool addIncludedFolder(res::ResourceTable& table, const fs::path& folder,
+                       std::vector<res::Diagnostic>& errors) {
+  std::error_code error;
+  if (!fs::is_directory(extended(folder, res::detail::kLongestFile), error)) {
+    errors.push_back({folder, 0, "not a folder"});
+    return false;
+  }
+  if (table.package("android")) {
+    errors.push_back({folder, 0,
+                      "-I takes a folder for the framework alone, and the package android is "
+                      "already loaded: give a library as the .hrt file that compile makes of its "
+                      "folder"});
+    return false;
+  }
+  std::vector<res::Diagnostic> ofFolder;
+  const bool loaded = table.addFramework(folder, &ofFolder) && hasFramework(table);
+  if (!loaded) {
+    errors.push_back({folder, 0,
+                      "not loaded as the framework, which -I takes a folder for: give a library as "
+                      "the .hrt file that compile makes of its folder"});
+  }
+  errors.insert(errors.end(), ofFolder.begin(), ofFolder.end());
+  return loaded;
+}
+
 // The table of `input`, whose last package is that of its folder or file. What there is to tell of
 // the folders goes to stderr, of one that loads too: its strings too large for an APK, which aapt2
 // prints as errors too, and goes on.
@@ -263,16 +292,9 @@ std::optional<res::ResourceTable> load(const Input& input) {
   };
   bool loaded = true;
   for (const Given& given : input.with) {
-    loaded = addFramework(given.path);
-    // A folder says neither its package nor its id, minSdk or flags, and those of the framework
-    // alone are known. aapt2's -I takes no folder. --framework says what its own is.
-    if (given.option == std::string_view("-I") && !isHrt(given.path) &&
-        (!loaded || !hasFramework(table))) {
-      loaded = false;
-      errors.push_back({given.path, 0,
-                        "not loaded as the framework, which -I takes a folder for: give any other "
-                        "package as the .hrt file that compile makes of its folder"});
-    }
+    // --framework says what its folder is.
+    const bool isIncluded = given.option == std::string_view("-I") && !isHrt(given.path);
+    loaded = isIncluded ? addIncludedFolder(table, given.path, errors) : addFramework(given.path);
     if (!loaded) break;
   }
   if (loaded) {

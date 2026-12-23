@@ -167,9 +167,20 @@ fails(1 "lib.hrt: it was compiled with the package android, which must be loaded
 fails(1 "app.hrt: it was compiled with the package com.lib, which must be loaded before it"
   dump "${app}" -I "${fw}")
 fails(1 "missing.hrt: cannot read the file" compile "${DIR}/app" -o "${no}" -I "${DIR}/missing.hrt")
-fails(1 "missing: not loaded as the framework" compile "${DIR}/app" -o "${no}" -I "${DIR}/missing")
-fails(1 "/lib: not loaded as the framework"
+fails(1 "^error: [^\n]*missing: not a folder\n$"
+  compile "${DIR}/app" -o "${no}" -I "${DIR}/missing")
+fails(1 "^error: [^\n]*missing: not a folder\n$"
+  compile "${DIR}/app" -o "${no}" -I "${fw}" -I "${DIR}/missing")
+
+# A folder beside a framework, be it another or that of a library, is told of in one line, and what
+# to do with that of a library before what keeps it from being the framework.
+set(folder "-I takes a folder for the framework alone, and the package android is already loaded: ")
+fails(1 "^error: [^\n]*/lib: ${folder}[^\n]*\n$"
   compile "${DIR}/app" -o "${no}" -I "${fw}" -I "${DIR}/lib" com.app)
+fails(1 "^error: [^\n]*/framework: ${folder}[^\n]*\n$"
+  compile "${DIR}/app" -o "${no}" --framework "${fw}" -I "${DIR}/framework" com.app)
+fails(1 "^error: [^\n]*/lib: not loaded as the framework, [^\n]*\nerror: [^\n]*color/white"
+  compile "${DIR}/app" -o "${no}" -I "${DIR}/lib" -I "${fw}" com.app)
 
 foreach(arguments IN ITEMS "-I" "--package-id" "-I;--resolve" "--package-id;-1"
     "--package-id;0x80;--package-id;0x81" "-I${fw}")
