@@ -1,10 +1,11 @@
 /* Stable C API over hydroid-res, used by the Swift (UIKit) adapter.
  *
- * What it gives: a table loaded from res/ folders, the configuration of a device, the value of a
- * resource for it, with its references followed or as it is in the table, and themes and the
- * attributes of a view, as the C++ API has them (hydroid/res/ResourceTable.h, Resources.h,
- * Theme.h). The items of an array or plurals are not reachable yet, nor those of a style but by a
- * theme or a view. The API is not fixed before step 10, and may change.
+ * What it gives: a table loaded from res/ folders, the attributes of a <declare-styleable>, the
+ * configuration of a device, the value of a resource for it, with its references followed or as it
+ * is in the table, and themes and the attributes of a view, as the C++ API has them
+ * (hydroid/res/ResourceTable.h, Resources.h, Theme.h). The items of an array or plurals are not
+ * reachable yet, nor what an attribute may hold (AttrDecl), nor the items of a style but by a theme
+ * or a view. The API is not fixed before step 10, and may change.
  *
  * Text is UTF-8 everywhere, paths too. No function throws or stops the program on what it is
  * given: one that fails says so by what it returns. Every pointer argument must be valid, but
@@ -78,6 +79,15 @@ HYDROID_RES_API const char* hydroid_res_table_error(const hydroid_res_table* tab
  * no resource has the id 0. */
 HYDROID_RES_API uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name,
                                                 const char* default_package);
+
+/* The attributes of the <declare-styleable> `id`, "@styleable/X", in the order written, into
+ * `attrs`, `*count` ids that hydroid_res_obtain_styled_attributes takes as they are: `index` there
+ * is the place in this list. It is the same for every configuration. 1 if there is one; 0 if the
+ * table has no such resource, or it is anything else, and `attrs` is set to NULL and `count` to 0.
+ * One with no attributes is 1 and a `count` of 0, and `attrs` may be NULL for it too. The list is
+ * the table's, and stays until the table changes (the hydroid_res_table_add_ functions) or goes. */
+HYDROID_RES_API int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id,
+                                                const uint32_t** attrs, size_t* count);
 
 /* ---- The configuration of a device ----
  *
@@ -274,15 +284,17 @@ HYDROID_RES_API int hydroid_res_theme_apply_style(hydroid_res_theme* theme, uint
  * table has changed, and nothing has changed. */
 HYDROID_RES_API int hydroid_res_theme_clear(hydroid_res_theme* theme);
 
-/* The value the theme gives the attribute `attr`, into `out`, with what is ?attr/x and every
- * reference followed, as Theme::attr. `resolved_id`, if not NULL, is set to the resource the value
- * is of, or to 0 for one that is written in a style itself. 1 if it has one; 0 if not, or if it
- * leads to nothing, and `out` is a NULL value and `resolved_id` 0; -1 if there was no memory to
- * look, and both are left as they were. A NULL value with 1 is an attribute that is @null.
- * `generation` is as hydroid_res_resources_value has it. */
+/* The value the theme gives the attribute `attr`, into `out`, as Theme::attr: one that is ?attr/x
+ * is what the theme gives x, and then every reference is followed if `follow` is not 0, or a
+ * reference is left as it is if it is 0, as Android's Theme.resolveAttribute with a resolveRefs of
+ * true or false. `resolved_id`, if not NULL, is set to the resource the value is of, or to 0 if no
+ * reference was followed. 1 if it has one; 0 if not, or if the references followed lead to nothing,
+ * and `out` is a NULL value and `resolved_id` 0; -1 if there was no memory to look, and both are
+ * left as they were. A NULL value with 1 is an attribute that is @null. `generation` is as
+ * hydroid_res_resources_value has it. */
 HYDROID_RES_API int hydroid_res_theme_value(const hydroid_res_theme* theme, uint32_t attr,
-                                            hydroid_res_value* out, uint32_t* resolved_id,
-                                            uint32_t* generation);
+                                            int follow, hydroid_res_value* out,
+                                            uint32_t* resolved_id, uint32_t* generation);
 
 /* ---- The attributes of a view ---- */
 
@@ -319,7 +331,8 @@ typedef struct hydroid_res_display_metrics {
  * gone, only hydroid_res_typed_array_destroy may be called on the array. */
 typedef struct hydroid_res_typed_array hydroid_res_typed_array;
 
-/* The values of the `attr_count` attributes `attrs`, in any order, as
+/* The values of the `attr_count` attributes `attrs`, in any order, as those that
+ * hydroid_res_table_styleable gives; `attrs` may be NULL when `attr_count` is 0. As
  * hydroid::res::obtainStyledAttributes: of each the first there is of that in `set`, which may be
  * NULL; the style of `set`; the style the theme gives the attribute `def_style_attr`, or without
  * one the style `def_style_res`, both 0 for none; and the theme's. NULL if there was no memory for

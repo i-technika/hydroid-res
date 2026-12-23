@@ -361,6 +361,22 @@ uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name
   }
 }
 
+int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id, const uint32_t** attrs,
+                                size_t* count) {
+  *attrs = nullptr;
+  *count = 0;
+  // A <declare-styleable> is of the default configuration in any folder, and that comes first.
+  const res::Entry* entry = table->table.entry(id);
+  if (!entry || entry->candidates.empty()) return 0;
+  const res::Value& value = entry->candidates.front().value;
+  if (value.kind() != ValueKind::StyleableDecl) return 0;
+  const std::vector<res::ResId>& of =
+      table->table.package(res::packageId(id))->styleables[value.index()].attrs;
+  *attrs = of.data();
+  *count = of.size();
+  return 1;
+}
+
 hydroid_res_resources* hydroid_res_resources_create(const hydroid_res_table* table) {
   try {
     return new hydroid_res_resources(table->table);
@@ -485,12 +501,12 @@ int hydroid_res_theme_clear(hydroid_res_theme* theme) {
   }
 }
 
-int hydroid_res_theme_value(const hydroid_res_theme* theme, uint32_t attr, hydroid_res_value* out,
-                            uint32_t* resolved_id, uint32_t* generation) {
+int hydroid_res_theme_value(const hydroid_res_theme* theme, uint32_t attr, int follow,
+                            hydroid_res_value* out, uint32_t* resolved_id, uint32_t* generation) {
   std::optional<res::ResolvedValue> found;
   uint32_t of = 0;
   try {
-    found = theme->theme.attr(attr, res::References::Follow, &of);
+    found = theme->theme.attr(attr, follow ? res::References::Follow : res::References::Keep, &of);
   } catch (...) {
     return -1;
   }
