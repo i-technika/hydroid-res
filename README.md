@@ -50,13 +50,16 @@ CMake must define `HYDROID_RES_SHARED` when it includes the headers.
 The version is `project()` in `CMakeLists.txt` and nowhere else. CMake generates
 `hydroid/res/VersionNumber.h` from it into `build/<preset>/include`, which a project that uses
 the headers without CMake must also put on its include path. Its `HYDROID_RES_VERSION` is the
-version of the headers, and `hydroid_res_version()` that of the library. The shared library's
-ABI version (its soname on Linux) is `major.minor` until 1.0, as a 0.x minor release may break
-the ABI, and the major alone after. A library is compatible with the headers when its ABI
-version is the same and, from 1.0, its minor is no older; the patch may differ either way. On
-Windows the DLL name carries no version, so a consumer of the shared library should check this
-when it starts. This holds between releases. The commits of `main` before a release already have
-its version, and may differ in ABI, so build the library and what uses it from the same commit.
+version of the headers, and `hydroid_res_version()` that of the library. What a release may change
+is in [Compatibility](#compatibility). The commits of `main` before a release already have its
+version, and may differ in ABI, so build the library and what uses it from the same commit.
+
+`cmake --install build/<preset> --prefix <folder>` writes the library, its headers, `hydroid-rc`, a
+CMake package and the licenses, and nothing of pugixml or expat, which are inside the library.
+[Using a package](#using-a-package) says how a project finds them. With
+`HYDROID_RES_USE_SYSTEM_DEPS`, a static library does not have them, and the CMake package looks for
+the installed ones. The test `Install.IsAllAConsumerNeeds` builds `tests/consumer/` with such a
+folder.
 
 On Windows, Visual Studio 2026 needs a CMake that knows its generator (CMake 4.3 does); with an
 older CMake, configure with `-G Ninja` from a developer prompt.

@@ -235,6 +235,33 @@ if(TARGET hydroid-rc)
   endif()
 endif()
 
+# What cmake --install writes is all that a project needs which has neither the source nor the
+# build (#45): consumer/, made with find_package alone from an installed copy that was moved since.
+if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
+  # As this build is made, so that the two link: the sanitizers' flags, for one.
+  set(consumer_cache "")
+  foreach(variable IN ITEMS CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_C_FLAGS
+      CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS CMAKE_MSVC_RUNTIME_LIBRARY CMAKE_OSX_ARCHITECTURES
+      CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT CMAKE_PREFIX_PATH)
+    if(NOT "${${variable}}" STREQUAL "")
+      string(APPEND consumer_cache "set(${variable} [==[${${variable}}]==] CACHE STRING \"\")\n")
+    endif()
+  endforeach()
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/consumer-cache.cmake "${consumer_cache}")
+  add_test(NAME Install.IsAllAConsumerNeeds
+    COMMAND ${CMAKE_COMMAND}
+      "-DBUILD=${PROJECT_BINARY_DIR}"
+      "-DCONFIG=$<CONFIG>"
+      "-DVERSION=${PROJECT_VERSION}"
+      "-DGENERATOR=${CMAKE_GENERATOR}"
+      "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+      "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+      "-DCACHE=${CMAKE_CURRENT_BINARY_DIR}/consumer-cache.cmake"
+      "-DCONSUMER=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/install"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckInstall.cmake)
+endif()
+
 # Config.cpp's numbers are the NDK's AConfiguration, and every value of Config.h has one (#53).
 # It needs an NDK: HYDROID_RES_ANDROID_NDK, which must hold one, else ANDROID_NDK_HOME,
 # ANDROID_NDK_ROOT or the newest under the SDK's ndk/. Without one, or without Python, the test is
