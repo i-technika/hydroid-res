@@ -46,7 +46,8 @@ int usage() {
       "        them, each after a line \"# \" and its path in the APK, in the order of those\n"
       "    --file  only the file of that path (res/layout/main.xml), with no such line\n"
       "    --min-sdk  the app's minSdkVersion. Up to 29, and with none given, a <gradient>\n"
-      "        with no android:angle is given one of 0\n"
+      "        with no android:angle is given one of 0. Not for the package android,\n"
+      "        which has its own\n"
       "  pick  loads it so too, and prints the value each resource has on the device\n"
       "        that <qualifiers> describe as a folder name does (ko-rKR-land-xhdpi; \"\"\n"
       "        for none), and whose languages, the most wanted first, are the BCP 47\n"
@@ -347,7 +348,13 @@ int run(const std::vector<fs::path>& args) {
       }
     }
     if (package) input.package = *package;
-    if (minSdk) input.options.minSdk = *minSdk;
+    if (minSdk) {
+      if (input.package == "android") {
+        std::cerr << "error: the package android is loaded with its own minSdkVersion\n";
+        return 1;
+      }
+      input.options.minSdk = *minSdk;
+    }
     if (!addFeatureFlags(input, featureFlags)) return 1;
     // addPackage throws nothing about the folder, which it reports among its errors (#85).
     return trees ? xmltree(input, files) : dump(input);
