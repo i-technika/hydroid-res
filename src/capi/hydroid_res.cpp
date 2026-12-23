@@ -29,6 +29,17 @@
 
 namespace res = hydroid::res;
 
+namespace hydroid::res {
+
+struct TypedArrayAccess {
+  // The text of a String of the attribute set, whole, where getString ends it at its first NUL.
+  static const std::string& text(const TypedArray& array, const Value& value) {
+    return array.strings_[value.index()];
+  }
+};
+
+}  // namespace hydroid::res
+
 struct hydroid_res_table {
   res::ResourceTable table;
   std::string error;  // what the last addTo has to tell, even of a folder that loaded
@@ -801,10 +812,8 @@ int hydroid_res_typed_array_value(const hydroid_res_typed_array* array, size_t i
   const res::TypedArray::Item& item = array->array[index];
   *out = toC(item.value.package, item.value.value);
   if (item.value.value.kind() == ValueKind::String && !item.value.package) {
-    // Of the attribute set. A copy of the array, ended with a NUL as every std::string is.
-    const std::optional<std::string_view> text = array->array.getString(index);
-    out->string = text->data();
-    out->string_length = text->size();
+    // Of the attribute set: a copy of the array.
+    setString(*out, res::TypedArrayAccess::text(array->array, item.value.value));
   }
   if (resolved_id) *resolved_id = item.value.id;
   if (source) *source = item.source;
