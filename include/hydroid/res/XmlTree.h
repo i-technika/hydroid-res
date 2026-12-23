@@ -25,6 +25,8 @@
 //     alone. Of other text, what whitespace it starts or ends with is one space.
 //   - An <aapt:attr> is gone from the element it is in, which has a reference to what it holds, a
 //     file of its own, in its place. So are the elements that android:featureFlag leaves out.
+//   - Any text or name too large for an APK is STRING_TOO_LARGE, as a long android:pathData can be
+//     (Diagnostic).
 // golden/aapt2/ holds what `aapt2 dump xmltree` prints of those of the framework, the golden app
 // and more, and XmlTreeTest checks the trees against them.
 

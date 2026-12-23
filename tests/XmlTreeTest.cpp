@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "CaseRuns.h"
 #include "Framework.h"
 #include "TempDir.h"
 #include "hydroid/res/Complex.h"
@@ -27,6 +28,7 @@
 namespace hydroid::res {
 namespace {
 
+using test::CaseRuns;
 using test::frameworkTable;
 using test::TempDir;
 
@@ -134,9 +136,10 @@ TEST(XmlTree, FrameworkLikeAndroidJar) {
 }
 
 // The cases of Aapt2TableTest that have an XML file: text, namespaces, literals, escapes, the order
-// of attributes, flags, <aapt:attr>s and <gradient>s.
+// of attributes, flags, <aapt:attr>s, <gradient>s and strings too large for an APK.
 TEST(XmlTree, CasesLikeAapt2) {
   const nlohmann::json golden = nlohmann::json::parse(readFile(HYDROID_AAPT2_TABLE_CASES));
+  const CaseRuns runs(golden);
   LoadOptions options;
   options.featureFlags = golden.at("flags").get<std::map<std::string, bool>>();
   int cases = 0;
@@ -146,7 +149,7 @@ TEST(XmlTree, CasesLikeAapt2) {
     SCOPED_TRACE(c.at("name").get<std::string>());
     TempDir dir;
     for (const auto& [path, content] : c.at("files").items()) {
-      dir.write("res/" + path, content.get<std::string>());
+      dir.write("res/" + path, runs.in(content));
     }
     ResourceTable table = c.value("framework", false) ? frameworkTable() : ResourceTable();
     ASSERT_NO_FATAL_FAILURE(load(table, dir.path() / "res",
@@ -159,7 +162,7 @@ TEST(XmlTree, CasesLikeAapt2) {
         ADD_FAILURE() << "no " << path;
         continue;
       }
-      EXPECT_EQ(dumpOf(root->second), tree.get<std::string>()) << path;
+      EXPECT_EQ(dumpOf(root->second), runs.in(tree)) << path;
     }
   }
   EXPECT_GT(cases, 80);
