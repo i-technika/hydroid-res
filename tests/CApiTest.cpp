@@ -6,6 +6,7 @@
 
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -909,6 +910,36 @@ TEST(CApi, GivesTheAttributesOfAView) {
       hydroid_res_obtain_styled_attributes(t.theme, nullptr, nullptr, 0, 0, 0, nullptr));
   ASSERT_NE(empty.array, nullptr);
   EXPECT_EQ(hydroid_res_typed_array_length(empty.array), 0u);
+}
+
+// All that may be done with an array whose table has changed or gone.
+TEST(CApi, DestroysAnArrayAfterItsTable) {
+  auto app = std::make_unique<ThemedApp>();
+  auto r = std::make_unique<CResources>(app->table.table);
+  auto t = std::make_unique<CTheme>(hydroid_res_theme_create(r->resources));
+  ASSERT_EQ(hydroid_res_theme_apply_style(t->theme, app->id("@style/More"), 0), 1);
+  const uint32_t attr = app->id("@attr/b");
+  const auto obtain = [&] {
+    return hydroid_res_obtain_styled_attributes(t->theme, nullptr, &attr, 1, 0, 0, nullptr);
+  };
+  hydroid_res_typed_array* changed = obtain();
+  ASSERT_NE(changed, nullptr);
+  ASSERT_EQ(hydroid_res_table_add_package(app->table.table, app->dir.path().u8string().c_str(),
+                                          "com.example.more", 0x02),
+            1)
+      << hydroid_res_table_error(app->table.table);
+  hydroid_res_typed_array_destroy(changed);
+
+  // One made after the change has the values.
+  hydroid_res_typed_array* gone = obtain();
+  ASSERT_NE(gone, nullptr);
+  hydroid_res_value v{};
+  EXPECT_EQ(hydroid_res_typed_array_value(gone, 0, &v, nullptr, nullptr), 1);
+  EXPECT_EQ(text(v), "text");
+  t.reset();
+  r.reset();
+  app.reset();
+  hydroid_res_typed_array_destroy(gone);
 }
 
 }  // namespace

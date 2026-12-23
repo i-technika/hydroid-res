@@ -8,7 +8,8 @@
  *
  * Text is UTF-8 everywhere, paths too. No function throws or stops the program on what it is
  * given: one that fails says so by what it returns. Every pointer argument must be valid, but
- * where it says NULL is allowed. */
+ * where it says NULL is allowed; a hydroid_res_typed_array no longer is once the table has changed,
+ * as its comment says. */
 #ifndef HYDROID_RES_H
 #define HYDROID_RES_H
 
@@ -309,7 +310,11 @@ typedef struct hydroid_res_display_metrics {
   float xdpi;           /* pt, in and mm to px */
 } hydroid_res_display_metrics;
 
-/* The values of a list of attributes, by their place in the list, as TypedArray. */
+/* The values of a list of attributes, by their place in the list, as TypedArray. They do not
+ * change, and the functions that take a const one may be called from any thread at any time, but
+ * not while the table changes. What the values point to is the table's: once one of the
+ * hydroid_res_table_add_ functions has been called on it, whether it loaded or not, or the table is
+ * gone, only hydroid_res_typed_array_destroy may be called on the array. */
 typedef struct hydroid_res_typed_array hydroid_res_typed_array;
 
 /* The values of the `attr_count` attributes `attrs`, in any order, as
