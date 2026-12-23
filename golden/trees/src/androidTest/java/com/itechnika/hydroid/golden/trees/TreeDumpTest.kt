@@ -76,7 +76,8 @@ class TreeDumpTest {
     private val locales = listOf(
         "pt-PT", "pt-BR", "pt-AO", "pt-Latn-PT", "pt-Latn-BR", "en-US", "en-XA", "ar-XB", "ar-EG", "fr-CA",
         "sr-Latn", "sr-Latn-RS", "zh-Hant-TW", "zh-CN", "kok-Latn", "kok-Latn-IN", "kok-IN", "ko-KR", "es-419",
-        "es-MX", "ru-RU", "he-IL", "fil-PH", "nb-NO", "und", "und-KR", "qaa", "qaa-US", "cy,ar", "cy,fr,ar",
+        "es-MX", "ru-RU", "deu", "rus-RU", "por-BR", "por-PT", "twi-GH", "hbs", "swc", "tgl", "mol", "gom-Latn",
+        "aa-saaho", "aa-ET-saaho", "hy-arevmda", "hy-AM-arevmda", "he-IL", "fil-PH", "nb-NO", "und", "und-KR", "qaa", "qaa-US", "cy,ar", "cy,fr,ar",
         "fr,ar",
     )
     private val quantities = (0..130).toList() + listOf(
@@ -126,7 +127,12 @@ class TreeDumpTest {
                 if (style != null) put("elements", dumpElements(res, res.theme(style)!!))
             })
         })
-        val files = frameworkColorFiles(res)
+        val frameworkColors = frameworkColors(res)
+        val files = frameworkColors.filter { it.value.type == android.util.TypedValue.TYPE_STRING }.keys
+        // Its other colors, which those are of: the emulator has its own of some (pull_golden.py).
+        put("plain", JSONObject().apply {
+            for ((id, value) in frameworkColors) if (id !in files) put(res.getResourceName(id), hex(value.data))
+        })
         put("framework", JSONObject().apply {
             for ((name, style) in frameworkThemes) put(name, dumpColors(res, res.theme(style), files))
         })
@@ -140,9 +146,9 @@ class TreeDumpTest {
     private fun Resources.theme(style: Int?): Resources.Theme? =
         style?.let { newTheme().apply { if (it != 0) applyStyle(it, true) } }
 
-    /** The colors of the framework that are files, its private ones too. */
-    private fun frameworkColorFiles(res: Resources): List<Int> {
-        val out = mutableListOf<Int>()
+    /** The colors of the framework, its private ones too, with their values. */
+    private fun frameworkColors(res: Resources): Map<Int, android.util.TypedValue> {
+        val out = mutableMapOf<Int, android.util.TypedValue>()
         for (type in 1..0xff) {
             var missing = 0
             var entry = 0
@@ -157,13 +163,13 @@ class TreeDumpTest {
                 if (typeName != "color") break
                 val value = android.util.TypedValue()
                 if (runCatching { res.getValue(id, value, true) }.isFailure) continue
-                if (value.type == android.util.TypedValue.TYPE_STRING) out.add(id)
+                out[id] = value
             }
         }
-        return out.sortedBy { res.getResourceName(it) }
+        return out.toSortedMap(compareBy { res.getResourceName(it) })
     }
 
-    private fun dumpColors(res: Resources, theme: Resources.Theme?, ids: List<Int>) = JSONObject().apply {
+    private fun dumpColors(res: Resources, theme: Resources.Theme?, ids: Collection<Int>) = JSONObject().apply {
         // Android keeps a list it has read, and gives it the theme again when it is next asked for,
         // which is not always what it gave first: `first` has those.
         val first = JSONObject()

@@ -40,10 +40,12 @@ struct App {
   explicit App(const std::vector<std::pair<std::string, std::string>>& files) : resources(table) {
     framework.write("values/attrs.xml",
                     "<resources><attr name='color' format='color'/>"
+                    "<attr name='angle' format='float'/>"
                     "<attr name='alpha' format='float'/><attr name='lStar' format='float'/>"
                     "<attr name='state_focused' format='boolean'/>"
                     "<attr name='state_enabled' format='boolean'/>"
                     "<attr name='state_pressed' format='boolean'/>"
+                    "<public type='attr' name='angle' id='0x010101a0'/>"
                     "<public type='attr' name='color' id='0x010101a5'/>"
                     "<public type='attr' name='alpha' id='0x0101031f'/>"
                     "<public type='attr' name='lStar' id='0x01010647'/>"

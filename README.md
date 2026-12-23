@@ -275,10 +275,12 @@ into `golden/trees/data/`, which `GoldenTreeTest` compares hydroid with:
 - `default.json` and `night.json`: the `ColorStateList` and the color of each of the app's colors,
   under two themes, one of no style and none at all, and of each of the framework's `<selector>`s
   under seven of its themes and none; what `TypedArray` gives of the elements of
-  `xml/tree_views.xml`; and the fonts of each `<font-family>`. `color/lightness.xml` has 24 colors
-  at 22 values of `android:lStar` each.
+  `xml/tree_views.xml`; the framework's plain colors; and the fonts of each `<font-family>`.
+  `color/lightness.xml` has 24 colors at 22 values of `android:lStar` each.
 - `plurals.json`: the text of 166 quantities in each of over 600 locales, and that of plurals which
   have not every quantity.
+- `overlaid.txt`: the framework's resources that the emulator gives another value, as those of its
+  wallpaper. Of a color that is of one, the test compares the states alone.
 
 Android keeps a `ColorStateList` it has read, and applies the theme to it again whenever it is asked
 for. For a few files that is not what it first gave: a color the theme has no value for has the
@@ -460,7 +462,8 @@ them.
 Which numbers are one, two, few or many in a language is by ICU's rules, which Android has of
 CLDR. `src/core/PluralRulesTables.inc` holds those of cardinal numbers as functions, made from
 AOSP's `external/icu/icu4c/source/data/misc/plurals.txt`, at the commit of `android17-release` the
-script pins, which is of another repository than the rest:
+script pins, which is of another repository than the rest. With them are the codes that
+`metadata.txt`, beside it, has another language for, as `tw`, which is `ak`:
 
 ```sh
 python scripts/gen_plural_rules.py

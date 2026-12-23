@@ -111,7 +111,7 @@ def pull_overlaid(adb: list[str], out_dir: Path) -> None:
     """Writes to overlaid.txt the framework resources in the JSON of `out_dir` that an overlay (RRO)
     of the device gives another value than the framework has: those of the emulator's own look and of
     the colors of its wallpaper. Where Android gave the value of one, GoldenStyleTest wants the one
-    AOSP has for it."""
+    AOSP has for it, and GoldenTreeTest leaves the colors that are of one out."""
     named = set()
     for file in out_dir.glob("*.json"):
         text = file.read_text("utf-8").replace("\\/", "/")
@@ -169,6 +169,8 @@ def main() -> None:
         pull(adb, package, folder, out_dir)
     if args.app == "app":
         pull_overlaid(adb, folders["golden-styles"])
+    elif args.app == "trees":
+        pull_overlaid(adb, *folders.values())
 
 
 if __name__ == "__main__":

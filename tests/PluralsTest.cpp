@@ -93,8 +93,25 @@ TEST(PluralRules, AreOfTheRegionThenTheLanguage) {
 TEST(PluralRules, TakeTheMagnitude) {
   EXPECT_EQ(quantities("en", {-1, -2}), "1o");
   EXPECT_EQ(quantities("ru", {-1, -2, -5}), "1fm");
-  // 2147483648.
-  EXPECT_EQ(quantities("ru", {std::numeric_limits<int32_t>::min()}), "m");
+  // 2147483648 has no rule by its last digits in ICU, but by the number n (PluralRules.cpp).
+  EXPECT_EQ(quantities("ru", {std::numeric_limits<int32_t>::max()}), "m");
+  EXPECT_EQ(quantities("ru", {std::numeric_limits<int32_t>::min()}), "o");
+  EXPECT_EQ(quantities("ar", {std::numeric_limits<int32_t>::min()}), "m");
+}
+
+// Those of the code ICU has for the language.
+TEST(PluralRules, AreOfTheCanonicalLanguage) {
+  EXPECT_EQ(quantities("deu", {0, 1, 2}), "o1o");
+  EXPECT_EQ(quantities("rus-RU", {1, 2, 5}), "1fm");
+  EXPECT_EQ(quantities("tw", {0, 1, 2}), "11o");
+  EXPECT_EQ(quantities("por-BR", {0, 1, 2}), "11o");
+  EXPECT_EQ(quantities("por-PT", {0, 1, 2}), "o1o");
+  // Afar has no rules, and Saho does.
+  EXPECT_EQ(quantities("aa", {0, 1, 2}), "ooo");
+  EXPECT_EQ(quantities("aa-saaho", {0, 1, 2}), "o1o");
+  // Armenian does, and Western Armenian has none.
+  EXPECT_EQ(quantities("hy", {0, 1, 2}), "11o");
+  EXPECT_EQ(quantities("hy-arevmda", {0, 1, 2}), "ooo");
 }
 
 TEST(GetQuantityText, GivesTheTextOfTheQuantityOrOther) {
