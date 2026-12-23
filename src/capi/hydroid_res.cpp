@@ -31,7 +31,7 @@ namespace res = hydroid::res;
 
 struct hydroid_res_table {
   res::ResourceTable table;
-  std::string error;  // of the last addTo
+  std::string error;  // what the last addTo has to tell, even of a folder that loaded
 };
 
 struct hydroid_res_resources {
@@ -378,16 +378,20 @@ bool readOptions(const hydroid_res_load_options* given, hydroid_res_load_options
 // locale.
 std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
   std::ostringstream out;
+  // A stream that runs out of memory only stops writing, unless it is told to throw.
+  out.exceptions(std::ios_base::badbit);
   out.imbue(std::locale::classic());
   for (const res::Diagnostic& d : errors) out << d << '\n';
   return out.str();
 }
 
 // Loads the res/ folder at `folder` into `table` by `add`, which is given its path and where its
-// errors go: 1 if it loads, and 0, with why in `table->error`, if not.
+// errors go: 1 if it loads, and 0 if not, with why in `table->error`, which also has what `add`
+// tells of a folder that loads. Once `add` has loaded it, it is 1 whatever fails after.
 template <typename F>
 int addTo(hydroid_res_table* table, const char* folder, F&& add) {
   table->error.clear();
+  bool loaded = false;
   try {
     // A path that is not UTF-8 names no folder: u8path throws on it on Windows, and elsewhere
     // takes its bytes as they are, which is a folder of its own.
@@ -399,17 +403,17 @@ int addTo(hydroid_res_table* table, const char* folder, F&& add) {
       return 0;
     }
     std::vector<res::Diagnostic> errors;
-    if (add(path, &errors)) return 1;
-    table->error = describeErrors(errors);
-    return 0;
+    loaded = add(path, &errors);
+    if (!errors.empty()) table->error = describeErrors(errors);
   } catch (...) {
-    // Out of memory, so the error may not fit either; one that does says so.
+    // Out of memory, for the load or for the text of what it tells, so the error may not fit either;
+    // one that does says so.
     try {
       table->error = "out of memory\n";
     } catch (...) {
     }
-    return 0;
   }
+  return loaded ? 1 : 0;
 }
 
 }  // namespace

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -279,6 +280,77 @@ TEST(CApi, SaysWhyAPackageFailed) {
   const std::string missing = (dir.path() / "missing").u8string();
   EXPECT_EQ(hydroid_res_table_add_package(c.table, missing.c_str(), "com.other", 0x7e), 0);
   EXPECT_NE(std::string(hydroid_res_table_error(c.table)), "");
+}
+
+// A folder that loads can have something to tell too, given in the form of the errors: its strings
+// too large for an APK (#394). So only what the function returns says whether it loaded.
+TEST(CApi, TellsOfStringsTooLargeThoughItLoads) {
+  const std::string more(32768, 'b');
+  TempDir dir;
+  dir.write("large/values/v.xml", "<resources>\n<string name='s'>" + more +
+                                      "</string>\n<bool name='" + more +
+                                      "'>true</bool></resources>");
+  dir.write("small/values/v.xml", "<resources><string name='s'>x</string></resources>");
+  const std::string large = (dir.path() / "large").u8string();
+  const std::string small = (dir.path() / "small").u8string();
+
+  ResourceTable table;
+  std::vector<Diagnostic> notices;
+  ASSERT_TRUE(
+      table.addPackage(std::filesystem::u8path(large), "com.example", kAppPackageId, &notices));
+  ASSERT_EQ(notices.size(), 2u);
+  std::ostringstream expected;
+  for (const Diagnostic& d : notices) expected << d << '\n';
+  EXPECT_NE(
+      expected.str().find("v.xml:2: string too large to encode using UTF-8 written instead as "
+                          "'STRING_TOO_LARGE'"),
+      std::string::npos)
+      << expected.str();
+
+  struct Add {
+    const char* function;
+    const char* name;  // that of the string
+    int (*add)(hydroid_res_table* to, const char* folder);
+  };
+  const Add adds[] = {
+      {"add_package", "com.example:string/s",
+       [](hydroid_res_table* to, const char* folder) {
+         return hydroid_res_table_add_package(to, folder, "com.example", 0x7f);
+       }},
+      {"add_package_with_flags", "com.example:string/s",
+       [](hydroid_res_table* to, const char* folder) {
+         return hydroid_res_table_add_package_with_flags(to, folder, "com.example", 0x7f,
+                                                         "a.b=true");
+       }},
+      {"add_package_with_options", "com.example:string/s",
+       [](hydroid_res_table* to, const char* folder) {
+         return hydroid_res_table_add_package_with_options(to, folder, "com.example", 0x7f,
+                                                           nullptr);
+       }},
+      {"add_framework", "android:string/s", hydroid_res_table_add_framework},
+  };
+  for (const Add& a : adds) {
+    SCOPED_TRACE(a.function);
+    CTable c;
+    EXPECT_EQ(a.add(c.table, large.c_str()), 1);
+    EXPECT_EQ(hydroid_res_table_error(c.table), expected.str());
+    const uint32_t id = hydroid_res_table_find(c.table, a.name, nullptr);
+    ASSERT_NE(id, 0u);
+    {
+      const CResources r(c.table);
+      hydroid_res_value v{};
+      ASSERT_EQ(hydroid_res_resources_value(r.resources, id, &v, nullptr), 1);
+      EXPECT_EQ(text(v), "STRING_TOO_LARGE");
+    }
+
+    // It is of the last call alone, whether that fails or loads with nothing to tell.
+    EXPECT_EQ(a.add(c.table, large.c_str()), 0);
+    const std::string again = hydroid_res_table_error(c.table);
+    EXPECT_NE(again.find("already loaded"), std::string::npos) << again;
+    EXPECT_EQ(again.find("STRING_TOO_LARGE"), std::string::npos) << again;
+    EXPECT_EQ(hydroid_res_table_add_package(c.table, small.c_str(), "com.other", 0x7e), 1);
+    EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  }
 }
 
 // The flags the folder names are those of the text, and it does not load without them (#309).

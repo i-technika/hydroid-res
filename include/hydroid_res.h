@@ -44,17 +44,18 @@ HYDROID_RES_API void hydroid_res_table_destroy(hydroid_res_table* table);
 
 /* Loads the res/ folder at `res` as the package `name` with the id `id` (0x7f for an app), after
  * those already loaded, as ResourceTable::addPackage does. 1 if it loaded; 0 if not, or if memory
- * ran out, and the table holds what it held, with the reasons in hydroid_res_table_error. Either
- * way, the strings and the XML nodes read from the table before are gone. */
+ * ran out, and the table holds what it held. Only the 1 or 0 says which: hydroid_res_table_error
+ * has the reasons it did not load, but what there is to tell of one that did too. Either way, the
+ * strings and the XML nodes read from the table before are gone. */
 HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, const char* res,
                                                   const char* name, uint8_t id);
 
 /* As hydroid_res_table_add_package, which fails on a folder that names a feature flag
  * (android:featureFlag=""), with the flags it may name and whether each is on: `flags` is the text
  * aapt2 takes after --feature-flags, "a.b=true,c.d=false", as parseFeatureFlags
- * (hydroid/res/ResourceTable.h) reads it. NULL or "" gives none. A text aapt2 refuses fails, with
- * why in hydroid_res_table_error, as "a.b=yes" does, or a comma at the end. Three things are not as
- * in aapt2:
+ * (hydroid/res/ResourceTable.h) reads it. NULL or "" gives none. Here too only the 1 or 0 says
+ * whether it loaded, not hydroid_res_table_error. A text aapt2 refuses fails, with why in that, as
+ * "a.b=yes" does, or a comma at the end. Three things are not as in aapt2:
  *   - "a.b=true" is as "a.b:ro=true". aapt2 leaves a flag without :ro to the app as it runs, and
  *     keeps what names it, but fails where an item of a style or an array names it.
  *   - A flag with no value, "a.b", is as one not given: an error where the folder names it.
@@ -79,7 +80,8 @@ typedef struct hydroid_res_load_options {
   int32_t min_sdk;
 } hydroid_res_load_options;
 
-/* As hydroid_res_table_add_package, with `options`, which may be NULL for none. */
+/* As hydroid_res_table_add_package, with `options`, which may be NULL for none. Here too only the 1
+ * or 0 says whether it loaded, not hydroid_res_table_error. */
 HYDROID_RES_API int hydroid_res_table_add_package_with_options(
     hydroid_res_table* table, const char* res, const char* name, uint8_t id,
     const hydroid_res_load_options* options);
@@ -87,14 +89,22 @@ HYDROID_RES_API int hydroid_res_table_add_package_with_options(
 /* Loads the res/ folder of the Android framework at `res`, as ResourceTable::addFramework does: the
  * package android with the id 1, which the packages loaded after it may name. A folder with no
  * resources fails, as framework/ in place of framework/res. In all else it is as
- * hydroid_res_table_add_package. */
+ * hydroid_res_table_add_package: only the 1 or 0 says whether it loaded, not
+ * hydroid_res_table_error. */
 HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, const char* res);
 
-/* Why the last of the hydroid_res_table_add_ functions to be called failed: one problem after
- * another, each ended with '\n', as "file:line: message", or "file: message" or "message"
- * where it has no line or no file. A message may run on to more lines, as that of an unescaped
- * apostrophe, which has the string on the next. "" if it loaded, or none was called. The string is
- * the table's, and stays until the next of these calls. */
+/* What the last of the hydroid_res_table_add_ functions to be called has to tell. If it failed,
+ * that is why. If it loaded, it is each string too large for an APK, which is STRING_TOO_LARGE in
+ * the table (Diagnostic in hydroid/res/ResourceTable.h). So this does not say whether it loaded,
+ * which only the 1 or 0 of that function does: "" is that there is nothing to tell, or that none
+ * was called.
+ *
+ * It is one problem after another, each ended with '\n', as "file:line: message", or
+ * "file: message" or "message" where it has no line or no file. A message may run on to more lines,
+ * as that of an unescaped apostrophe, which has the string on the next. Where memory ran out, it is
+ * "out of memory\n" alone, and that can come with a 1 too: the package loaded, and there was no
+ * memory for the text of what there is to tell. The string is the table's, and stays until the next
+ * of these calls. */
 HYDROID_RES_API const char* hydroid_res_table_error(const hydroid_res_table* table);
 
 /* The id of the resource `name`, "com.example:string/app_name", "@com.example:string/app_name",
