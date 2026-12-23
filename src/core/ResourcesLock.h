@@ -43,6 +43,10 @@ class ResourcesLock {
 
   // AssetManager2::GetBag: nullptr if there is no value of `id` for the configuration, if it is no
   // bag, or if a parent has none. It goes when the generation, or the serial, changes.
+  // Of a style whose parent's parent has none, GetBag says so the first time only. That look leaves
+  // behind the ids it went through (cached_bag_resid_stacks_), so the next takes the parent for one
+  // of a circle, and gives the style's own items alone. What a style has would then hang on how
+  // often it was asked for, so here it is nullptr every time.
   const StyleBag* bag(ResId id) const;
 
   // AssetManager2::ResolveReference: what `reference`, a Reference, leads to. If that is nothing,

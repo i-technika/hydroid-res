@@ -226,6 +226,23 @@ TEST(Theme, IsMadeAgainForAnotherConfiguration) {
   EXPECT_EQ(app.attr(theme, "c"), "none");
 }
 
+// Android gives such a style its own items from the second look on (ResourcesLock::bag).
+TEST(Theme, HasNothingOfAStyleWhoseParentsParentIsNotThereHoweverOftenAsked) {
+  App app(
+      "<attr name='a'/><style name='Leaf' parent='Middle'><item name='a'>1</item></style>"
+      "<style name='Middle' parent='Top'><item name='a'>2</item></style>",
+      "<style name='Top'><item name='a'>3</item></style>");
+  const ResId leaf = app.id("style/Leaf");
+  Theme theme(app.resources);
+  for (int i = 0; i < 3; i++) {
+    EXPECT_FALSE(theme.applyStyle(leaf, true)) << i;
+    EXPECT_EQ(app.attr(theme, "a"), "none") << i;
+    EXPECT_EQ(app.obtain(theme, nullptr, {"a"}, 0, leaf), Strings{"@null"}) << i;
+  }
+  app.turn("land");
+  EXPECT_EQ(app.attr(theme, "a"), "1");
+}
+
 TEST(Theme, IsMadeAgainWithTheForceOfEachStyle) {
   App app(
       "<attr name='a'/><style name='Under'><item name='a'>1</item></style>"
