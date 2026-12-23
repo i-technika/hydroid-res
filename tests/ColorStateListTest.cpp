@@ -203,18 +203,18 @@ TEST(ColorStateList, IsNoneWhereAndroidThrows) {
       {{"values/v.xml",
         "<resources><color name='plain'>#123</color><color name='alias'>@color/list</color>"
         "<integer name='n'>5</integer><bool name='yes'>true</bool><string name='s'>#123</string>"
-        "<drawable name='d'>#456</drawable></resources>"},
+        "<drawable name='d'>#456</drawable><dimen name='w'>1dp</dimen></resources>"},
        {"color/list.xml", selector("<item android:color='#abc'/>")},
        {"color/itself.xml", selector("<item android:color='@color/other'/>")},
        {"color/other.xml", selector("<item android:color='#111'/>"
                                     "<item android:color='@color/itself'/>")},
        {"color/gradient.xml", "<gradient/>"},
-       {"color/text.xml", selector("<item android:color='text'/>")},
+       {"color/size.xml", selector("<item android:color='@dimen/w'/>")},
        {"color/alpha.xml", selector("<item android:color='#111' android:alpha='@string/s'/>")},
        {"color/string.xml", selector("<item android:color='@string/s'/>")},
        {"color/empty.xml", selector("")},
        {"drawable/p.png", ""}});
-  for (const char* name : {"color/itself", "color/other", "color/gradient", "color/text",
+  for (const char* name : {"color/itself", "color/other", "color/gradient", "color/size",
                            "color/alpha", "color/string", "string/s", "drawable/p"}) {
     EXPECT_FALSE(getColorStateList(app.resources, app.id(name))) << name;
     EXPECT_FALSE(getColor(app.resources, app.id(name))) << name;
