@@ -1,7 +1,8 @@
 # Fails unless hydroid-rc xmltree prints the XML files of a folder as `aapt2 dump xmltree` does, all
-# of them or those --file names, and ends with an error for one that is not there. RC is hydroid-rc,
-# RES golden/table/res, FRAMEWORK framework/res, GOLDEN what aapt2 prints of the first and DIR a
-# folder of the build tree to write in, all from tests/CMakeLists.txt.
+# of them or those --file names, and ends with an error for one that is not there, and for
+# --min-sdk with the package android (#384). RC is hydroid-rc, RES golden/table/res, FRAMEWORK
+# framework/res, GOLDEN what aapt2 prints of the first and DIR a folder of the build tree to write
+# in, all from tests/CMakeLists.txt.
 
 function(run expected_result)
   execute_process(COMMAND "${RC}" xmltree ${ARGN}
@@ -39,6 +40,18 @@ if(NOT err MATCHES "error: no XML file res/xml/b.xml")
   message(FATAL_ERROR "hydroid-rc xmltree ends with no word of the file:\n${err}")
 endif()
 run(1 "${DIR}" --min-sdk x)
+# The package android has a minSdkVersion of its own, over 29, and takes no other.
+run(0 "${DIR}" android)
+if(NOT out STREQUAL "# res/drawable/g.xml\nE: gradient (line=1)\n# res/xml/a.xml\n${a}")
+  message(FATAL_ERROR "hydroid-rc xmltree android prints:\n${out}")
+endif()
+foreach(args IN ITEMS "--min-sdk;21;android" "android;--min-sdk;21")
+  run(1 "${DIR}" ${args})
+  if(NOT err MATCHES "error: the package android is loaded with its own minSdkVersion"
+      OR NOT out STREQUAL "")
+    message(FATAL_ERROR "hydroid-rc xmltree ${args} prints:\n${out}${err}")
+  endif()
+endforeach()
 run(2 "${DIR}" --file)
 message(STATUS "hydroid-rc prints XML trees")
 file(REMOVE_RECURSE "${DIR}")

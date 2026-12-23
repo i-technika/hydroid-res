@@ -426,6 +426,8 @@ The C API has them from `hydroid_res_resources_xml`, `hydroid_res_theme_color`,
 
 An app whose `minSdkVersion` is 30 or higher gives it as `LoadOptions::minSdk`. For a lower one, or
 none, aapt2 writes `android:angle="0"` into a `<gradient>` that has no angle, and so does hydroid.
+The framework is loaded with one of its own, so `hydroid-rc xmltree` takes no `--min-sdk` for the
+package `android`.
 
 ## Feature flags
 
