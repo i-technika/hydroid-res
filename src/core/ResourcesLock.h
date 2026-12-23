@@ -35,10 +35,14 @@ class ResourcesLock {
  public:
   explicit ResourcesLock(const Resources& resources);
 
+  // A number of what `resources` holds now, a table and its configuration, that no other
+  // Resources has or had. It moves with that, so an assignment to `resources`, or a swap, changes
+  // it, where the generation, which each counts from 0, may be the same.
+  uint64_t serial() const;
   uint32_t generation() const;
 
   // AssetManager2::GetBag: nullptr if there is no value of `id` for the configuration, if it is no
-  // bag, or if a parent has none. It goes when the generation changes.
+  // bag, or if a parent has none. It goes when the generation, or the serial, changes.
   const StyleBag* bag(ResId id) const;
 
   // AssetManager2::ResolveReference: what `reference`, a Reference, leads to. If that is nothing,

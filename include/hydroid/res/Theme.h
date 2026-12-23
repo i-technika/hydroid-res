@@ -25,14 +25,16 @@ namespace hydroid::res {
 //
 // A style has the items of its parents too, its own before those of its parent. The parent of a
 // style, the configuration and each value are those of the Resources the theme is of: when that
-// one's generation changes, the next call makes the theme again of the same styles, in their order,
-// as Android's Theme.rebase does.
+// one's generation changes, or another Resources is assigned to it, the next call makes the theme
+// again of the same styles, in their order, as Android's Theme.rebase does.
 //
 // A const member may be called from any thread at any time, as those of Resources may, but not
-// while the theme itself changes (applyStyle, clear, an assignment) or the table does.
+// while the theme itself changes (applyStyle, clear, an assignment), the table does, or another
+// Resources is assigned to its own.
 class Theme {
  public:
-  // Of `resources`, which must outlive this and stay where it is, with no style.
+  // Of `resources`, which must outlive this and stay where it is, with no style. The table of one
+  // that is assigned another need not outlive the assignment.
   HYDROID_RES_API explicit Theme(const Resources& resources);
   HYDROID_RES_API ~Theme();
   // The same styles, of the same Resources: Theme.setTo.

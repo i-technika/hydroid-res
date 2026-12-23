@@ -246,6 +246,42 @@ TEST(Theme, IsMadeAgainWhenTheTableChanges) {
   EXPECT_EQ(app.attr(theme, "a"), "text");
 }
 
+// Each Resources counts its generations from 0, so that of the one assigned may be the same.
+TEST(Theme, IsMadeAgainWhenItsResourcesIsAssignedAnother) {
+  const auto xml = [](const std::string& text) {
+    return "<attr name='a'/><style name='S'><item name='a'>" + text + "</item></style>";
+  };
+  const App two(xml("two"));
+  for (const bool gone : {false, true}) {
+    auto one = std::make_unique<App>(xml("one"));
+    const ResId attr = one->id("attr/a");
+    Resources resources(one->table);
+    Theme theme(resources);
+    EXPECT_TRUE(theme.applyStyle(one->id("style/S"), true));
+    EXPECT_EQ(one->show(theme.attr(attr)), "one");
+    resources = Resources(two.table);
+    if (gone) one.reset();
+    EXPECT_EQ(two.show(theme.attr(attr)), "two") << gone;
+    const TypedArray array = obtainStyledAttributes(theme, nullptr, {attr});
+    EXPECT_EQ(array.getString(0), "two") << gone;
+  }
+
+  // Of two that are swapped, each has a moment with nothing in it.
+  const App one(xml("one"));
+  const ResId attr = one.id("attr/a");
+  Resources first(one.table);
+  Resources second(two.table);
+  Theme ofFirst(first);
+  Theme ofSecond(second);
+  EXPECT_TRUE(ofFirst.applyStyle(one.id("style/S"), true));
+  EXPECT_TRUE(ofSecond.applyStyle(two.id("style/S"), true));
+  EXPECT_EQ(one.show(ofFirst.attr(attr)), "one");
+  EXPECT_EQ(two.show(ofSecond.attr(attr)), "two");
+  std::swap(first, second);
+  EXPECT_EQ(two.show(ofFirst.attr(attr)), "two");
+  EXPECT_EQ(one.show(ofSecond.attr(attr)), "one");
+}
+
 TEST(Theme, AppliesOnlyAStyle) {
   const App app(
       "<attr name='a'/><style name='S'><item name='a'>1</item></style>"

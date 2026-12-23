@@ -37,15 +37,17 @@ struct Theme::Impl {
     items.swap(merged);
   }
 
-  // Makes the items again of the styles, if they are not of the generation `lock` holds.
+  // Makes the items again of the styles, if they are not of what `lock` holds, at its generation.
+  // The old ones are not looked at: the table they point into may be gone.
   void sync(const ResourcesLock& lock) {
-    if (generation == lock.generation()) return;
+    if (serial == lock.serial() && generation == lock.generation()) return;
     generation.reset();
     items.clear();
     for (const Applied& style : styles) {
       const StyleBag* bag = lock.bag(style.id);
       if (bag != nullptr && bag->isStyle) add(*bag, style.force);
     }
+    serial = lock.serial();
     generation = lock.generation();
   }
 
@@ -100,9 +102,10 @@ struct Theme::Impl {
 
   const Resources* resources;
   std::vector<Applied> styles;
-  // Made of `styles` for `generation`, by const members too: guarded by a ResourcesLock of
-  // `resources`, as all else here is.
+  // Made of `styles` for `serial` and `generation`, by const members too: guarded by a
+  // ResourcesLock of `resources`, as all else here is.
   std::vector<StyleBag::Item> items;  // in the order of their attributes
+  uint64_t serial = 0;
   std::optional<uint32_t> generation;
 };
 
