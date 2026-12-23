@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The themes and styles StyleDumpTest dumps, and the attributes of its views (xml/golden_views.xml).
+     xml/golden_land and style/Overlay.Land have a value in landscape alone, so that elsewhere a
+     reference to one leads to nothing. The attributes come after golden_attr by name, which keeps its
+     id. -->
+<resources>
+    <attr name="golden_bool" format="boolean" />
+    <attr name="golden_broken" format="reference" />
+    <attr name="golden_chain" format="dimension|reference" />
+    <attr name="golden_color" format="color|reference" />
+    <attr name="golden_dimen" format="dimension|reference" />
+    <attr name="golden_every" />
+    <attr name="golden_float" format="float" />
+    <attr name="golden_fraction" format="fraction" />
+    <attr name="golden_int" format="integer" />
+    <attr name="golden_missing" format="reference" />
+    <attr name="golden_null" format="reference" />
+    <attr name="golden_string" format="string" />
+    <attr name="golden_style" format="reference" />
+
+    <!-- Not in the order of their ids, which the APK's styleable has them in. -->
+    <declare-styleable name="GoldenView">
+        <attr name="golden_string" />
+        <attr name="golden_bool" />
+        <attr name="golden_broken" />
+        <attr name="golden_color" />
+        <attr name="golden_dimen" />
+        <attr name="golden_every" />
+        <attr name="golden_float" />
+        <attr name="golden_fraction" />
+        <attr name="golden_int" />
+        <attr name="golden_null" />
+        <attr name="golden_attr" />
+        <attr name="android:textColor" />
+        <attr name="android:text" />
+    </declare-styleable>
+
+    <string name="styled_text">1<b>2</b></string>
+
+    <style name="Theme.Golden" parent="@android:style/Theme.Material.Light">
+        <item name="golden_attr">@color/accent_alias</item>
+        <item name="golden_broken">@xml/golden_land</item>
+        <item name="golden_chain">@dimen/margin</item>
+        <item name="golden_color">?android:attr/colorAccent</item>
+        <item name="golden_dimen">?attr/golden_chain</item>
+        <item name="golden_null">@null</item>
+        <item name="golden_string">@string/greeting</item>
+        <item name="golden_style">@style/Golden.View</item>
+        <item name="android:buttonStyle">@style/Golden.Button</item>
+        <item name="android:textColorPrimary">?attr/golden_attr</item>
+    </style>
+    <style name="Overlay.Golden" parent="">
+        <item name="golden_attr">#fff</item>
+        <item name="golden_broken">@null</item>
+        <item name="golden_int">7</item>
+        <item name="golden_null">@color/accent</item>
+        <item name="golden_string">overlay</item>
+        <item name="android:textColorPrimary">#8123</item>
+    </style>
+
+    <style name="Golden.Button" parent="@android:style/Widget.Material.Button">
+        <item name="android:background">@null</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:textColor">?attr/golden_attr</item>
+    </style>
+
+    <!-- What golden_style is: a default style, over a parent. -->
+    <style name="Golden" parent="">
+        <item name="golden_color">?attr/golden_attr</item>
+        <item name="golden_int">0x10</item>
+        <item name="golden_string">base</item>
+    </style>
+    <style name="Golden.View">
+        <item name="golden_bool">true</item>
+        <item name="golden_broken">@xml/golden_land</item>
+        <item name="golden_dimen">2.5sp</item>
+        <item name="golden_every">@empty</item>
+        <item name="golden_fraction">50%p</item>
+        <item name="golden_string">view</item>
+    </style>
+    <!-- The style of the code, for a theme without golden_style. -->
+    <style name="Golden.Default" parent="">
+        <item name="golden_float">1.5</item>
+        <item name="golden_string">@string/styled_text</item>
+    </style>
+    <!-- What style="" names. -->
+    <style name="Golden.Set" parent="">
+        <item name="golden_broken">?attr/golden_broken</item>
+        <item name="golden_color">@null</item>
+        <item name="golden_dimen">?attr/golden_missing</item>
+        <item name="golden_int">42</item>
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+    </style>
+</resources>

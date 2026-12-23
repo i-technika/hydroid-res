@@ -12,6 +12,7 @@ add_executable(hydroid-res-tests
   GoldenLocaleConfigTest.cpp
   GoldenMatchTest.cpp
   GoldenNoLocaleTest.cpp
+  GoldenStyleTest.cpp
   PathUtf8Test.cpp
   PublicHeaderTest.cpp
   ResourceTableTest.cpp
@@ -46,6 +47,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_GOLDEN_LOCALECONFIG_GRADLE="${PROJECT_SOURCE_DIR}/golden/localeconfig/build.gradle.kts"
   HYDROID_GOLDEN_NOLOCALE_DIR="${PROJECT_SOURCE_DIR}/golden/nolocale/data"
   HYDROID_GOLDEN_NOLOCALE_GRADLE="${PROJECT_SOURCE_DIR}/golden/nolocale/build.gradle.kts"
+  HYDROID_GOLDEN_STYLES_DIR="${PROJECT_SOURCE_DIR}/golden/styles/data"
   HYDROID_LOCALE_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_locale_data.py"
   HYDROID_LOCALE_TABLES="${PROJECT_SOURCE_DIR}/src/core/LocaleDataTables.inc"
   HYDROID_LOCALECONFIG_RES_DIR="${PROJECT_SOURCE_DIR}/golden/localeconfig/src/main/res"

@@ -523,22 +523,24 @@ struct Resources::Impl {
       circular = std::any_of(chain.begin(), chain.end(), [&](const Link& l) { return l.id == at; });
       if (circular) break;
     }
-    StyleBag made;
+    std::vector<StyleBag::Item> unkept;  // of a parent that is not
+    const std::vector<StyleBag::Item>* inherited = parent != nullptr ? &parent->items : &unkept;
     for (auto link = chain.rbegin(); link != chain.rend(); ++link) {
       StyleBag next;
       next.isStyle = link->value->kind() == ValueKind::Style;
       if (next.isStyle) {
         const Package* package = table.package(packageId(link->id));
-        next.items = mergeStyle(package->styles[link->value->index()], link->id, package,
-                                parent != nullptr ? parent->items : std::vector<StyleBag::Item>());
+        next.items =
+            mergeStyle(package->styles[link->value->index()], link->id, package, *inherited);
       }
       // What a circle gives a style hangs on where it is entered, so only the one asked for is
       // kept.
       if (circular && link->id != id) {
-        made = std::move(next);
-        parent = &made;
+        unkept = std::move(next.items);
+        inherited = &unkept;
       } else {
         parent = &bags.emplace(link->id, std::move(next)).first->second;
+        inherited = &parent->items;
       }
     }
     return parent;

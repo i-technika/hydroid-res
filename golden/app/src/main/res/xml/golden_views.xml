@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Elements whose attributes StyleDumpTest reads as a view does, under the name of each, and
+     GoldenStyleTest from this file. -->
+<views xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <Nothing />
+    <Literals
+        android:text="written"
+        android:textColor="?attr/golden_attr"
+        app:golden_bool="false"
+        app:golden_color="#8f00"
+        app:golden_dimen="0.3dp"
+        app:golden_every="16dp"
+        app:golden_float="-2.5"
+        app:golden_fraction="25%"
+        app:golden_int="0xffffffff"
+        app:golden_string="12" />
+    <References
+        android:text="@string/greeting"
+        android:textColor="@android:color/primary_text_dark"
+        app:golden_color="@color/accent_alias_alias"
+        app:golden_dimen="?attr/golden_dimen"
+        app:golden_every="@string/styled_text"
+        app:golden_string="@string/app_name" />
+    <Styled
+        style="@style/Golden.Set"
+        app:golden_every="@style/Golden.Set"
+        app:golden_string="true" />
+    <StyledByTheme
+        style="?attr/golden_style"
+        app:golden_every="@android:id/text1"
+        app:golden_int="@null" />
+    <StyledByNothing
+        style="?attr/golden_missing"
+        app:golden_every="@drawable/fw_density" />
+    <Nulls
+        android:text="@null"
+        app:golden_bool="@empty"
+        app:golden_color="@null"
+        app:golden_every="@null"
+        app:golden_string="@empty" />
+    <Broken
+        app:golden_broken="@xml/golden_land"
+        app:golden_color="?attr/golden_missing"
+        app:golden_every="?attr/golden_broken"
+        app:golden_null="?attr/golden_null" />
+    <Int1 app:golden_every="1" app:golden_string="1" />
+    <IntHex app:golden_every="#ff8" app:golden_string="0x1F" />
+    <IntHash app:golden_every="true" app:golden_string="-#10" />
+    <IntOctal app:golden_every="1.5" app:golden_string="010" />
+    <IntNotOctal app:golden_every="50%" app:golden_string="08" />
+    <IntTwoSigns app:golden_every="0.4px" app:golden_string="--12" />
+    <IntTooLarge app:golden_every="-0.4px" app:golden_string="2147483648" />
+    <FloatSuffix app:golden_every="-2.5dp" app:golden_string="1.5f" />
+    <FloatExponent app:golden_every="-1" app:golden_string="1e2" />
+    <BoolUpper app:golden_every="0" app:golden_string="TRUE" />
+    <BoolMixed app:golden_every="false" app:golden_string="True" />
+</views>

@@ -3,6 +3,7 @@ package com.itechnika.hydroid.golden
 import android.app.GrammaticalInflectionManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
 import android.os.SystemClock
@@ -29,8 +30,15 @@ class GoldenDumpTest {
     private val languages = listOf("ko-KR", "en-US", "ja-JP")  // ja has no resources
     private val smallestWidths = listOf(320, 600, 720)
 
-    // Types the dump covers; later steps add style, array, plurals and layout.
+    // Types the dump covers; later steps add array, plurals and layout. Styles are in StyleDumpTest.
     private val types = listOf("string", "color", "dimen", "fraction", "integer", "bool", "drawable")
+
+    // The themes the colors that are attributes are resolved in, of a light and a dark parent.
+    private val themes = listOf(
+        "Theme.Golden" to R.style.Theme_Golden,
+        "android:Theme.Material" to android.R.style.Theme_Material,
+        "android:Theme.Material.Light" to android.R.style.Theme_Material_Light,
+    )
 
     // Bases for Resources.getFraction: "%" scales the first, "%p" the second.
     private val fractionBase = 360
@@ -297,58 +305,37 @@ class GoldenDumpTest {
                 })
             }
         }
-        // What the resources were resolved for, which is not quite what was asked: of several
-        // locales Android puts the one it reads the resources in first.
-        val used = res.configuration
         return JSONObject().apply {
-            put("condition", JSONObject().apply {
-                put("densityDpi", used.densityDpi)
-                put("locale", config.locales.get(0).toLanguageTag())
-                put("night", (used.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
-                put("orientation", if (used.orientation == Configuration.ORIENTATION_LANDSCAPE) "land" else "port")
-                put("smallestWidthDp", used.smallestScreenWidthDp)
-                put("screenWidthDp", used.screenWidthDp)
-                put("screenHeightDp", used.screenHeightDp)
-                put("sdkInt", android.os.Build.VERSION.SDK_INT)
-                // major * 100000 + minor, so 37.0 and 37.1 differ; only there from API 36.
-                if (android.os.Build.VERSION.SDK_INT >= 36) {
-                    put("sdkIntFull", android.os.Build.VERSION.SDK_INT_FULL)
-                }
-                // The locales that were asked for, and the whole Configuration of the resources, as
-                // android.content.res.Configuration holds it, with the size of the display that
-                // ResourcesImpl gives the native side as the screen in pixels.
-                put("requestedLocales", config.locales.toLanguageTags())
-                put("configuration", JSONObject().apply {
-                    put("locales", used.locales.toLanguageTags())
-                    put("mcc", used.mcc)
-                    put("mnc", used.mnc)
-                    put("grammaticalGender", used.grammaticalGender)
-                    put("screenLayout", used.screenLayout)
-                    put("smallestScreenWidthDp", used.smallestScreenWidthDp)
-                    put("screenWidthDp", used.screenWidthDp)
-                    put("screenHeightDp", used.screenHeightDp)
-                    put("colorMode", used.colorMode)
-                    put("orientation", used.orientation)
-                    put("uiMode", used.uiMode)
-                    put("densityDpi", used.densityDpi)
-                    put("touchscreen", used.touchscreen)
-                    put("keyboardHidden", used.keyboardHidden)
-                    put("hardKeyboardHidden", used.hardKeyboardHidden)
-                    put("keyboard", used.keyboard)
-                    put("navigationHidden", used.navigationHidden)
-                    put("navigation", used.navigation)
-                    put("widthPixels", res.displayMetrics.widthPixels)
-                    put("heightPixels", res.displayMetrics.heightPixels)
-                })
-            })
-            // What getDimension multiplied by. xdpi comes from the physical display, not densityDpi.
-            put("metrics", JSONObject().apply {
-                put("density", res.displayMetrics.density.toDouble())
-                put("scaledDensity", res.displayMetrics.scaledDensity.toDouble())
-                put("xdpi", res.displayMetrics.xdpi.toDouble())
-                put("fontScale", res.configuration.fontScale.toDouble())
-            })
+            put("condition", conditionJson(res, config))
+            put("metrics", metricsJson(res))
             put("values", values)
+            put("themes", JSONObject().apply {
+                for ((name, style) in themes) put(name, attrColors(res, style))
+            })
         }
+    }
+
+    /**
+     * What each color that is an attribute, ?attr/x, is in the theme `style`, or null where that has
+     * no such attribute: what a view gets of it, which looks the attribute up in its theme (#41).
+     */
+    private fun attrColors(res: Resources, style: Int): JSONObject {
+        val theme = res.newTheme().apply { applyStyle(style, true) }
+        val out = JSONObject()
+        for (field in R.color::class.java.fields.sortedBy { it.name }) {
+            val tv = TypedValue()
+            res.getValue(field.getInt(null), tv, true)
+            if (tv.type != TypedValue.TYPE_ATTRIBUTE) continue
+            val resolved = TypedValue()
+            out.put("color/${field.name}", if (theme.resolveAttribute(tv.data, resolved, true)) {
+                JSONObject().apply {
+                    put("type", resolved.type)
+                    put("data", resolved.data)
+                }
+            } else {
+                JSONObject.NULL
+            })
+        }
+        return out
     }
 }

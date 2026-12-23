@@ -19,6 +19,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Keep the resources with no value in values/, which lead to nothing on most devices.
+    androidResources { additionalParameters += "--no-resource-removal" }
     // Keep every resource, even unused ones: the golden dump walks all of R.
     buildTypes {
         debug { isMinifyEnabled = false }

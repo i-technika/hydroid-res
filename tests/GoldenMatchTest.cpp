@@ -3,7 +3,8 @@
 // framework, against the one Android resolved on the emulator, and the locale it reads the
 // resources in. The pick_ strings of the app's values*/match.xml say which folder they are in, so
 // a value picked from another folder shows as its name. The fw_ resources of its
-// values*/framework.xml lead to what is in the framework.
+// values*/framework.xml lead to what is in the framework. The colors that are attributes are also
+// checked as a view sees them, looked up in a theme (#41).
 
 #include <gtest/gtest.h>
 
@@ -21,6 +22,7 @@
 #include "TempDir.h"
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/Resources.h"
+#include "hydroid/res/Theme.h"
 
 namespace hydroid::res {
 namespace {
@@ -57,15 +59,17 @@ struct Resolved {
   std::string text;
 };
 
-// The value `resources` picks of `id`, with its references followed, as the golden app has it of
-// Resources.getValue(id, value, true). A reference to an attribute, which takes a theme to follow,
-// Android gives as TYPE_ATTRIBUTE and the id of the attribute, and hydroid as an AttrRef of it.
-std::optional<Resolved> resolve(const Resources& resources, ResId id) {
-  const std::optional<ResolvedValue> found = resources.getValue(id);
+// What Resources::getValue or Theme::attr found, as the golden app has it of
+// Resources.getValue(id, value, true) or Theme.resolveAttribute. A reference to an attribute, which
+// takes a theme to follow, Android gives as TYPE_ATTRIBUTE and the id of the attribute, and hydroid
+// as an AttrRef of it.
+std::optional<Resolved> resolve(const std::optional<ResolvedValue>& found) {
   if (!found) return std::nullopt;
   const Value& v = found->value;
   switch (v.kind()) {
     case ValueKind::String: return Resolved{kTypeString, 0, found->package->strings.at(v.index())};
+    case ValueKind::StyledString:
+      return Resolved{kTypeString, 0, found->package->styledStrings.at(v.index()).text};
     case ValueKind::File: return Resolved{kTypeString, 0, found->package->files.at(v.index()).path};
     case ValueKind::AttrRef: return Resolved{kTypeAttribute, v.ref(), {}};
     case ValueKind::Color: return Resolved{static_cast<int>(v.colorFormat()), v.argb(), {}};
@@ -99,6 +103,7 @@ std::string localeKey(const Config& c) {
 TEST(GoldenMatch, PicksWhatAndroidPicked) {
   size_t conditions = 0;
   size_t values = 0;
+  size_t themed = 0;
   forEachGoldenCondition([&](const std::string& condition, const nlohmann::json& golden) {
     SCOPED_TRACE(condition);
     conditions++;
@@ -125,7 +130,7 @@ TEST(GoldenMatch, PicksWhatAndroidPicked) {
       // The id aapt2 gave it in the app.
       EXPECT_EQ(*id, std::stoul(v.at("id").get<std::string>(), nullptr, 16));
 
-      const std::optional<Resolved> resolved = resolve(resources, *id);
+      const std::optional<Resolved> resolved = resolve(resources.getValue(*id));
       ASSERT_TRUE(resolved) << "no value picked";
       const int goldenType = v.at("type").get<int>();
       EXPECT_EQ(resolved->type, goldenType);
@@ -135,17 +140,53 @@ TEST(GoldenMatch, PicksWhatAndroidPicked) {
         EXPECT_EQ(resolved->data, static_cast<uint32_t>(v.at("data").get<int64_t>()));
       }
     }
+
+    // The colors that are ?attr/x, in each theme: null where it has no such attribute.
+    for (const auto& [name, colors] : golden.at("themes").items()) {
+      SCOPED_TRACE(name);
+      const std::optional<ResId> style =
+          table().find(name.rfind("android:", 0) == 0 ? "android" : kPackage, ResType::Style,
+                       name.substr(name.find(':') + 1));
+      ASSERT_TRUE(style);
+      Theme theme(resources);
+      EXPECT_TRUE(theme.applyStyle(*style, true));
+      for (const auto& [key, v] : colors.items()) {
+        SCOPED_TRACE(key);
+        themed++;
+        const std::optional<ResId> id =
+            table().find(kPackage, ResType::Color, key.substr(key.find('/') + 1));
+        ASSERT_TRUE(id);
+        const std::optional<ResolvedValue> attr = resources.getValue(*id);
+        ASSERT_TRUE(attr && attr->value.kind() == ValueKind::AttrRef);
+        const std::optional<Resolved> resolved = resolve(theme.attr(attr->value.ref()));
+        ASSERT_EQ(resolved.has_value(), !v.is_null());
+        if (!resolved) continue;
+        EXPECT_EQ(resolved->type, v.at("type").get<int>());
+        EXPECT_EQ(resolved->data, static_cast<uint32_t>(v.at("data").get<int64_t>()));
+      }
+    }
   });
   // The matrix of 7 densities x 3 languages x night x orientation x 3 smallest widths, the
   // extras of GoldenDumpTest.kt, one for each thing the matrix does not vary, and the three
   // grammatical genders, which it sets for the whole app.
   EXPECT_EQ(conditions, 252u + 125u + 3u);
-  // Every resource of the app but its <attr>, which has no value, under every condition.
+  // Every resource of the app of the types GoldenDumpTest.kt dumps, under every condition.
+  const std::set<ResType> dumped = {ResType::String,   ResType::Color,   ResType::Dimen,
+                                    ResType::Fraction, ResType::Integer, ResType::Bool,
+                                    ResType::Drawable};
+  // The others have no value of one line; golden/styles/data has the styles and attributes.
+  const std::set<ResType> others = {ResType::Attr, ResType::Style, ResType::Styleable,
+                                    ResType::Xml};
   size_t resources = 0;
   for (const TypeTable& type : table().package(kPackage)->types) {
-    if (type.type != ResType::Attr) resources += type.entries.size();
+    if (dumped.count(type.type) != 0) {
+      resources += type.entries.size();
+    } else {
+      EXPECT_EQ(others.count(type.type), 1u) << toString(type.type);
+    }
   }
   EXPECT_EQ(values, conditions * resources);
+  EXPECT_EQ(themed, conditions * 3 * 3);  // the colors attr_ under the three themes
 }
 
 // The texts, or else the types and data, that Android gave the resources of the app whose key, as
