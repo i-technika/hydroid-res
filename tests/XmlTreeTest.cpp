@@ -87,7 +87,7 @@ void load(ResourceTable& table, const std::filesystem::path& res, const std::str
 }
 
 TEST(XmlTree, GoldenTableLikeAapt2) {
-  ResourceTable table;
+  ResourceTable table = frameworkTable();
   ASSERT_NO_FATAL_FAILURE(load(table, HYDROID_TABLE_RES_DIR, "com.itechnika.hydroid.table"));
   EXPECT_EQ(dumpAll(table.packages().back()), goldenText(HYDROID_AAPT2_TABLE_TREES));
 }

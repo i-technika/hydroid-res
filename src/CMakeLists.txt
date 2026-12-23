@@ -1,4 +1,6 @@
 add_library(hydroid-res
+  core/Cam16.cpp
+  core/ColorStateList.cpp
   core/Complex.cpp
   core/Config.cpp
   core/ConfigMatch.cpp
@@ -37,6 +39,12 @@ target_include_directories(hydroid-res
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(hydroid-res PRIVATE pugixml::pugixml expat::expat)
 target_compile_features(hydroid-res PUBLIC cxx_std_17)
+# Its floats round after each step, as Java's do: GCC, and Clang on arm64, may fuse a product and a
+# sum into one otherwise. MSVC does not unless asked to.
+if(NOT MSVC)
+  set_source_files_properties(core/Cam16.cpp core/ColorStateList.cpp PROPERTIES
+    COMPILE_OPTIONS -ffp-contract=off)
+endif()
 
 # Static or shared as BUILD_SHARED_LIBS says (#12). Only what include/ marks HYDROID_RES_API is
 # exported: hidden visibility makes that so on Linux and macOS too, so a missing mark fails the

@@ -76,6 +76,8 @@ class Theme {
   std::unique_ptr<Impl> impl_;
 };
 
+class ColorStateList;
+
 // An attribute of an element of an XML file: android:text="@string/ok".
 struct Attribute {
   ResId attr = 0;
@@ -145,9 +147,14 @@ class TypedArray {
   // getFloat: a Float, what getInteger gives, or a text that is a decimal number.
   HYDROID_RES_API std::optional<float> getFloat(size_t index) const;
   // getColor: 0xAARRGGBB, of what getInteger reads. A color that is a file, a <selector> of
-  // colors, is nullopt: to read one takes the theme, and a TypedArray keeps values only. Step 8
-  // (#100) adds a getColor that is given the theme and reads those; this one stays as it is.
+  // colors, is nullopt: to read one takes the theme, and a TypedArray keeps values only.
   HYDROID_RES_API std::optional<uint32_t> getColor(size_t index) const;
+  // The same, and of a <selector> its default color, and getColorStateList, of a Color or a
+  // <selector> (ColorStateList.h). `theme` is the one this is of, which Android's TypedArray keeps,
+  // and the table and configuration are as they were.
+  HYDROID_RES_API std::optional<uint32_t> getColor(size_t index, const Theme& theme) const;
+  HYDROID_RES_API std::optional<ColorStateList> getColorStateList(size_t index,
+                                                                  const Theme& theme) const;
   // getDimension, getDimensionPixelOffset, which cuts the fraction off, and getDimensionPixelSize,
   // which rounds, and is 1 or -1 for a size that is not 0 and would round to it.
   HYDROID_RES_API std::optional<float> getDimension(size_t index,

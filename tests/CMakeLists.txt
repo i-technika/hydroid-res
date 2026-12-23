@@ -5,6 +5,7 @@ add_executable(hydroid-res-tests
   Aapt2TableTest.cpp
   Aapt2ValueTest.cpp
   CApiTest.cpp
+  ColorStateListTest.cpp
   ComplexTest.cpp
   ConfigMatchTest.cpp
   ConfigParserTest.cpp
@@ -188,6 +189,7 @@ if(TARGET hydroid-rc)
     COMMAND ${CMAKE_COMMAND}
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DRES=${PROJECT_SOURCE_DIR}/golden/table/res"
+      "-DFRAMEWORK=${PROJECT_SOURCE_DIR}/framework/res"
       "-DGOLDEN=${PROJECT_SOURCE_DIR}/golden/aapt2/table_trees.txt"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-xmltree"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcXmlTree.cmake)
