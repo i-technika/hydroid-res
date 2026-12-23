@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -866,6 +867,69 @@ TEST(Hrt, ColorsAndFontsReadBackTheSame) {
   EXPECT_EQ(edge->value, Value::integer(3, IntFormat::Hex));
 }
 
+#ifdef HYDROID_RC
+// The framework, a library with an id of its own and an app that names what is in both, made by
+// hydroid-rc and nothing else, are the packages that addFramework and addPackage make of the
+// folders, whole (#428).
+TEST(Hrt, MadeByHydroidRcAloneIsTheSame) {
+  const TempDir dir;
+  dir.write("lib/values/v.xml", R"(<resources>
+  <attr name="tint" format="color"/><public type="attr" name="tint"/>
+  <style name="T" parent="@android:style/Theme"><item name="tint">@android:color/white</item>
+    <item name="android:textColor">?attr/tint</item></style><public type="style" name="T"/>
+  <string name="s">lib</string><public type="string" name="s"/><string name="hidden">h</string>
+</resources>)");
+  dir.write("lib/values-ko/v.xml", "<resources><string name='s'>ko</string></resources>");
+  dir.write("lib/raw/data.bin", "bytes");
+  dir.write("app/values/v.xml", R"(<resources>
+  <style name="A" parent="com.lib:T"><item name="com.lib:tint">#123</item></style>
+  <string name="a">@com.lib:string/s</string><string name="b">@*com.lib:string/hidden</string>
+  <string name="ok">@android:string/ok</string>
+</resources>)");
+  dir.write("app/layout/l.xml",
+            "<V xmlns:android='http://schemas.android.com/apk/res/android' "
+            "xmlns:lib='http://schemas.android.com/apk/res/com.lib' android:text='@string/a' "
+            "lib:tint='?com.lib:attr/tint'/>");
+  const auto quoted = [](const std::filesystem::path& path) { return "\"" + path.string() + "\""; };
+  const auto in = [&](const char* name) { return dir.path() / name; };
+  const auto compile = [&](const std::filesystem::path& res, const char* to,
+                           const std::string& with) {
+    std::string command =
+        quoted(HYDROID_RC) + " compile " + quoted(res) + " -o " + quoted(in(to)) + " " + with;
+#ifdef _WIN32
+    command = "\"" + command + "\"";  // cmd takes the first and the last quote off
+#endif
+    return std::system(command.c_str());
+  };
+  const std::string framework = "-I " + quoted(in("framework.hrt"));
+  ASSERT_EQ(compile(HYDROID_FRAMEWORK_RES_DIR, "framework.hrt", "android"), 0);
+  ASSERT_EQ(compile(in("lib"), "lib.hrt", "--package-id 0x80 " + framework + " com.lib"), 0);
+  ASSERT_EQ(compile(in("app"), "app.hrt", framework + " -I " + quoted(in("lib.hrt")) + " com.app"),
+            0);
+
+  std::vector<Diagnostic> errors;
+  ResourceTable folders = frameworkTable();
+  ASSERT_TRUE(folders.addPackage(in("lib"), "com.lib", 0x80, &errors)) << errorsOf(errors);
+  ASSERT_TRUE(folders.addPackage(in("app"), "com.app", kAppPackageId, &errors)) << errorsOf(errors);
+  ResourceTable files;
+  for (const char* file : {"framework.hrt", "lib.hrt", "app.hrt"}) {
+    ASSERT_EQ(whyNot(files, in(file)), "") << file;
+  }
+  ASSERT_EQ(files.packages().size(), folders.packages().size());
+  for (size_t i = 0; i < files.packages().size(); i++) {
+    // Not by EXPECT_EQ, which would print the framework.
+    EXPECT_TRUE(toHrt(files.packages()[i]) == toHrt(folders.packages()[i])) << i;
+  }
+  std::ostringstream ofFiles;
+  std::ostringstream ofFolders;
+  dump(ofFiles, files);
+  dump(ofFolders, folders);
+  EXPECT_TRUE(ofFiles.str() == ofFolders.str());
+  EXPECT_NE(ofFiles.str().find("\nPackage name=com.lib id=80\n"), std::string::npos);
+  EXPECT_EQ(files.nameOf(0x80010000), "com.lib:attr/tint");
+}
+#endif
+
 // As NoneBreaksTheReader, of a file with colors and fonts, by the C API too, and of a library: an
 // app compiled with it looks up the attributes it says there are.
 TEST_P(HrtBytes, NoneBreaksWhatIsCompiledWithIt) {
@@ -908,7 +972,10 @@ TEST(Hrt, NeedsThePackagesItWasCompiledWith) {
             "it was compiled with the package com.lib, which must be loaded before it");
   EXPECT_EQ(whyNot(table, lib), "");  // names nothing of another
   EXPECT_EQ(whyNot(table, app), "");
-  EXPECT_EQ(whyNot(table, app), "a package named com.example or with the id 127 is already loaded");
+  EXPECT_EQ(
+      whyNot(table, app),
+      "cannot load com.example with the package id 0x7f: com.example with the package id 0x7f "
+      "is already loaded");
 
   // From its folder it is the same, wherever the folder is.
   const TempDir moved;
@@ -931,7 +998,8 @@ TEST(Hrt, NeedsThePackagesItWasCompiledWith) {
   ResourceTable idTaken;
   ASSERT_TRUE(idTaken.addPackage(moved.path() / "lib", "com.other", kAppPackageId));
   EXPECT_EQ(whyNot(idTaken, app),
-            "a package named com.example or with the id 127 is already loaded");
+            "cannot load com.example with the package id 0x7f: com.other with the package id 0x7f "
+            "is already loaded");
 }
 
 // A layout that names what is in android, compiled without it, has no ids for that, so that it is
