@@ -20,10 +20,10 @@ import java.io.File
 /**
  * Dumps what Android's themes and Theme.obtainStyledAttributes give: the attributes of the
  * framework's own views under its themes, and those of the elements of xml/golden_views.xml under
- * the app's. One JSON file per condition lands in files/golden-styles/;
- * scripts/golden/pull_golden.py copies them to golden/styles/data/, where GoldenStyleTest compares
- * hydroid-res against them. It reads com.android.internal.R.styleable, so it needs
- * `am instrument --no-hidden-api-checks`.
+ * the app's. One JSON file per condition lands in files/golden-styles/, and one for each change of
+ * condition that themes are made again for; scripts/golden/pull_golden.py copies them to
+ * golden/styles/data/, where GoldenStyleTest compares hydroid-res against them. It reads
+ * com.android.internal.R.styleable, so it needs `am instrument --no-hidden-api-checks`.
  */
 @RunWith(AndroidJUnit4::class)
 class StyleDumpTest {
@@ -66,6 +66,16 @@ class StyleDumpTest {
         ThemeCase("none"),
     )
 
+    // The themes that are made under one condition and made again under another: one whose parent is
+    // another by night, those with styles over others, of which Overlay.Land is there on one side of
+    // a turn alone, and one with a style applied twice, which Theme.rebase applies only where it was
+    // applied last (Resources.ThemeKey.append), so that the overlay comes before it.
+    private val remadeFrameworkThemes = frameworkThemes.filter { it.name == "DeviceDefault.DayNight" }
+    private val remadeAppThemes = appThemes.filter { it.name.startsWith("Golden, ") } + ThemeCase(
+        "Golden, overlaid, Golden again", R.style.Theme_Golden to false,
+        R.style.Overlay_Golden to false, R.style.Theme_Golden to false,
+    )
+
     private val views = listOf(
         View("TextView", listOf("View", "TextView"), android.R.attr.textViewStyle),
         View("Button", listOf("View", "TextView"), android.R.attr.buttonStyle),
@@ -97,6 +107,11 @@ class StyleDumpTest {
         "ko-KR" to { setLocales(LocaleList.forLanguageTags("ko-KR")) },
     )
 
+    // From which condition to which the configuration changes under a theme: remade_<to>.json.
+    private val changes = listOf(
+        "default" to "night", "night" to "default", "default" to "sw600dp_land",
+    )
+
     @Test
     fun dumpAll() {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
@@ -107,10 +122,21 @@ class StyleDumpTest {
         for ((name, change) in conditions) {
             File(outDir, "$name.json").writeText(dump(target, change).toString(1))
         }
+        val changeOf = conditions.toMap()
+        for ((index, names) in changes.withIndex()) {
+            val (from, to) = names
+            // Each its own scale, so that ResourcesManager, which keeps a ResourcesImpl for each
+            // configuration it is asked for, makes one for it that no other dump is given after it is
+            // updated. Below 1.03, from where Android scales sp by a curve.
+            val scale = 1f + (index + 1) / 128f
+            File(outDir, "remade_$to.json").writeText(
+                dumpRemade(target, scale, changeOf.getValue(from), changeOf.getValue(to)).toString(1),
+            )
+        }
     }
 
-    private fun dump(base: Context, change: Configuration.() -> Unit): JSONObject {
-        val config = Configuration(base.resources.configuration).apply {
+    private fun configuration(base: Context, change: Configuration.() -> Unit) =
+        Configuration(base.resources.configuration).apply {
             densityDpi = 320
             setLocales(LocaleList.forLanguageTags("en-US"))
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
@@ -122,25 +148,62 @@ class StyleDumpTest {
             navigationHidden = Configuration.NAVIGATIONHIDDEN_YES
             change()
         }
+
+    private fun dump(base: Context, change: Configuration.() -> Unit): JSONObject {
+        val config = configuration(base, change)
         val res = base.createConfigurationContext(config).resources
-        return JSONObject().apply {
-            put("condition", conditionJson(res, config))
-            put("metrics", metricsJson(res))
-            put("styleables", JSONObject().apply {
-                for (name in (views + elements).flatMap { it.styleables }.toSortedSet() + "TextAppearance") {
-                    put(name, JSONArray(styleable(name).map { res.name(it) }))
-                }
-            })
-            put("themes", JSONObject().apply {
-                for (case in frameworkThemes) put(case.name, dumpTheme(res, case, false))
-                for (case in appThemes) put(case.name, dumpTheme(res, case, true))
-            })
-        }
+        return dumpDevice(res, config).put("themes", JSONObject().apply {
+            for (case in frameworkThemes) put(case.name, dumpTheme(res, res.newTheme(case), case, false))
+            for (case in appThemes) put(case.name, dumpTheme(res, res.newTheme(case), case, true))
+        })
     }
 
-    private fun dumpTheme(res: Resources, case: ThemeCase, ofApp: Boolean): JSONObject {
-        val theme = res.newTheme()
-        for ((style, force) in case.styles) theme.applyStyle(style, force)
+    /**
+     * What themes made for the configuration `from` give after it is changed to `to` and they are
+     * made again, by Theme.rebase, as Android makes those of an activity that is kept. `from` in the
+     * JSON is the condition before, and `before` of a theme of the app what its attributes were then.
+     */
+    private fun dumpRemade(
+        base: Context, scale: Float, from: Configuration.() -> Unit, to: Configuration.() -> Unit,
+    ): JSONObject {
+        val first = configuration(base, from).apply { fontScale = scale }
+        val res = base.createConfigurationContext(first).resources
+        val before = conditionJson(res, first)
+        val themes = (remadeFrameworkThemes + remadeAppThemes).map { it to res.newTheme(it) }
+        val attributes = themes.map { (_, theme) -> dumpAttributes(res, theme) }
+
+        val second = configuration(base, to).apply { fontScale = scale }
+        @Suppress("DEPRECATION")
+        res.updateConfiguration(second, res.displayMetrics)
+        return dumpDevice(res, second).put("from", before).put("themes", JSONObject().apply {
+            for ((i, made) in themes.withIndex()) {
+                val (case, theme) = made
+                theme.rebase()
+                val ofApp = case in remadeAppThemes
+                put(case.name, dumpTheme(res, theme, case, ofApp).apply {
+                    if (ofApp) put("before", attributes[i])
+                })
+            }
+        })
+    }
+
+    private fun dumpDevice(res: Resources, config: Configuration) = JSONObject().apply {
+        put("condition", conditionJson(res, config))
+        put("metrics", metricsJson(res))
+        put("styleables", JSONObject().apply {
+            for (name in (views + elements).flatMap { it.styleables }.toSortedSet() + "TextAppearance") {
+                put(name, JSONArray(styleable(name).map { res.name(it) }))
+            }
+        })
+    }
+
+    private fun Resources.newTheme(case: ThemeCase): Resources.Theme = newTheme().apply {
+        for ((style, force) in case.styles) applyStyle(style, force)
+    }
+
+    private fun dumpTheme(
+        res: Resources, theme: Resources.Theme, case: ThemeCase, ofApp: Boolean,
+    ): JSONObject {
         val out = JSONObject()
         out.put("styles", JSONArray(case.styles.map { (id, force) ->
             (if (force) "!" else "") + res.name(id)
@@ -216,7 +279,7 @@ class StyleDumpTest {
                 })
                 if (convert) put("converted", JSONObject().apply {
                     for (i in attrs.indices) {
-                        if (array.hasValueOrEmpty(i)) put(res.name(attrs[i]), convert(array, i))
+                        if (array.hasValueOrEmpty(i)) put(res.name(attrs[i]), convert(res, array, i))
                     }
                 })
             }
@@ -225,9 +288,9 @@ class StyleDumpTest {
 
     /**
      * What each get function of TypedArray makes of the value: `name=value`, but for those that give
-     * their default and those that throw.
+     * their default and those that throw. `resource`, of getResourceId, is the name of what it gives.
      */
-    private fun convert(array: TypedArray, i: Int): String {
+    private fun convert(res: Resources, array: TypedArray, i: Int): String {
         val out = mutableListOf<String>()
         fun <T> get(name: String, a: T, b: T, of: (T) -> T) {
             val value = runCatching { of(a) to of(b) }.getOrNull() ?: return
@@ -243,6 +306,7 @@ class StyleDumpTest {
         get("size", 1234567, 7654321) { array.getDimensionPixelSize(i, it) }
         get("layout", 1234567, 7654321) { array.getLayoutDimension(i, it) }
         get("fraction", 0.123f, 0.321f) { array.getFraction(i, 360, 1234, it) }
+        array.getResourceId(i, 0).let { if (it != 0) out.add("resource=${res.name(it)}") }
         array.getString(i)?.let { out.add("string=$it") }
         return out.joinToString(" ")
     }

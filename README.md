@@ -190,7 +190,15 @@ the style or file it is written in. They are the attributes of the framework's `
 of the framework's themes and those of the app's `values*/styles.xml`. Under the app's themes it
 also dumps each element of `res/xml/golden_views.xml`, with what every get function of `TypedArray`
 makes of its values, and `Theme.resolveAttribute` of each of the app's attributes.
-`GoldenStyleTest` makes the same themes and elements and compares all of it.
+`GoldenStyleTest` makes the same themes and elements and compares all of it, and fails if a
+condition, a theme or a view is missing from the dump.
+
+`remade_<condition>.json` are of themes that were there before the device changed to that
+condition, from the one in `from`, and that `Theme.rebase()` then made again, as Android does for
+an activity it keeps: with a style forced over another, with one that has a value only after the
+change, and with a style applied, another, and the first again. That one Android applies once,
+where it was applied last, so the other comes to be before it and its values win
+(`Resources.ThemeKey`). The test changes the configuration under one `Theme` in the same way.
 
 - It reads `com.android.internal.R.styleable`, so `pull_golden.py` runs the tests with
   `--no-hidden-api-checks`.
