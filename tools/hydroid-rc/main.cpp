@@ -112,7 +112,9 @@ bool addFeatureFlags(Input& input, const std::vector<fs::path>& args) {
   return true;
 }
 
-// The table of `input`, whose last package is that of its folder.
+// The table of `input`, whose last package is that of its folder. What there is to tell of the
+// folders goes to stderr, of one that loads too: its strings too large for an APK, which aapt2
+// prints as errors too, and goes on.
 std::optional<res::ResourceTable> load(const Input& input) {
   res::ResourceTable table;
   std::vector<res::Diagnostic> errors;
@@ -123,10 +125,8 @@ std::optional<res::ResourceTable> load(const Input& input) {
                  : table.addPackage(input.folder, input.package, res::kAppPackageId, input.options,
                                     &errors);
   }
-  if (!loaded) {
-    for (const res::Diagnostic& e : errors) std::cerr << "error: " << e << '\n';
-    return std::nullopt;
-  }
+  for (const res::Diagnostic& e : errors) std::cerr << "error: " << e << '\n';
+  if (!loaded) return std::nullopt;
   return table;
 }
 

@@ -192,6 +192,12 @@ if(TARGET hydroid-rc)
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-feature-flags"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcFeatureFlags.cmake)
+  # It says on stderr which strings of a folder that loads are too large for an APK (#394).
+  add_test(NAME HydroidRc.TellsOfStringsTooLarge
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-too-large"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcTooLarge.cmake)
   # It prints the XML files of a folder as `aapt2 dump xmltree` does.
   add_test(NAME HydroidRc.PrintsXmlTrees
     COMMAND ${CMAKE_COMMAND}

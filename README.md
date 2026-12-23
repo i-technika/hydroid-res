@@ -436,8 +436,15 @@ hydroid_res_load_options options;
 memset(&options, 0, sizeof options);
 options.size = sizeof options;
 options.min_sdk = 30;
-hydroid_res_table_add_package_with_options(table, "app/src/main/res", "com.example", 0x7f, &options);
+if (!hydroid_res_table_add_package_with_options(table, "app/src/main/res", "com.example", 0x7f, &options)) {
+  fprintf(stderr, "%s", hydroid_res_table_error(table));
+}
 ```
+
+Only the 1 or 0 of a `hydroid_res_table_add_` function says whether the folder loaded.
+`hydroid_res_table_error` has why it did not, but also what there is to tell of one that did: its
+strings too large for an APK, which are `STRING_TOO_LARGE` in the table, as aapt2 writes them.
+`hydroid-rc` writes those to stderr too, and goes on.
 
 ## Feature flags
 
