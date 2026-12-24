@@ -150,10 +150,11 @@ which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 
 as the library links the C++ runtime. `tests/consumer/` is such a project. The library in the
 packages is static; for a shared one, or another compiler, C++ library or C runtime, install a build
 of your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
-`hydroid::res` too, and `hydroid::rc` with `HYDROID_RES_BUILD_TOOLS` on. As the packages, one of
-your own links into a shared library as well, and with MSVC its Debug library is `hydroid-resd`, so
-one folder can have Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or
-`CMAKE_DEBUG_POSTFIX` says otherwise.
+`hydroid::res` too, and `hydroid::rc` with `HYDROID_RES_BUILD_TOOLS` on. With `BUILD_SHARED_LIBS` on
+Windows, set `CMAKE_RUNTIME_OUTPUT_DIRECTORY` before adding it, so that the DLL is in the folder of
+`hydroid-rc`, which does not run in the build otherwise. As the packages, one of your own links into
+a shared library as well, and with MSVC its Debug library is `hydroid-resd`, so one folder can have
+Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POSTFIX` says otherwise.
 
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
 `import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as

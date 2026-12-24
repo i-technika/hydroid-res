@@ -106,6 +106,25 @@ static_assert(static_cast<int>(res::FileType::Other) == 0 &&
               static_cast<int>(res::FileType::Xml) == 1 &&
               static_cast<int>(res::FileType::Png) == 2);
 
+// No struct changes in 1.x, as a program compiled with an older hydroid_res.h has the size it had.
+// Only hydroid_res_load_options says its own, and may grow (readOptions). Those with pointers are
+// checked on 64-bit targets, which all lay them out the same. tests/CAbiTest.cpp has all of the
+// ABI, and these are here too for a build without the tests, whose flags may lay a struct out
+// otherwise.
+constexpr bool k64Bit = sizeof(void*) == 8;
+static_assert(sizeof(hydroid_res_value_kind) == 4);
+static_assert(sizeof(hydroid_res_config) == 56);
+static_assert(sizeof(hydroid_res_display_metrics) == 12);
+static_assert(!k64Bit || sizeof(hydroid_res_value) == 64);
+static_assert(!k64Bit || sizeof(hydroid_res_attribute) == 72);
+static_assert(!k64Bit || sizeof(hydroid_res_attribute_set) == 88);
+static_assert(!k64Bit || sizeof(hydroid_res_xml_node) == 24);
+static_assert(!k64Bit || sizeof(hydroid_res_xml_info) == 72);
+static_assert(!k64Bit || sizeof(hydroid_res_xml_attribute) == 104);
+static_assert(!k64Bit || sizeof(hydroid_res_xml_namespace) == 40);
+static_assert(!k64Bit || sizeof(hydroid_res_font) == 64);
+static_assert(!k64Bit || sizeof(hydroid_res_font_provider) == 72);
+
 template <size_t N>
 void copyChars(const char (&from)[N], std::array<char, N>& to) {
   std::memcpy(to.data(), from, N);

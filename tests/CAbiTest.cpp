@@ -8,6 +8,10 @@
 // to the header, a function, a struct with a function of its own, an enum value or an option of
 // hydroid_res_load_options, breaks none of the lines, and gets its own, which CAbi.HasALineForAll
 // asks for: it is kept from then on too.
+//
+// Whether a pointer may be NULL (HYDROID_RES_NULLABLE) is no part of the ABI, and no line here sees
+// it change. It does not change in 1.x either, as Swift code written against 1.0 may not compile
+// then.
 
 #include <gtest/gtest.h>
 
@@ -18,25 +22,41 @@
 #include <regex>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "hydroid_res.h"
 
 namespace {
 
-// Where a field is and the size of a struct with pointers are those of 64-bit targets, which all
-// lay them out the same. On a 32-bit one only the types are checked.
+// Where a field is and the size of a type are those of 64-bit targets, which all lay them out the
+// same. On a 32-bit one they are checked of the types that have no pointer and no size_t.
 constexpr bool k64Bit = sizeof(void*) == 8;
+template <typename T>
+constexpr bool kLaidOut =
+    k64Bit || std::is_same_v<T, hydroid_res_config> || std::is_same_v<T, hydroid_res_value_kind> ||
+    std::is_same_v<T, hydroid_res_display_metrics>;
 
 #define ABI_FUNCTION(name, type) \
   static_assert(std::is_same_v<decltype(name), type>, #name " takes or gives something else")
 #define ABI_STRUCT(name, size) \
-  static_assert(!k64Bit || sizeof(name) == (size), #name " has another size")
-#define ABI_FIELD(name, field, type, offset)                 \
-  static_assert(std::is_same_v<decltype(name::field), type>, \
-                #name "::" #field " has another type");      \
-  static_assert(!k64Bit || offsetof(name, field) == (offset), #name "::" #field " has moved")
+  static_assert(!kLaidOut<name> || sizeof(name) == (size), #name " has another size")
+#define ABI_FIELD(name, field, type, offset)                          \
+  static_assert(std::is_same_v<decltype(name::field), type>,          \
+                #name "::" #field " has another type");               \
+  static_assert(!kLaidOut<name> || offsetof(name, field) == (offset), \
+                #name "::" #field " has moved")
 #define ABI_VALUE(name, number) static_assert(name == (number), #name " has another number")
 
+// The one struct that may grow. In 1.0 it is 24 bytes, and 12 on a 32-bit target. A program
+// compiled with that gives those as its size, and 20 to 23 of the 24 are padding with anything in
+// them, so an option that comes later starts at 24 or after: its line is an ABI_OPTION. One that
+// comes after others starts where the struct ended before it (readOptions in
+// src/capi/hydroid_res.cpp).
+static_assert(sizeof(hydroid_res_load_options) >= (k64Bit ? 24 : 12),
+              "hydroid_res_load_options is smaller than that of 1.0");
+#define ABI_OPTION(field, type, offset)                     \
+  ABI_FIELD(hydroid_res_load_options, field, type, offset); \
+  static_assert((offset) >= 24, #field " starts within the 24 bytes of 1.0")
 ABI_FIELD(hydroid_res_load_options, size, size_t, 0);
 ABI_FIELD(hydroid_res_load_options, feature_flags, const char*, 8);
 ABI_FIELD(hydroid_res_load_options, min_sdk, int32_t, 16);
@@ -308,9 +328,7 @@ TEST(CAbi, HasALineForAll) {
   // Without the spaces, as clang-format breaks a line that is too long.
   const std::string lines =
       std::regex_replace(read("tests/CAbiTest.cpp"), std::regex("\\s+"), std::string());
-  int found = 0;
   const auto expectLine = [&](const std::string& start) {
-    found++;
     EXPECT_NE(lines.find(start), std::string::npos)
         << "Add " << start << " ...) to tests/CAbiTest.cpp, and change no other line of it";
   };
@@ -319,33 +337,42 @@ TEST(CAbi, HasALineForAll) {
   for (size_t at = 0; (at = header.find("/*", at)) != std::string::npos;) {
     header.erase(at, header.find("*/", at + 2) + 2 - at);
   }
-  std::smatch match;
-  for (size_t at = 0; (at = header.find("HYDROID_RES_API", at)) != std::string::npos; at++) {
-    const std::string declaration = header.substr(at, header.find(';', at) - at);
-    ASSERT_TRUE(std::regex_search(declaration, match, std::regex("(hydroid_res_\\w+)\\(")))
-        << declaration;
-    expectLine("ABI_FUNCTION(" + match.str(1) + ",");
-  }
-  EXPECT_GE(found, 73);
-
-  const std::regex body("typedef (struct|enum) (\\w+) \\{");
-  const std::regex field("(\\w+)(\\[\\w+\\])?[,;]");
-  const std::regex value("HYDROID_RES_\\w+");
   const std::sregex_iterator end;
-  for (std::sregex_iterator type(header.begin(), header.end(), body); type != end; ++type) {
-    const std::string name = type->str(2);
-    const size_t start = static_cast<size_t>(type->position() + type->length());
-    const std::string items = header.substr(start, header.find('}', start) - start);
-    // The one struct that may grow says its size itself.
-    if (name != "hydroid_res_load_options") expectLine("ABI_STRUCT(" + name + ",");
-    const bool isEnum = type->str(1) == "enum";
-    found = 0;
-    for (std::sregex_iterator item(items.begin(), items.end(), isEnum ? value : field); item != end;
-         ++item) {
-      expectLine(isEnum ? "ABI_VALUE(" + item->str() + ","
-                        : "ABI_FIELD(" + name + "," + item->str(1) + ",");
+  const auto matches = [&end](const std::string& text, const std::regex& what) {
+    return std::vector<std::smatch>(std::sregex_iterator(text.begin(), text.end(), what), end);
+  };
+
+  // By its name, so that one without HYDROID_RES_API is found too.
+  const std::vector<std::smatch> functions =
+      matches(header, std::regex("(hydroid_res_\\w+)\\s*\\("));
+  EXPECT_GE(functions.size(), 73u);
+  for (const std::smatch& function : functions) {
+    expectLine("ABI_FUNCTION(" + function.str(1) + ",");
+  }
+
+  const std::vector<std::smatch> types =
+      matches(header, std::regex("\\b(struct|union|enum)\\s*(\\w*)\\s*\\{"));
+  EXPECT_GE(types.size(), 13u);
+  for (const std::smatch& type : types) {
+    const std::string name = type.str(2);
+    const size_t start = static_cast<size_t>(type.position() + type.length());
+    const std::string body = header.substr(start, header.find('}', start) - start);
+    ASSERT_NE(name, "") << "A type has no name before its {" << body;
+    const bool grows = name == "hydroid_res_load_options";
+    if (!grows) expectLine("ABI_STRUCT(" + name + ",");
+    if (type.str(1) == "enum") {
+      const std::vector<std::smatch> values = matches(body, std::regex("HYDROID_RES_\\w+"));
+      EXPECT_FALSE(values.empty()) << name;
+      for (const std::smatch& value : values) expectLine("ABI_VALUE(" + value.str() + ",");
+      continue;
     }
-    EXPECT_GT(found, 0) << name;
+    const std::vector<std::smatch> fields = matches(body, std::regex("(\\w+)(\\[\\w+\\])?[,;]"));
+    EXPECT_FALSE(fields.empty()) << name;
+    for (size_t i = 0; i < fields.size(); i++) {
+      // The three options of 1.0, and those that came later.
+      const std::string line = grows && i >= 3 ? "ABI_OPTION(" : "ABI_FIELD(" + name + ",";
+      expectLine(line + fields[i].str(1) + ",");
+    }
   }
 }
 
