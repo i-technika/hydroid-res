@@ -67,7 +67,7 @@ disable-model-invocation: true
 
 1. 단계 전체를 구현한다. 공개 헤더(`include/hydroid/res/`), 구현(`src/`), 도구(`tools/`), 테스트(`tests/`),
    필요하면 golden(`golden/`, `scripts/golden/`, README의 호스트 OS·build-tools 조건을 지킨다)과 README.
-   규칙은 aapt2(android17-release 소스, build-tools 37.0.0의 실제 출력)를 따르고, 다르게 간 곳은 PR 본문의
+   규칙은 aapt2(android17-qpr2-release 소스, build-tools 37.0.0의 실제 출력)를 따르고, 다르게 간 곳은 PR 본문의
    "설계 문서와 달라진 점"에 적는다.
 2. 의미 있는 단위로 나눠 커밋한다. 메시지는 영어, 기존 커밋 스타일, 제목 끝에 ` (#<N>)`, attribution 줄로 끝낸다.
 3. 확인(커밋 단위마다): push하고 공용 절차 **빌드와 테스트**대로 GitHub Actions에서 `scope=quick`을 돌린다. 이
@@ -107,7 +107,7 @@ job 이름과 수가 목록과 맞는지 확인한다. 실패하면 원인을 �
 > 2. 이 PC에서는 빌드하지 않는다. `gh pr checks <M>`과 PR head의 CI 로그로 빌드·테스트 결과를 본다.
 > 3. 다음을 찾는다. 가능하면 작은 입력이나 테스트를 직접 만들어 `.claude/shared/workflow.md`의 **빌드와
 >    테스트**대로 `tmp/<N>-<slug>` 브랜치에서 CI로 돌려 확인하고, 다 보면 그 브랜치를 지운다.
->    - aapt2와 다른 결과: android17-release 소스의 해당 부분과 비교한다. 비교한 함수 이름을 근거로 적는다.
+>    - aapt2와 다른 결과: android17-qpr2-release 소스의 해당 부분과 비교한다. 비교한 함수 이름을 근거로 적는다.
 >    - 경계 입력: 빈 값, 최대·최소, 잘못된 UTF-8, 이상한 XML, 아주 큰 파일, 중복 정의, 파일·폴더 순서.
 >    - 플랫폼 차이: Windows 경로·UTF-16, 로케일(소수점 쉼표), unsigned char(Linux arm64), 엔디언, 32/64비트.
 >    - 오류 처리: 삼키는 오류, 예외가 API 밖으로 새는 곳, 진단 메시지가 aapt2와 다른 곳.

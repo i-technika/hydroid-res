@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(hydroid-res
-  VERSION 1.0.0
+  VERSION 1.1.0
   DESCRIPTION "Android resource system for Hydroid (UIKit, GTK4, WinUI 3)"
   LANGUAGES C CXX)
 
