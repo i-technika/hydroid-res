@@ -2843,22 +2843,23 @@ DUMP_VERSION = re.compile(r"-?v\d+(?:\.\d+)?$")
 DUMP_LOCALE = re.compile(r"(?:mcc\d+-?)?(?:mnc\d+-?)?(?:b\+|(?!car(?:-|$))[a-z]{2,3}(?:-|$))")
 
 
-def kept_values(body: list) -> list:
-    """What `body`, the lines of the values of a resource, says of the flags on them: the values,
-    and of those for a locale only the configurations, as some translations came to the release
-    after its android.jar was made. Not those for the pseudo-locales, which only android.jar has.
-    A configuration is without its version, (sw600dp-v13) as (sw600dp), as in android.jar, whose
-    minSdk has every version up to it left out."""
-    kept, config = [], None
+def kept_values(body: list) -> dict:
+    """What `body`, the lines of the values of a resource, says of the flags on them: the lines of
+    each value by its configuration, but none of one for a locale, as some translations came to the
+    release after its android.jar was made. Not those for the pseudo-locales, which only android.jar
+    has. A configuration is without its version, (sw600dp-v13) as (sw600dp), and of two that are
+    then the same the last is kept, of the higher version, as in android.jar, whose minSdk has every
+    version up to it left out. That orders them another way too, so the order says nothing."""
+    kept, config = {}, None
     for line in body:
         starts = DUMP_CONFIG.match(line)
         if starts:
             config = DUMP_VERSION.sub("", starts[1])
-            line = f"      ({config}) {line[starts.end():]}"
+            if not config.startswith(("en-rXA", "ar-rXB")):
+                kept[config] = []
+            line = line[starts.end():]
         if not DUMP_LOCALE.match(config):
-            kept.append(line)
-        elif starts and not config.startswith(("en-rXA", "ar-rXB")):
-            kept.append(config)
+            kept[config].append(line)
     return kept
 
 
