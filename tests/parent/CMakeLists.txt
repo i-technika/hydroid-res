@@ -46,6 +46,7 @@ add_subdirectory(${HYDROID_RES_SOURCE} hydroid-res)
 
 # Its own are as they were, like the twin that each made next to it, and hydroid-res links them.
 get_target_property(links hydroid-res LINK_LIBRARIES)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/made.txt "")
 foreach(dep IN LISTS deps)
   foreach(property IN ITEMS COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS
       C_VISIBILITY_PRESET CXX_VISIBILITY_PRESET VISIBILITY_INLINES_HIDDEN
@@ -60,10 +61,14 @@ foreach(dep IN LISTS deps)
   if(BUILD_SHARED_LIBS AND NOT type STREQUAL "SHARED_LIBRARY")
     message(FATAL_ERROR "hydroid-res made the ${dep} of its parent a ${type}")
   endif()
-  get_property(options GLOBAL PROPERTY parent_${dep}_options)
-  if(options)
-    message(FATAL_ERROR "hydroid-res set ${options} for the ${dep} of its parent")
+  # For CheckParent.cmake: what each is, whether a static one links into a shared library, and which
+  # of its options were on.
+  get_property(made GLOBAL PROPERTY parent_${dep}_made)
+  get_property(pic TARGET ${dep}::${dep} PROPERTY POSITION_INDEPENDENT_CODE)
+  if(pic AND type STREQUAL "STATIC_LIBRARY")
+    list(PREPEND made PIC)
   endif()
+  file(APPEND ${CMAKE_CURRENT_BINARY_DIR}/made.txt "${dep} ${type} ${made}\n")
   if(NOT "${dep}::${dep}" IN_LIST links)
     message(FATAL_ERROR "hydroid-res links ${links}, not the ${dep} of its parent")
   endif()

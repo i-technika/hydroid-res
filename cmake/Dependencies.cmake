@@ -31,15 +31,49 @@ else()
     URL_HASH SHA256=354552544b8f99012e5062f7d570ec77f14b412a3ff5c7d8d0dae62c0d217c30
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR hydroid-res-adds-it)
-  # One that a parent project has is the parent's, which decides its version, type and names, and
-  # hydroid-res only links it (#442): one it made before, with FetchContent or without, one it found
-  # with find_package, and one it only declared, as its FetchContent_Declare counts then, not that
-  # above, and FetchContent_MakeAvailable makes it here. So nothing is set for either before this.
+
+  # Makes a dependency that a parent project only declared, or fetches that above. The options that
+  # nobody set are as for those that hydroid-res adds below, static and nothing but the library, and
+  # they are set for this call alone.
+  function(hydroid_res_make_available dep)
+    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+    foreach(option IN ITEMS BUILD_SHARED_LIBS PUGIXML_BUILD_TESTS PUGIXML_INSTALL
+        EXPAT_BUILD_TOOLS EXPAT_BUILD_EXAMPLES EXPAT_BUILD_TESTS EXPAT_BUILD_DOCS
+        EXPAT_BUILD_PKGCONFIG EXPAT_ENABLE_INSTALL)
+      if(NOT DEFINED ${option})
+        set(${option} OFF)
+      endif()
+    endforeach()
+    if(NOT DEFINED EXPAT_SHARED_LIBS)
+      set(EXPAT_SHARED_LIBS "${BUILD_SHARED_LIBS}")
+    endif()
+    # For a static one to link into a shared library, as pugixml sets itself.
+    if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+      set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    endif()
+    get_property(before DIRECTORY PROPERTY SUBDIRECTORIES)
+    FetchContent_MakeAvailable(${dep})
+    # pugixml has no PUGIXML_INSTALL before 1.15, so its folder is left out of the installation.
+    if(dep STREQUAL "pugixml" AND NOT PUGIXML_INSTALL)
+      get_property(added DIRECTORY PROPERTY SUBDIRECTORIES)
+      foreach(folder IN LISTS added)
+        if(NOT folder IN_LIST before)
+          set_property(DIRECTORY ${folder} PROPERTY EXCLUDE_FROM_ALL ON)
+        endif()
+      endforeach()
+    endif()
+  endfunction()
+
+  # One that a parent project has is the parent's, which decides its version, options and names,
+  # and hydroid-res only links it (#442): one it made before, with FetchContent or without, one it
+  # found with find_package, and one it only declared, as its FetchContent_Declare counts then, not
+  # that above, and it is made here.
   foreach(dep IN ITEMS pugixml expat)
     set(hydroid_res_fetched_${dep} OFF)
     FetchContent_GetProperties(${dep})
     if(NOT ${dep}_POPULATED AND NOT TARGET ${dep}::${dep})
-      FetchContent_MakeAvailable(${dep})
+      hydroid_res_make_available(${dep})
+      FetchContent_GetProperties(${dep}) # Its folders, for the add_subdirectory below.
       if(NOT TARGET ${dep}::${dep})
         set(hydroid_res_fetched_${dep} ON)
       endif()
