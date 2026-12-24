@@ -2506,8 +2506,8 @@ CASE_FLAGS = {"com.probe.on": True, "com.probe.off": False}
 # The cases that are the package android, id 0x01, linked against nothing.
 ANDROID_CASES = {name for name in CASES if name.startswith("android-")}
 # The cases for which the C++ test loads framework/res first. aapt2 links every case but those of
-# android against PLATFORM's android.jar, which has the same resources but for four private ones
-# (framework/README.md), but hydroid takes the others without it, as an app that names nothing in
+# android against PLATFORM's android.jar, which has the same resources but for a few private ones,
+# and the ids of some private integers (framework/README.md), but hydroid takes the others without it, as an app that names nothing in
 # android needs none, and reading it takes time.
 FRAMEWORK_CASES = {name for name in CASES if name.startswith("framework-")}
 
@@ -2838,22 +2838,31 @@ def by_framework_ids(text: str, newer: list) -> str:
 
 # The configuration a value starts with, as "      (sw600dp) ".
 DUMP_CONFIG = re.compile(r"      \(([^)]*)\) ")
+# One of a pseudo-locale, and the version one ends with.
+DUMP_PSEUDO = re.compile(r"(?:^|-)(?:en-rXA|ar-rXB|en-rXC)(?:-|$)")
+DUMP_VERSION = re.compile(r"-?v\d+(?:\.\d+)?$")
+# One of a locale: a language, or b+ and a tag, after the mcc and mnc if any. (car) is a UI mode.
+DUMP_LOCALE = re.compile(r"(?:mcc\d+-?)?(?:mnc\d+-?)?(?:b\+|(?!car(?:-|$))[a-z]{2,3}(?:-|$))")
 
 
-def kept_values(body: list) -> list:
-    """What `body`, the lines of the values of a resource, says of the flags on them: the value of
-    the default configuration, and the configurations of the others. Not those for the
-    pseudo-locales, which only android.jar has, nor the others themselves, as some translations
-    came to the release after its android.jar was made."""
-    kept, config = [], None
+def kept_values(body: list) -> dict:
+    """What `body`, the lines of the values of a resource, says of the flags on them: the lines of
+    each value by its configuration, but none of one for a locale, as some translations came to the
+    release after its android.jar was made. Not those for the pseudo-locales, of which android.jar
+    has en-rXA and ar-rXB alone, and framework/res en-rXC. A configuration is without its version,
+    (sw600dp-v13) as (sw600dp), and of two that are then the same the last is kept, of the higher
+    version, as in android.jar, whose minSdk has every version up to it left out. That orders them
+    another way too, so the order says nothing."""
+    kept, config = {}, None
     for line in body:
         starts = DUMP_CONFIG.match(line)
         if starts:
-            config = starts[1]
-        if config == "":
-            kept.append(line)
-        elif starts and not config.startswith(("en-rXA", "ar-rXB")):
-            kept.append(config)
+            config = DUMP_VERSION.sub("", starts[1])
+            if not DUMP_PSEUDO.search(config):
+                kept[config] = []
+            line = line[starts.end():]
+        if not DUMP_LOCALE.match(config):
+            kept[config].append(line)
     return kept
 
 
