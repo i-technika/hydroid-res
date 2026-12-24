@@ -375,3 +375,9 @@ add_test(NAME CMake.SwiftPackageVersion
     -DPROJECT_VERSION=${PROJECT_VERSION}
     -DPACKAGE=${PROJECT_SOURCE_DIR}/Package.swift
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckSwiftPackage.cmake)
+# Whether its checksum is of the file to release is for scripts/package/check_release.py to say, which
+# is run before the tag. This runs it on files made up here.
+if(Python3_Interpreter_FOUND)
+  add_test(NAME Package.ReleaseIsChecked
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/check_release_test.py)
+endif()
