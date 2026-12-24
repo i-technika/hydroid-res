@@ -162,7 +162,8 @@ class TypedArray {
   // and the table and configuration are as they were. An item of an array is of no theme, and one
   // with no style is not the same, as with it the style="" of an <item> of a <selector> counts:
   // Android gives what getColor and getColorStateList of ColorStateList.h do of the Resources and
-  // the `id` of the item.
+  // the `id` of the item, and of a color written in the array itself, whose `id` is 0, what
+  // getColor(index) does.
   HYDROID_RES_API std::optional<uint32_t> getColor(size_t index, const Theme& theme) const;
   HYDROID_RES_API std::optional<ColorStateList> getColorStateList(size_t index,
                                                                   const Theme& theme) const;
