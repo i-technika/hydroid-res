@@ -4,11 +4,13 @@
 # generator has several configurations, DIR a folder of this test's own; Nested.cmake says the rest.
 include(${CMAKE_CURRENT_LIST_DIR}/Nested.cmake)
 
-# Configures finder/, which fails unless each request is answered as it says, with ARGN.
+# Configures finder/, which fails unless each request is answered as it says, with ARGN. CACHE says
+# where the pugixml and expat of HYDROID_RES_USE_SYSTEM_DEPS are, which a static library asks for.
 function(find requests)
   file(REMOVE_RECURSE ${DIR}/build)
   run("Asking for hydroid-res"
     ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_LIST_DIR}/finder -B ${DIR}/build ${generator}
+      -C ${CACHE} -UCMAKE_MSVC_RUNTIME_LIBRARY
       -Dhydroid-res_ROOT=${DIR}/prefix "-DREQUESTS=${requests}" ${ARGN})
   set(output "${output}" PARENT_SCOPE)
 endfunction()
