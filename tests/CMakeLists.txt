@@ -119,13 +119,30 @@ add_test(NAME CMake.DependenciesStayPrivate
     "-DCONSUMER_DEFINITIONS=$<JOIN:$<TARGET_PROPERTY:hydroid-res-capi-c-test,COMPILE_DEFINITIONS>,|>"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckPrivateDeps.cmake)
 
-# A project that has targets of pugixml and expat before it adds hydroid-res keeps them as they are,
-# with their own names, and hydroid-res links those (#434).
+# What the tests below configure another project with, as this build is made: Nested.cmake. The
+# compilers and flags are of those that link hydroid-res too: the sanitizers' flags, for one.
+set(nested_cache "")
+foreach(variable IN ITEMS CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_C_FLAGS
+    CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS CMAKE_MSVC_RUNTIME_LIBRARY CMAKE_OSX_ARCHITECTURES
+    CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT CMAKE_PREFIX_PATH)
+  if(NOT "${${variable}}" STREQUAL "")
+    string(APPEND nested_cache "set(${variable} [==[${${variable}}]==] CACHE STRING \"\")\n")
+  endif()
+endforeach()
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/nested-cache.cmake "${nested_cache}")
+set(nested
+  "-DGENERATOR=${CMAKE_GENERATOR}"
+  "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+  "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+  "-DCACHE=${CMAKE_CURRENT_BINARY_DIR}/nested-cache.cmake")
+
+# A project that has a pugixml and an expat of its own before it adds hydroid-res keeps them as they
+# are, with their own names, and hydroid-res links those (#434, #442).
 add_test(NAME CMake.ParentKeepsItsLibraries
-  COMMAND ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/parent
-    -B ${CMAKE_CURRENT_BINARY_DIR}/parent -G ${CMAKE_GENERATOR}
-    -DHYDROID_RES_SOURCE=${PROJECT_SOURCE_DIR}
-    -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
+  COMMAND ${CMAKE_COMMAND} ${nested}
+    "-DSOURCE=${PROJECT_SOURCE_DIR}"
+    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParent.cmake)
 
 # BUILD_SHARED_LIBS as hydroid-res was asked for it before the dependencies, so one that
 # Dependencies.cmake failed to restore after pugixml shows up here (#12).
@@ -258,16 +275,6 @@ endif()
 # What cmake --install writes is all that a project needs which has neither the source nor the
 # build (#45): consumer/, made with find_package alone from an installed copy that was moved since.
 if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
-  # As this build is made, so that the two link: the sanitizers' flags, for one.
-  set(consumer_cache "")
-  foreach(variable IN ITEMS CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_C_FLAGS
-      CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS CMAKE_MSVC_RUNTIME_LIBRARY CMAKE_OSX_ARCHITECTURES
-      CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT CMAKE_PREFIX_PATH)
-    if(NOT "${${variable}}" STREQUAL "")
-      string(APPEND consumer_cache "set(${variable} [==[${${variable}}]==] CACHE STRING \"\")\n")
-    endif()
-  endforeach()
-  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/consumer-cache.cmake "${consumer_cache}")
   # Installed ones are those of the whole program, so it cannot have others.
   set(own_xml "")
   if(hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)
@@ -280,14 +287,10 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
     endif()
   endif()
   add_test(NAME Install.IsAllAConsumerNeeds
-    COMMAND ${CMAKE_COMMAND}
+    COMMAND ${CMAKE_COMMAND} ${nested}
       "-DBUILD=${PROJECT_BINARY_DIR}"
       "-DCONFIG=$<CONFIG>"
       "-DVERSION=${PROJECT_VERSION}"
-      "-DGENERATOR=${CMAKE_GENERATOR}"
-      "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-      "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
-      "-DCACHE=${CMAKE_CURRENT_BINARY_DIR}/consumer-cache.cmake"
       "-DCONSUMER=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/install"
       ${own_xml}

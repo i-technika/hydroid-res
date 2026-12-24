@@ -10,8 +10,8 @@ include(CMakePackageConfigHelpers)
 set(hydroid_res_package_dir ${CMAKE_INSTALL_LIBDIR}/cmake/hydroid-res)
 
 # What the installed static library links: an installed pugixml and expat, and nothing where it
-# holds those fetched for it (src/CMakeLists.txt). One that a parent project made is in no package
-# to look for.
+# holds those fetched for it (src/CMakeLists.txt). One of a parent project is in no package to look
+# for, and another version than THIRD_PARTY_NOTICES.txt says.
 set(hydroid_res_dependencies "")
 if(HYDROID_RES_USE_SYSTEM_DEPS)
   string(JOIN "\n" hydroid_res_dependencies
@@ -19,7 +19,7 @@ if(HYDROID_RES_USE_SYSTEM_DEPS)
     "find_dependency(expat ${expat_VERSION} EXACT CONFIG)")
 elseif(NOT hydroid_res_fetched_pugixml OR NOT hydroid_res_fetched_expat)
   message(FATAL_ERROR "HYDROID_RES_INSTALL needs the pugixml and expat that hydroid-res fetches, "
-    "or HYDROID_RES_USE_SYSTEM_DEPS, but this project made one of them first")
+    "or HYDROID_RES_USE_SYSTEM_DEPS, but this project made or declared one of them first")
 endif()
 
 set_target_properties(hydroid-res PROPERTIES EXPORT_NAME res)

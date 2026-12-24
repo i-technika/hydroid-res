@@ -11,6 +11,42 @@ if(NOT HYDROID_RES_USE_SYSTEM_DEPS)
   set(FETCHCONTENT_TRY_FIND_PACKAGE_MODE NEVER)
 endif()
 
+# pugixml: the tree the core keeps of what expat reads of an XML file (#104). expat: aapt2's XML
+# parser, which decides what is well-formed XML (#78) and reads it (#104).
+if(HYDROID_RES_USE_SYSTEM_DEPS)
+  find_package(pugixml 1.14 EXACT REQUIRED CONFIG)
+  find_package(expat 2.7.1 EXACT REQUIRED CONFIG)
+  set(hydroid_res_fetched_pugixml OFF)
+  set(hydroid_res_fetched_expat OFF)
+else()
+  # No such SOURCE_SUBDIR: FetchContent_MakeAvailable only fetches them, and add_subdirectory is
+  # below.
+  FetchContent_Declare(pugixml
+    GIT_REPOSITORY https://github.com/zeux/pugixml.git
+    GIT_TAG        v1.14
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  hydroid-res-adds-it)
+  FetchContent_Declare(expat
+    URL      https://github.com/libexpat/libexpat/releases/download/R_2_7_1/expat-2.7.1.tar.xz
+    URL_HASH SHA256=354552544b8f99012e5062f7d570ec77f14b412a3ff5c7d8d0dae62c0d217c30
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR hydroid-res-adds-it)
+  # One that a parent project has is the parent's, which decides its version, type and names, and
+  # hydroid-res only links it (#442): one it made before, with FetchContent or without, one it found
+  # with find_package, and one it only declared, as its FetchContent_Declare counts then, not that
+  # above, and FetchContent_MakeAvailable makes it here. So nothing is set for either before this.
+  foreach(dep IN ITEMS pugixml expat)
+    set(hydroid_res_fetched_${dep} OFF)
+    FetchContent_GetProperties(${dep})
+    if(NOT ${dep}_POPULATED AND NOT TARGET ${dep}::${dep})
+      FetchContent_MakeAvailable(${dep})
+      if(NOT TARGET ${dep}::${dep})
+        set(hydroid_res_fetched_${dep} ON)
+      endif()
+    endif()
+  endforeach()
+endif()
+
 # The dependencies' options are set as plain variables rather than FORCEd cache entries, so a
 # parent project's cache is left alone. Plain variables only override option() under CMP0077,
 # which pugixml's cmake_minimum_required(VERSION 3.5) leaves unset.
@@ -20,58 +56,31 @@ set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 # program's own of another version, or built with other options, would clash with them or be used in
 # their place (#434). So these two are compiled with other names, which start with hydroid_res_. The
 # definitions are PUBLIC, for what else links these targets to call the same names: the tests, and
-# a parent project. Installed ones, and those a parent project made first, keep their names.
+# a parent project. Installed ones, and those of a parent project, keep their names.
 # Install.IsAllAConsumerNeeds fails on a name left out.
 
-# pugixml: the tree the core keeps of what expat reads of an XML file (#104).
-if(HYDROID_RES_USE_SYSTEM_DEPS)
-  find_package(pugixml 1.14 EXACT REQUIRED CONFIG)
-  set(hydroid_res_fetched_pugixml OFF)
-else()
+if(hydroid_res_fetched_pugixml)
   set(PUGIXML_NO_EXCEPTIONS OFF)
   set(PUGIXML_BUILD_TESTS OFF)
-  FetchContent_Declare(pugixml
-    GIT_REPOSITORY https://github.com/zeux/pugixml.git
-    GIT_TAG        v1.14
-    GIT_SHALLOW    TRUE
-    # No such folder: FetchContent_MakeAvailable only fetches it, and add_subdirectory is below.
-    SOURCE_SUBDIR  hydroid-res-adds-it)
-  # A parent project that made pugixml first, with FetchContent or without, decides its type and
-  # names, and FetchContent_MakeAvailable would do nothing here or make its targets twice, so only a
-  # pugixml made here is held static and renamed.
-  FetchContent_GetProperties(pugixml)
-  if(pugixml_POPULATED OR TARGET pugixml::pugixml)
-    set(hydroid_res_fetched_pugixml OFF)
-  else()
-    set(hydroid_res_fetched_pugixml ON)
-    # Static whatever BUILD_SHARED_LIBS says, so a shared hydroid-res holds it and needs no
-    # pugixml DLL next to it (#12). pugixml's option(BUILD_SHARED_LIBS) takes this plain variable
-    # under CMP0077. Restoring with an unquoted value unsets it again if it was never set; if it
-    # was only a cache entry, the plain variable left behind has the same value.
-    set(hydroid_build_shared_libs ${BUILD_SHARED_LIBS})
-    set(BUILD_SHARED_LIBS OFF)
-    FetchContent_MakeAvailable(pugixml)
-    # pugixml has no option to install nothing, but EXCLUDE_FROM_ALL leaves out its install rules
-    # (#45), which FetchContent_Declare takes only since CMake 3.28. A parent project's own
-    # FetchContent_Declare(pugixml) counts, not the one above, and has added it already.
-    if(NOT TARGET pugixml::pugixml)
-      add_subdirectory(${pugixml_SOURCE_DIR} ${pugixml_BINARY_DIR} EXCLUDE_FROM_ALL)
-    endif()
-    set(BUILD_SHARED_LIBS ${hydroid_build_shared_libs})
-    # Nor does a shared hydroid-res export the pugixml it holds, on Linux and macOS.
-    set_target_properties(pugixml-static PROPERTIES
-      CXX_VISIBILITY_PRESET hidden
-      VISIBILITY_INLINES_HIDDEN ON)
-    # Its namespace, which all that it defines is in.
-    target_compile_definitions(pugixml-static PUBLIC pugi=hydroid_res_pugi)
-  endif()
+  # Static whatever BUILD_SHARED_LIBS says, so a shared hydroid-res holds it and needs no
+  # pugixml DLL next to it (#12). pugixml's option(BUILD_SHARED_LIBS) takes this plain variable
+  # under CMP0077. Restoring with an unquoted value unsets it again if it was never set; if it
+  # was only a cache entry, the plain variable left behind has the same value.
+  set(hydroid_build_shared_libs ${BUILD_SHARED_LIBS})
+  set(BUILD_SHARED_LIBS OFF)
+  # pugixml has no option to install nothing, but EXCLUDE_FROM_ALL leaves out its install rules
+  # (#45), which FetchContent_Declare takes only since CMake 3.28.
+  add_subdirectory(${pugixml_SOURCE_DIR} ${pugixml_BINARY_DIR} EXCLUDE_FROM_ALL)
+  set(BUILD_SHARED_LIBS ${hydroid_build_shared_libs})
+  # Nor does a shared hydroid-res export the pugixml it holds, on Linux and macOS.
+  set_target_properties(pugixml-static PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+  # Its namespace, which all that it defines is in.
+  target_compile_definitions(pugixml-static PUBLIC pugi=hydroid_res_pugi)
 endif()
 
-# expat: aapt2's XML parser, which decides what is well-formed XML (#78) and reads it (#104).
-if(HYDROID_RES_USE_SYSTEM_DEPS)
-  find_package(expat 2.7.1 EXACT REQUIRED CONFIG)
-  set(hydroid_res_fetched_expat OFF)
-else()
+if(hydroid_res_fetched_expat)
   # Static whatever BUILD_SHARED_LIBS says, as pugixml (#12): expat has an option of its own for
   # that, and builds a static library with hidden visibility, so a shared hydroid-res does not
   # export it either.
@@ -82,53 +91,44 @@ else()
   set(EXPAT_BUILD_DOCS OFF)
   set(EXPAT_BUILD_PKGCONFIG OFF)
   set(EXPAT_ENABLE_INSTALL OFF)
-  FetchContent_Declare(expat
-    URL      https://github.com/libexpat/libexpat/releases/download/R_2_7_1/expat-2.7.1.tar.xz
-    URL_HASH SHA256=354552544b8f99012e5062f7d570ec77f14b412a3ff5c7d8d0dae62c0d217c30
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-  FetchContent_GetProperties(expat)
-  if(expat_POPULATED OR TARGET expat::expat)
-    set(hydroid_res_fetched_expat OFF)
-  else()
-    set(hydroid_res_fetched_expat ON)
-    FetchContent_MakeAvailable(expat)
-    # Which a shared hydroid-res needs to link it in, and expat, unlike pugixml, does not set.
-    set_target_properties(expat PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    # The functions of expat.h, each declared at the start of a line or after an XMLPARSEAPI(type),
-    # and the type XML_Parser points to, which C++ puts into the names of templates.
-    file(STRINGS ${expat_SOURCE_DIR}/lib/expat.h declarations
-      REGEX "^(XMLPARSEAPI\\([^)]*\\) )?XML_[A-Z][a-z][A-Za-z_]*\\(")
-    target_compile_definitions(expat PUBLIC XML_ParserStruct=hydroid_res_XML_ParserStruct)
-    foreach(declaration IN LISTS declarations)
-      string(REGEX MATCH "(XML_[A-Z][a-z][A-Za-z_]*)\\(" name "${declaration}")
-      set(name ${CMAKE_MATCH_1})
-      target_compile_definitions(expat PUBLIC ${name}=hydroid_res_${name})
-    endforeach()
-    # And what its own files share, of internal.h, xmlrole.h and xmltok.h.
-    foreach(name IN ITEMS
-        _INTERNAL_trim_to_complete_utf8_characters
-        g_reparseDeferralEnabledDefault
-        testingAccountingGetCountBytesDirect
-        testingAccountingGetCountBytesIndirect
-        unsignedCharToPrintable
-        XmlGetUtf16InternalEncoding
-        XmlGetUtf16InternalEncodingNS
-        XmlGetUtf8InternalEncoding
-        XmlGetUtf8InternalEncodingNS
-        XmlInitEncoding
-        XmlInitEncodingNS
-        XmlInitUnknownEncoding
-        XmlInitUnknownEncodingNS
-        XmlParseXmlDecl
-        XmlParseXmlDeclNS
-        XmlPrologStateInit
-        XmlPrologStateInitExternalEntity
-        XmlSizeOfUnknownEncoding
-        XmlUtf16Encode
-        XmlUtf8Encode)
-      target_compile_definitions(expat PRIVATE ${name}=hydroid_res_${name})
-    endforeach()
-  endif()
+  add_subdirectory(${expat_SOURCE_DIR} ${expat_BINARY_DIR})
+  # Which a shared library needs to link it in, hydroid-res or one that a static hydroid-res is
+  # linked into, and expat, unlike pugixml, does not set.
+  set_target_properties(expat PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  # The functions of expat.h, each declared at the start of a line or after an XMLPARSEAPI(type),
+  # and the type XML_Parser points to, which C++ puts into the names of templates.
+  file(STRINGS ${expat_SOURCE_DIR}/lib/expat.h declarations
+    REGEX "^(XMLPARSEAPI\\([^)]*\\) )?XML_[A-Z][a-z][A-Za-z_]*\\(")
+  target_compile_definitions(expat PUBLIC XML_ParserStruct=hydroid_res_XML_ParserStruct)
+  foreach(declaration IN LISTS declarations)
+    string(REGEX MATCH "(XML_[A-Z][a-z][A-Za-z_]*)\\(" name "${declaration}")
+    set(name ${CMAKE_MATCH_1})
+    target_compile_definitions(expat PUBLIC ${name}=hydroid_res_${name})
+  endforeach()
+  # And what its own files share, of internal.h, xmlrole.h and xmltok.h.
+  foreach(name IN ITEMS
+      _INTERNAL_trim_to_complete_utf8_characters
+      g_reparseDeferralEnabledDefault
+      testingAccountingGetCountBytesDirect
+      testingAccountingGetCountBytesIndirect
+      unsignedCharToPrintable
+      XmlGetUtf16InternalEncoding
+      XmlGetUtf16InternalEncodingNS
+      XmlGetUtf8InternalEncoding
+      XmlGetUtf8InternalEncodingNS
+      XmlInitEncoding
+      XmlInitEncodingNS
+      XmlInitUnknownEncoding
+      XmlInitUnknownEncodingNS
+      XmlParseXmlDecl
+      XmlParseXmlDeclNS
+      XmlPrologStateInit
+      XmlPrologStateInitExternalEntity
+      XmlSizeOfUnknownEncoding
+      XmlUtf16Encode
+      XmlUtf8Encode)
+    target_compile_definitions(expat PRIVATE ${name}=hydroid_res_${name})
+  endforeach()
 endif()
 
 if(HYDROID_RES_BUILD_TESTS)

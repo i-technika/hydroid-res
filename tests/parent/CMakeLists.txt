@@ -1,22 +1,70 @@
-# A project that made its own pugixml and expat before it adds the source of hydroid-res. The test
-# CMake.ParentKeepsItsLibraries only configures it, so the two have nothing in them.
+# A project that adds the source of hydroid-res, and has a pugixml and an expat of its own or leaves
+# them to hydroid-res, as PUGIXML and EXPAT say:
+#   subdirectory  it made them before, with add_subdirectory
+#   declare       it has a FetchContent_Declare of them alone
+#   package       it found them with find_package
+#   none          hydroid-res gets them
+# CheckParent.cmake and CheckParentInstall.cmake only configure it, so nothing here can be compiled.
 cmake_minimum_required(VERSION 3.24)
 project(hydroid-res-parent LANGUAGES C CXX)
 
+set(deps "")
 foreach(dep IN ITEMS pugixml expat)
-  add_library(${dep} INTERFACE)
-  add_library(${dep}::${dep} ALIAS ${dep})
+  string(TOUPPER ${dep} upper)
+  set(how "${${upper}}")
+  set(source ${CMAKE_CURRENT_SOURCE_DIR}/${dep})
+  if(how STREQUAL "subdirectory")
+    add_subdirectory(${dep})
+  elseif(how STREQUAL "declare")
+    include(FetchContent)
+    FetchContent_Declare(${dep} SOURCE_DIR ${source})
+  elseif(how STREQUAL "package")
+    find_package(${dep} CONFIG REQUIRED PATHS ${CMAKE_CURRENT_SOURCE_DIR}/packages NO_DEFAULT_PATH)
+  elseif(how STREQUAL "none")
+    set(FETCHCONTENT_SOURCE_DIR_${upper} ${source})
+    continue()
+  else()
+    message(FATAL_ERROR "${dep} is '${how}'")
+  endif()
+  list(APPEND deps ${dep})
 endforeach()
+
+# As any project may, before it adds others.
+include(GNUInstallDirs)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/LICENSE "The parent's\n")
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 add_subdirectory(${HYDROID_RES_SOURCE} hydroid-res)
 
+# Its own are as they were, like the twin that each made next to it, and hydroid-res links them.
 get_target_property(links hydroid-res LINK_LIBRARIES)
-foreach(dep IN ITEMS pugixml expat)
-  get_target_property(definitions ${dep} INTERFACE_COMPILE_DEFINITIONS)
-  if(definitions)
-    message(FATAL_ERROR "hydroid-res gave the ${dep} of its parent ${definitions}")
+foreach(dep IN LISTS deps)
+  foreach(property IN ITEMS COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS
+      C_VISIBILITY_PRESET CXX_VISIBILITY_PRESET VISIBILITY_INLINES_HIDDEN
+      POSITION_INDEPENDENT_CODE)
+    get_property(value TARGET ${dep}::${dep} PROPERTY ${property})
+    get_property(expected TARGET ${dep}::twin PROPERTY ${property})
+    if(NOT "${value}" STREQUAL "${expected}")
+      message(FATAL_ERROR "hydroid-res gave the ${dep} of its parent ${property}=${value}")
+    endif()
+  endforeach()
+  get_target_property(type ${dep}::${dep} TYPE)
+  if(BUILD_SHARED_LIBS AND NOT type STREQUAL "SHARED_LIBRARY")
+    message(FATAL_ERROR "hydroid-res made the ${dep} of its parent a ${type}")
+  endif()
+  get_property(options GLOBAL PROPERTY parent_${dep}_options)
+  if(options)
+    message(FATAL_ERROR "hydroid-res set ${options} for the ${dep} of its parent")
   endif()
   if(NOT "${dep}::${dep}" IN_LIST links)
     message(FATAL_ERROR "hydroid-res links ${links}, not the ${dep} of its parent")
   endif()
 endforeach()
+
+# The files of hydroid-res that cmake --install copies.
+set(files "$<TARGET_FILE:hydroid-res>\n$<TARGET_LINKER_FILE:hydroid-res>\n")
+get_target_property(type hydroid-res TYPE)
+if(type STREQUAL "SHARED_LIBRARY" AND NOT WIN32)
+  string(APPEND files "$<TARGET_SONAME_FILE:hydroid-res>\n")
+endif()
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/files-$<CONFIG>.txt CONTENT "${files}")
