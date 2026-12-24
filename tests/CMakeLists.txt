@@ -313,6 +313,14 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/install"
       ${own_xml}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckInstall.cmake)
+
+  # find_package takes the components it should (#441).
+  add_test(NAME Install.FindPackage
+    COMMAND ${CMAKE_COMMAND} ${nested}
+      "-DBUILD=${PROJECT_BINARY_DIR}"
+      "-DCONFIG=$<CONFIG>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/find-package"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckFindPackage.cmake)
 endif()
 
 # Config.cpp's numbers are the NDK's AConfiguration, and every value of Config.h has one (#53).

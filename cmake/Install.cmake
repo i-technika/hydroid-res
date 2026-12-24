@@ -56,7 +56,8 @@ endif()
 configure_package_config_file(${CMAKE_CURRENT_LIST_DIR}/hydroid-res-config.cmake.in
   ${PROJECT_BINARY_DIR}/hydroid-res-config.cmake
   INSTALL_DESTINATION ${hydroid_res_package_dir}
-  NO_SET_AND_CHECK_MACRO)
+  NO_SET_AND_CHECK_MACRO
+  NO_CHECK_REQUIRED_COMPONENTS_MACRO)
 # A minor release may break the ABI, as the SOVERSION says, and what was tested with one is made
 # again for the next: find_package(hydroid-res 1.0) finds 1.0.x alone.
 write_basic_package_version_file(${PROJECT_BINARY_DIR}/hydroid-res-config-version.cmake
