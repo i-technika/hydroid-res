@@ -17,9 +17,11 @@
 #include <vector>
 
 #include "TempDir.h"
+#include "hydroid/res/Complex.h"
 #include "hydroid/res/ConfigParser.h"
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/Resources.h"
+#include "hydroid/res/Theme.h"
 #include "hydroid_res.h"
 
 namespace hydroid::res {
@@ -251,6 +253,87 @@ TEST(CApi, FindsResourcesByName) {
   EXPECT_EQ(hydroid_res_table_find(c.table, "@string/app_name", nullptr), 0u);
   EXPECT_EQ(hydroid_res_table_find(c.table, "@string/no_such_name", kTablePackage), 0u);
   EXPECT_EQ(hydroid_res_table_find(c.table, "", nullptr), 0u);
+}
+
+TEST(CApi, GivesTheNameOfEachResource) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><string name='a.b'>1</string><item type='id' name='only'/>"
+            "<attr name='x'/><declare-styleable name='View'><attr name='x'/></declare-styleable>"
+            "</resources>");
+  // Its attribute that is not <public> is of a type of its own.
+  TempDir framework;
+  framework.write("values/v.xml",
+                  "<resources><attr name='open'/><attr name='hidden'/>"
+                  "<public type='attr' name='open' id='0x01010001'/></resources>");
+  CTable c;
+  ASSERT_EQ(hydroid_res_table_add_framework(c.table, framework.path().u8string().c_str()), 1)
+      << hydroid_res_table_error(c.table);
+  ASSERT_EQ(
+      hydroid_res_table_add_package(c.table, dir.path().u8string().c_str(), "com.example", 0x7f), 1)
+      << hydroid_res_table_error(c.table);
+  ResourceTable table;
+  ASSERT_TRUE(table.addFramework(framework.path()));
+  ASSERT_TRUE(table.addPackage(dir.path(), "com.example", kAppPackageId));
+
+  const auto nameOf = [&](uint32_t id) -> std::optional<std::string> {
+    const char* package = "before";
+    const char* type = "before";
+    const char* entry = "before";
+    const int found = hydroid_res_table_name(c.table, id, &package, &type, &entry);
+    if (found == 1) return std::string(package) + ":" + type + "/" + entry;
+    EXPECT_EQ(found, 0);
+    EXPECT_EQ(package, nullptr);
+    EXPECT_EQ(type, nullptr);
+    EXPECT_EQ(entry, nullptr);
+    return std::nullopt;
+  };
+  size_t count = 0;
+  for (const char* name : {"android", "com.example"}) {
+    const Package* package = table.package(name);
+    ASSERT_NE(package, nullptr) << name;
+    for (const TypeTable& type : package->types) {
+      for (const Entry& entry : type.entries) {
+        const ResId id = makeResId(package->id, type.id, entry.id);
+        const std::optional<std::string> want = table.nameOf(id);
+        ASSERT_TRUE(want) << id;
+        EXPECT_EQ(nameOf(id), want);
+        count++;
+      }
+    }
+  }
+  EXPECT_EQ(count, 6u);  // open, hidden, a.b, only, x and View
+  const uint32_t string = hydroid_res_table_find(c.table, "com.example:string/a.b", nullptr);
+  EXPECT_EQ(nameOf(string), "com.example:string/a.b");
+  EXPECT_EQ(nameOf(0x01010001), "android:attr/open");
+  EXPECT_EQ(nameOf(table.find("android", ResType::AttrPrivate, "hidden").value_or(0)),
+            "android:^attr-private/hidden");
+  for (const uint32_t id : {0u, string + 0x100, string + 0x01000000, 0xffffffffu}) {
+    EXPECT_FALSE(nameOf(id)) << id;
+  }
+}
+
+TEST(CApi, ConvertsDimensionsAndFractions) {
+  const hydroid_res_display_metrics m = {1.5f, 3.0f, 320.0f};
+  const DisplayMetrics cpp = {1.5f, 3.0f, 320.0f};
+  // 5dp, 14sp, 7mm, -5dp, 1px, one of no unit there is, and one of a fraction of a pixel.
+  const uint32_t quarter = floatToComplex(0.25f, 1).value();
+  for (const uint32_t data : {0x501u, 0xe02u, 0x705u, 0xfffffb01u, 0x100u, 0x106u, quarter}) {
+    SCOPED_TRACE(data);
+    EXPECT_EQ(hydroid_res_complex_to_dimension(data, &m), complexToDimension(data, cpp));
+    EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_offset(data, &m),
+              complexToDimensionPixelOffset(data, cpp));
+    EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_size(data, &m),
+              complexToDimensionPixelSize(data, cpp));
+  }
+  EXPECT_EQ(hydroid_res_complex_to_dimension(0xe02, &m), 42.0f);
+  EXPECT_EQ(hydroid_res_complex_to_dimension(0xfffffb01, &m), -7.5f);
+  EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_offset(0xfffffb01, &m), -7);
+  EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_size(0xfffffb01, &m), -8);
+  EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_offset(quarter, &m), 0);
+  EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_size(quarter, &m), 1);
+  EXPECT_EQ(hydroid_res_complex_to_fraction(0x40000030, 200, 1000), 100.0f);  // 50%
+  EXPECT_EQ(hydroid_res_complex_to_fraction(0x40000031, 200, 1000), 500.0f);  // 50%p
 }
 
 // What failed is in hydroid_res_table_error until the next load, and the table holds what it did.
@@ -1466,6 +1549,136 @@ TEST(CApi, HasNoValuePastTheEndOfAnArray) {
   }
 }
 
+// The items of each array of the golden table/res, whose values as they are written aapt2 gives in
+// golden/aapt2/table.txt.
+TEST(CApi, GivesTheItemsOfAnArray) {
+  CTable c;
+  addTable(c.table);
+  CResources r(c.table);
+  ResourceTable table;
+  ASSERT_TRUE(table.addPackage(HYDROID_TABLE_RES_DIR, kTablePackage, kAppPackageId));
+  const Resources resources(table);
+  const Package& package = *table.package(kTablePackage);
+  hydroid_res_typed_array* out = nullptr;
+  for (const auto& [name, size] : {std::pair<const char*, size_t>{"empty_array", 0},
+                                   {"formatted", 3},
+                                   {"integers", 4},
+                                   {"mixed", 9},
+                                   {"strings", 4}}) {
+    SCOPED_TRACE(name);
+    const ResId id = table.find(kTablePackage, ResType::Array, name).value_or(0);
+    const std::optional<TypedArray> want = obtainTypedArray(resources, id);
+    ASSERT_TRUE(want);
+    uint32_t generation = 0xdead;
+    ASSERT_EQ(hydroid_res_resources_obtain_typed_array(r.resources, id, &out, &generation), 1);
+    const CTypedArray got(out);
+    ASSERT_NE(got.array, nullptr);
+    EXPECT_EQ(generation, generationOf(r.resources));
+    ASSERT_EQ(hydroid_res_typed_array_length(got.array), size);
+    ASSERT_EQ(want->size(), size);
+    // As in Android, whatever the items are.
+    EXPECT_EQ(hydroid_res_typed_array_index_count(got.array), 0u);
+    EXPECT_EQ(hydroid_res_typed_array_index(got.array, 0), size);
+    for (size_t i = 0; i < size; i++) {
+      hydroid_res_value v{};
+      uint32_t of = 5;
+      uint32_t source = 5;
+      const TypedArray::Item& item = (*want)[i];
+      EXPECT_EQ(hydroid_res_typed_array_value(got.array, i, &v, &of, &source),
+                want->hasValueOrEmpty(i) ? 1 : 0);
+      expectSameValue(package, item.value.value, v, std::to_string(i));
+      EXPECT_EQ(of, item.value.id);
+      EXPECT_EQ(source, 0u);
+    }
+  }
+
+  const uint32_t mixed = hydroid_res_table_find(c.table, "@array/mixed", kTablePackage);
+  ASSERT_EQ(hydroid_res_resources_obtain_typed_array(r.resources, mixed, &out, nullptr), 1);
+  const CTypedArray items(out);
+  hydroid_res_value v{};
+  uint32_t of = 0;
+  EXPECT_EQ(hydroid_res_typed_array_value(items.array, 0, &v, &of, nullptr), 1);
+  EXPECT_EQ(v.kind, HYDROID_RES_VALUE_COLOR);
+  EXPECT_EQ(of, hydroid_res_table_find(c.table, "@color/rgb4", kTablePackage));
+  EXPECT_EQ(hydroid_res_typed_array_value(items.array, 2, &v, &of, nullptr), 1);
+  EXPECT_EQ(text(v), "hello");
+  EXPECT_EQ(of, 0u);
+  const hydroid_res_display_metrics m = {2, 2, 320};
+  int32_t pixels = 0;
+  EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_size(items.array, 4, &m, &pixels), 1);
+  EXPECT_EQ(pixels, 32);
+  EXPECT_EQ(hydroid_res_typed_array_value(items.array, 6, &v, nullptr, nullptr), 0);
+
+  // What is no array, and no resource.
+  for (const char* name : {"@string/app_name", "@plurals/things", "@style/Base", "@array/none"}) {
+    SCOPED_TRACE(name);
+    const uint32_t id = hydroid_res_table_find(c.table, name, kTablePackage);
+    uint32_t generation = 0xdead;
+    hydroid_res_typed_array* none = items.array;
+    EXPECT_EQ(hydroid_res_resources_obtain_typed_array(r.resources, id, &none, &generation), 0);
+    EXPECT_EQ(none, nullptr);
+    EXPECT_EQ(generation, generationOf(r.resources));
+  }
+}
+
+// An array of which one item leads to nothing is 0, as what is no array. Its value tells the two
+// apart, as hydroid_res.h says.
+TEST(CApi, TellsABrokenArrayFromNone) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><attr name='a'/><string name='mid'>@string/land</string>"
+            "<style name='S'><item name='a'>1</item></style>"
+            "<plurals name='p'><item quantity='other'>1</item></plurals>"
+            "<array name='list'><item>1</item></array>"
+            "<item type='array' name='alias'>@array/list</item>"
+            "<array name='broken'><item>1</item><item>@string/land</item></array>"
+            "<array name='far'><item>@string/mid</item></array></resources>");
+  dir.write("values-land/v.xml",
+            "<resources><string name='land'>here</string>"
+            "<array name='land'><item>1</item></array></resources>");
+  CTable c;
+  ASSERT_EQ(
+      hydroid_res_table_add_package(c.table, dir.path().u8string().c_str(), "com.example", 0x7f), 1)
+      << hydroid_res_table_error(c.table);
+  CResources r(c.table);
+  const auto idOf = [&](const char* name) {
+    const uint32_t found = hydroid_res_table_find(c.table, name, "com.example");
+    EXPECT_NE(found, 0u) << name;
+    return found;
+  };
+  const auto obtained = [&](const char* name) {
+    hydroid_res_typed_array* array = nullptr;
+    const int result =
+        hydroid_res_resources_obtain_typed_array(r.resources, idOf(name), &array, nullptr);
+    EXPECT_EQ(array != nullptr, result == 1) << name;
+    hydroid_res_typed_array_destroy(array);
+    return result;
+  };
+  const auto isThere = [&](const char* name) {
+    hydroid_res_value v{};
+    return hydroid_res_resources_value(r.resources, idOf(name), &v, nullptr) == 1 &&
+           v.kind == HYDROID_RES_VALUE_ARRAY;
+  };
+  EXPECT_EQ(obtained("@array/list"), 1);
+  EXPECT_TRUE(isThere("@array/list"));
+  for (const char* broken : {"@array/broken", "@array/far"}) {
+    EXPECT_EQ(obtained(broken), 0) << broken;
+    EXPECT_TRUE(isThere(broken)) << broken;
+  }
+  for (const char* none :
+       {"@array/land", "@array/alias", "@style/S", "@plurals/p", "@attr/a", "@string/mid"}) {
+    EXPECT_EQ(obtained(none), 0) << none;
+    EXPECT_FALSE(isThere(none)) << none;
+  }
+
+  hydroid_res_config device{};
+  device.orientation = 2;  // land
+  ASSERT_EQ(hydroid_res_resources_set_configuration(r.resources, &device, nullptr, 0), 1);
+  for (const char* whole : {"@array/broken", "@array/far", "@array/land"}) {
+    EXPECT_EQ(obtained(whole), 1) << whole;
+  }
+}
+
 // All that may be done with an array whose table has changed or gone.
 TEST(CApi, DestroysAnArrayAfterItsTable) {
   auto app = std::make_unique<ThemedApp>();
@@ -1548,6 +1761,12 @@ struct TreeApp {
                                 " android:fontVariationSettings='axes'/></font-family>");
     dir.write("values/fonts.xml",
               "<resources><string name='path'>res/font/sans.ttf</string></resources>");
+    dir.write("color/styled.xml",
+              "<selector" + android + "><item style='@style/Colored'/></selector>");
+    dir.write("values/colors.xml",
+              "<resources><style name='Colored'><item name='android:color'>#112233</item></style>"
+              "<array name='colors'><item>@color/styled</item><item>#445566</item></array>"
+              "</resources>");
     dir.write("font/parts.xml",
               "<font-family xmlns:aapt='http://schemas.android.com/aapt'" + android +
                   "><font android:font='@string/path'/>"
@@ -1749,6 +1968,36 @@ TEST(CApi, GivesTheColorsOfASelector) {
   EXPECT_EQ(hydroid_res_color_state_list_color_for_state(list, &pressed, 1, &color), 1);
   EXPECT_EQ(color, 0u);
   hydroid_res_color_state_list_destroy(list);
+}
+
+// Android's TypedArray of an array has no theme, and so leaves the style="" of an <item> out, which
+// a theme with no style does not.
+TEST(CApi, GivesTheColorsOfTheItemsOfAnArray) {
+  const TreeApp app;
+  hydroid_res_resources* resources = app.resources.resources;
+  hydroid_res_typed_array* out = nullptr;
+  ASSERT_EQ(
+      hydroid_res_resources_obtain_typed_array(resources, app.id("@array/colors"), &out, nullptr),
+      1);
+  const CTypedArray array(out);
+  hydroid_res_value value{};
+  uint32_t of = 0;
+  ASSERT_EQ(hydroid_res_typed_array_value(array.array, 0, &value, &of, nullptr), 1);
+  EXPECT_EQ(of, app.id("@color/styled"));
+  uint32_t color = 0;
+  EXPECT_EQ(hydroid_res_resources_color(resources, of, &color, nullptr), 1);
+  EXPECT_EQ(color, 0xffff00ffu);
+  hydroid_res_color_state_list* list = nullptr;
+  ASSERT_EQ(hydroid_res_resources_color_state_list(resources, of, &list, nullptr), 1);
+  EXPECT_EQ(hydroid_res_color_state_list_default_color(list), 0xffff00ffu);
+  hydroid_res_color_state_list_destroy(list);
+
+  const CTheme none(hydroid_res_theme_create(resources));
+  EXPECT_EQ(hydroid_res_typed_array_theme_color(array.array, 0, none.theme, &color), 1);
+  EXPECT_EQ(color, 0xff112233u);
+
+  EXPECT_EQ(hydroid_res_typed_array_color(array.array, 1, &color), 1);
+  EXPECT_EQ(color, 0xff445566u);
 }
 
 TEST(CApi, GivesTheTextOfAQuantity) {

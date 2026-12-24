@@ -96,6 +96,7 @@ def build(sdk, archs):
              for line in output("nm", "-u", "-j", "-arch", "all", library).splitlines()}
     if "stat" not in calls or calls & OTHER_REASONS:
         sys.exit(f"PRIVACY is not of what {library} calls: {calls & OTHER_REASONS or 'no stat'}")
+    run("cmake", f"-DLIBRARY={library}", f"-DBUILD={folder}", "-P", ROOT / "tests/CheckSymbols.cmake")
     return library, prefix
 
 

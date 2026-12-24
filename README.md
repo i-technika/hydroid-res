@@ -57,7 +57,14 @@ is in [Compatibility](#compatibility). The commits of `main` before a release al
 version, and may differ in ABI, so build the library and what uses it from the same commit.
 
 `cmake --install build/<preset> --prefix <folder>` writes the library, its headers, `hydroid-rc`, a
-CMake package and the licenses, and nothing of pugixml or expat, which are inside the library.
+CMake package and the licenses, and nothing of pugixml or expat, which are inside the library. The
+two that hydroid-res fetches are compiled with `hydroid_res_` before their names, so a program can
+link a pugixml and an expat of its own too, in any order. In a project that adds the source of
+hydroid-res, what links the targets fetched for it, `pugixml::pugixml` and `expat::expat`, is
+compiled with those names as well. Targets of these names that the project made before are left as
+they are, and hydroid-res links them. Code of the project that uses the fetched pugixml or expat
+must link its target, also where it only declares a name (`namespace pugi { class xml_node; }`),
+unless the project makes its own target first, which keeps the usual names.
 [Using a package](#using-a-package) says how a project finds them. With
 `HYDROID_RES_USE_SYSTEM_DEPS`, a static library does not have them, and the CMake package looks for
 the installed ones. The test `Install.IsAllAConsumerNeeds` builds `tests/consumer/` with such a
@@ -136,7 +143,8 @@ timestamps. The framework's own privacy manifest gives the reason, `C617.1`, for
 container, so the app need not. It is static: the code is in the app's executable, and what Xcode
 puts into the app's `Frameworks/` is the manifest, with an empty library beside it. An app that
 takes the XCFramework without the package sets it to "Embed & Sign", as the manifest is left out
-otherwise.
+otherwise. It is left out too where only an app extension uses the package: add the package to the
+app's target as well.
 
 **Neither.** Put `include/` on the include path and link the library and the C++ runtime. On Windows
 that is `hydroid-res.lib` for `/MD` and `hydroid-resd.lib` for `/MDd`.
@@ -559,8 +567,23 @@ const int height = a.getDimensionPixelSize(0, metrics).value_or(0);  // 96: 48dp
 
 The attributes of an element are given as an `AttributeSet`, a list of ids and values, which
 `attributeSet` makes of an element of an XML file ([XML files](#xml-files)). A theme follows its `Resources`: after `setConfiguration` it has
-the values of the new configuration, with the same styles. The C API has the same, from
-`hydroid_res_theme_create` on.
+the values of the new configuration, with the same styles.
+
+`obtainTypedArray` gives the items of an `<array>`, a `<string-array>` or an `<integer-array>` as a
+`TypedArray` too, as Android's does:
+
+```cpp
+const auto icons = hydroid::res::obtainTypedArray(resources, *table.find("com.example:array/icons"));
+for (size_t i = 0; icons && i < icons->size(); i++) {
+  const hydroid::res::ResId icon = icons->getResourceId(i).value_or(0);  // @drawable/...
+}
+```
+
+The C API has the same, from `hydroid_res_theme_create` and
+`hydroid_res_resources_obtain_typed_array` on. A dimension or a fraction that is read by itself is
+turned into pixels by `hydroid_res_complex_to_dimension` and the like, as by those of `Complex.h`,
+and `hydroid_res_table_name` has the name of an id. Where a C function can run out of memory it
+returns -1, which C takes for true, so compare with `== 1`; `hydroid_res.h` has the few that differ.
 
 ## XML files
 

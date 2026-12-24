@@ -745,6 +745,8 @@ uint64_t ResourcesLock::serial() const { return impl_.serial; }
 
 uint32_t ResourcesLock::generation() const { return impl_.generation; }
 
+std::optional<ResolvedValue> ResourcesLock::get(ResId id) const { return impl_.get(id, 0); }
+
 const StyleBag* ResourcesLock::bag(ResId id) const { return impl_.bag(id); }
 
 ResourcesLock::Followed ResourcesLock::follow(const Value& reference) const {

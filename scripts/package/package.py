@@ -77,6 +77,9 @@ def make(prefix, build):
             "hydroid-res")
     run("cmake", "--install", build, "--config", "Release", "--prefix", prefix, "--component",
         "hydroid-rc")
+    for library in (prefix / "lib").glob("*hydroid-res*.*"):
+        run("cmake", f"-DLIBRARY={library}", f"-DBUILD={build}", "-P",
+            ROOT / "tests" / "CheckSymbols.cmake")
 
 
 def try_out(package, folder):

@@ -70,7 +70,8 @@ endif()
 
 # A static library only names what it links, which whoever links it then needs. One that is to be
 # installed holds the objects of the pugixml and expat fetched for it instead, so that it is the
-# only file to link (#45). Installed ones are linked, and the CMake package looks for them again
+# only file to link (#45), under names that clash with no other pugixml or expat
+# (cmake/Dependencies.cmake). Installed ones are linked, and the CMake package looks for them again
 # (cmake/Install.cmake).
 if(HYDROID_RES_INSTALL AND hydroid_res_type STREQUAL "STATIC_LIBRARY"
    AND hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)
