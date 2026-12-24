@@ -4,6 +4,7 @@ add_executable(hydroid-res-tests
   Aapt2ConfigTest.cpp
   Aapt2TableTest.cpp
   Aapt2ValueTest.cpp
+  CAbiTest.cpp
   CApiTest.cpp
   ColorStateListTest.cpp
   ComplexTest.cpp

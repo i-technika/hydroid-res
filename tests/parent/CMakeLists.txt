@@ -44,6 +44,11 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/LICENSE DESTINATION ${CMAKE_INSTALL_DO
 
 add_subdirectory(${HYDROID_RES_SOURCE} hydroid-res)
 
+# What a package has, by the same names (#451).
+if(NOT TARGET hydroid::res OR (HYDROID_RES_BUILD_TOOLS AND NOT TARGET hydroid::rc))
+  message(FATAL_ERROR "The source of hydroid-res makes no hydroid::res or no hydroid::rc")
+endif()
+
 # Its own are as they were, like the twin that each made next to it, and hydroid-res links them.
 get_target_property(links hydroid-res LINK_LIBRARIES)
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/made.txt "")

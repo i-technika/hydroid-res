@@ -9,7 +9,8 @@ hydroid-rc and the licenses. On Windows it has the library of Debug and of Relea
 links only that of its own C runtime. tests/consumer is then built and run with the archive
 unpacked elsewhere, so a package that lacks something fails here.
 
-With --framework, also the resources of the Android framework, compiled by that hydroid-rc.
+With --framework, also the resources of the Android framework, compiled by that hydroid-rc, and
+tests/consumer once more with that archive unpacked too, for a theme that has one of them as parent.
 """
 
 import argparse
@@ -93,24 +94,33 @@ def make(prefix, build):
             ROOT / "tests" / "CheckSymbols.cmake")
 
 
-def try_out(package, folder):
-    """Builds and runs tests/consumer with the archive `package`, unpacked into `folder`."""
+def unpack(package, folder):
+    """The one folder in the archive `package`, unpacked into `folder`, which has nothing else."""
     shutil.unpack_archive(package, folder)
     root, = folder.iterdir()
+    return root
+
+
+def build_consumer(root, build, config, *options):
+    """Builds tests/consumer with the package in `root`, and runs its tests."""
     windows = platform.system() == "Windows"
+    run("cmake", "-S", ROOT / "tests" / "consumer", "-B", build, *system_options(),
+        f"-DCMAKE_CONFIGURATION_TYPES={config}" if windows else f"-DCMAKE_BUILD_TYPE={config}",
+        f"-Dhydroid-res_ROOT={root}", f"-DHYDROID_RES_VERSION={version()}", *options)
+    run("cmake", "--build", build, "--config", config, "--parallel")
+    run("ctest", "--test-dir", build, "-C", config, "--output-on-failure", "--no-tests=error",
+        "--timeout", "60")
+
+
+def try_out(package, folder):
+    """Builds and runs tests/consumer with the archive `package`, unpacked into `folder`."""
+    root = unpack(package, folder)
     configs = ["Debug", "Release"]
-    if windows:
+    if platform.system() == "Windows":
         # Which are not in the package: one of CMake's own, and one of a project's.
         configs += ["RelWithDebInfo", "Profile"]
     for config in configs:
-        build = folder / f"build-{config}"
-        run("cmake", "-S", ROOT / "tests" / "consumer", "-B", build, *system_options(),
-            f"-DCMAKE_CONFIGURATION_TYPES={config}" if windows else f"-DCMAKE_BUILD_TYPE={config}",
-            f"-Dhydroid-res_ROOT={root}", f"-DHYDROID_RES_VERSION={version()}",
-            "-DCONSUMER_MODULE=ON")
-        run("cmake", "--build", build, "--config", config, "--parallel")
-        run("ctest", "--test-dir", build, "-C", config, "--output-on-failure", "--no-tests=error",
-            "--timeout", "60")
+        build_consumer(root, folder / f"build-{config}", config, "-DCONSUMER_MODULE=ON")
     return root
 
 
@@ -121,8 +131,9 @@ def framework(rc, out):
     run(rc, "compile", ROOT / "framework" / "res", "-o", folder / "framework.hrt", "--files",
         folder / "files", "android")
     shutil.copy(ROOT / "framework" / "NOTICE", folder)
-    archive(folder, "zip")
+    package = archive(folder, "zip")
     shutil.rmtree(folder)
+    return package
 
 
 def main():
@@ -143,7 +154,10 @@ def main():
     root = try_out(package, trial)
     if args.framework:
         name = "hydroid-rc.exe" if platform.system() == "Windows" else "hydroid-rc"
-        framework(root / "bin" / name, out)
+        package = framework(root / "bin" / name, out)
+        # In the build folder of the Release trial, so that only what is for the framework is built.
+        files = unpack(package, fresh(ROOT / "build" / "framework-trial"))
+        build_consumer(root, trial / "build-Release", "Release", f"-DCONSUMER_FRAMEWORK={files}")
     print(*sorted(path.name for path in out.iterdir()), sep="\n")
 
 

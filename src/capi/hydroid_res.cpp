@@ -108,7 +108,9 @@ static_assert(static_cast<int>(res::FileType::Other) == 0 &&
 
 // No struct changes in 1.x, as a program compiled with an older hydroid_res.h has the size it had.
 // Only hydroid_res_load_options says its own, and may grow (readOptions). Those with pointers are
-// checked on 64-bit targets, which all lay them out the same.
+// checked on 64-bit targets, which all lay them out the same. tests/CAbiTest.cpp has all of the
+// ABI, and these are here too for a build without the tests, whose flags may lay a struct out
+// otherwise.
 constexpr bool k64Bit = sizeof(void*) == 8;
 static_assert(sizeof(hydroid_res_value_kind) == 4);
 static_assert(sizeof(hydroid_res_config) == 56);
