@@ -2,17 +2,40 @@
  *
  * What it gives: a table loaded from res/ folders or .hrt files, the attributes of a
  * <declare-styleable>, the configuration of a device, the value of a resource for it, with its
- * references followed or as it is in the table, themes and the attributes of a view, the XML files
- * as trees, and what Android makes of some: the colors of a <selector>, the text of a <plurals>,
- * the fonts of a <font-family>; all as the C++ API has them (hydroid/res/ResourceTable.h,
- * Resources.h, Theme.h, XmlTree.h, ColorStateList.h, FontFamily.h). The items of an array are not
- * reachable yet, nor what an attribute may hold (AttrDecl), nor the items of a style but by a theme
- * or a view. The API is not fixed before step 10, and may change.
+ * references followed or as it is in the table, themes and the attributes of a view, the items of
+ * an array, the XML files as trees, and what Android makes of some: the colors of a <selector>, the
+ * text of a <plurals>, the fonts of a <font-family>; all as the C++ API has them
+ * (hydroid/res/ResourceTable.h, Resources.h, Theme.h, XmlTree.h, ColorStateList.h, FontFamily.h).
+ * What an attribute may hold (AttrDecl) is not reachable, nor are the items of a style but by a
+ * theme or a view, nor is Resources::setLocaleConfig, which takes the LocaleConfig of an app.
+ *
+ * What 1.x keeps: a program compiled with this header need not be compiled again for a later 1.x.
+ * With the DLL of one, on Windows, it runs as it is. On Linux and macOS it is linked again, as the
+ * name it finds the shared library by, the soname, has the minor version in it. In 1.x nothing that
+ * is here changes:
+ *   - no function goes, or changes what it takes and gives. But the text of
+ *     hydroid_res_table_error may change, and so may an answer where Android itself changed it:
+ *     the answers are those of the Android release that hydroid-res follows, kEmulatedSdkVersion
+ *     (hydroid/res/Version.h), and a later 1.x may follow a later one. A device that gives no
+ *     version, an sdk_version of 0, is of that release too.
+ *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
+ *     size and may have more of them. What needs more comes as a new function and a new struct.
+ *   - an enum may have new values: a value that is none of those here is one of a later 1.x.
+ *
+ * What a function returns: an int that says whether there is something, or whether something was
+ * done, is 1 if so, 0 if not, and -1 if there was no memory for it. To C -1 is as true as 1, so
+ * compare it, `== 1`, where only 1 will do. Of the others:
+ *   - The hydroid_res_table_add_ functions have no -1. They are 0 where memory ran out too, and
+ *     hydroid_res_table_error says that it did.
+ *   - Nor has hydroid_res_typed_array_float, which is 0 then.
+ *   - hydroid_res_table_find gives an id, and 0 for none and where memory ran out.
+ *   - One that gives a new object as its result gives NULL where there was no memory for it.
  *
  * Text is UTF-8 everywhere, paths too. No function throws or stops the program on what it is
- * given: one that fails says so by what it returns. Every pointer argument must be valid, but
- * where it says NULL is allowed; a hydroid_res_typed_array, a hydroid_res_font_family and a
- * hydroid_res_xml_node no longer are once the table has changed or gone, as their comments say. */
+ * given: one that fails says so by what it returns. Every pointer argument must be valid, and may
+ * be NULL only where it is marked HYDROID_RES_NULLABLE; a hydroid_res_typed_array, a
+ * hydroid_res_font_family and a hydroid_res_xml_node no longer are valid once the table has changed
+ * or gone, as their comments say. */
 #ifndef HYDROID_RES_H
 #define HYDROID_RES_H
 
@@ -21,6 +44,21 @@
 
 #include "hydroid/res/Export.h"
 #include "hydroid/res/VersionNumber.h"
+
+/* Whether a pointer may be NULL, which Clang tells Swift, and warns by. One with no mark may not,
+ * and a pointer to a pointer has a mark for each. Every pointer of a struct is marked as one that
+ * may, also where its comment says that it is a string always: Swift makes a hydroid_res_value() of
+ * all 0 only of a struct with no pointer that may not. */
+#if defined(__clang__)
+#define HYDROID_RES_NULLABLE _Nullable
+#define HYDROID_RES_NONNULL _Nonnull
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnullability-extension"
+#pragma clang assume_nonnull begin
+#else
+#define HYDROID_RES_NULLABLE
+#define HYDROID_RES_NONNULL
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,9 +77,9 @@ HYDROID_RES_API const char* hydroid_res_version(void);
 typedef struct hydroid_res_table hydroid_res_table;
 
 /* An empty table, or NULL if there is no memory for one. */
-HYDROID_RES_API hydroid_res_table* hydroid_res_table_create(void);
+HYDROID_RES_API hydroid_res_table* HYDROID_RES_NULLABLE hydroid_res_table_create(void);
 /* Frees `table`, which no hydroid_res_resources may still use. NULL does nothing. */
-HYDROID_RES_API void hydroid_res_table_destroy(hydroid_res_table* table);
+HYDROID_RES_API void hydroid_res_table_destroy(hydroid_res_table* HYDROID_RES_NULLABLE table);
 
 /* Loads the res/ folder at `res` as the package `name` with the id `id` (0x7f for an app), after
  * those already loaded, as ResourceTable::addPackage does. 1 if it loaded; 0 if not, or if memory
@@ -61,9 +99,9 @@ HYDROID_RES_API int hydroid_res_table_add_package(hydroid_res_table* table, cons
  *     keeps what names it, but fails where an item of a style or an array names it.
  *   - A flag with no value, "a.b", is as one not given: an error where the folder names it.
  *   - "@flags.txt", the flags in a file, fails. */
-HYDROID_RES_API int hydroid_res_table_add_package_with_flags(hydroid_res_table* table,
-                                                             const char* res, const char* name,
-                                                             uint8_t id, const char* flags);
+HYDROID_RES_API int hydroid_res_table_add_package_with_flags(
+    hydroid_res_table* table, const char* res, const char* name, uint8_t id,
+    const char* HYDROID_RES_NULLABLE flags);
 
 /* How a package is loaded, as LoadOptions. Set all of it to 0, as memset does, then `size`, then
  * what is wanted: an option that is 0 is as hydroid_res_table_add_package has it. `size` says which
@@ -74,8 +112,9 @@ HYDROID_RES_API int hydroid_res_table_add_package_with_flags(hydroid_res_table* 
  *     the load fails, rather than leave out what was asked for.
  *   - A `size` that is less than its own, as the 0 of one that was not set, fails too. */
 typedef struct hydroid_res_load_options {
-  size_t size;               /* sizeof(hydroid_res_load_options) */
-  const char* feature_flags; /* as hydroid_res_table_add_package_with_flags takes them, or NULL */
+  size_t size; /* sizeof(hydroid_res_load_options) */
+  /* As hydroid_res_table_add_package_with_flags takes them, or NULL. */
+  const char* HYDROID_RES_NULLABLE feature_flags;
   /* The minSdkVersion of the app, 0 for none: up to 29, a <gradient> with no android:angle has one
    * of 0 in its tree, as aapt2 gives it. */
   int32_t min_sdk;
@@ -85,7 +124,7 @@ typedef struct hydroid_res_load_options {
  * or 0 says whether it loaded, not hydroid_res_table_error. */
 HYDROID_RES_API int hydroid_res_table_add_package_with_options(
     hydroid_res_table* table, const char* res, const char* name, uint8_t id,
-    const hydroid_res_load_options* options);
+    const hydroid_res_load_options* HYDROID_RES_NULLABLE options);
 
 /* Loads the res/ folder of the Android framework at `res`, as ResourceTable::addFramework does: the
  * package android with the id 1, which the packages loaded after it may name. A folder with no
@@ -100,9 +139,9 @@ HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, co
  * compiled without the package android, whose XML files name something in that, fails where the
  * table has an android: it is to be compiled again with it. The file is mapped, and nothing may
  * write to it until the table is destroyed: to replace it, a new one is renamed to it. A file of
- * the format of another version of hydroid-res fails, and so does one that is damaged. Of one that
- * loads there is nothing to tell: its strings too large for an APK are STRING_TOO_LARGE, but only
- * hydroid-rc tells of them, as it compiles the folder. In all else it is as
+ * another format than the one this version reads fails, and so does one that is damaged. Of one
+ * that loads there is nothing to tell: its strings too large for an APK are STRING_TOO_LARGE, but
+ * only hydroid-rc tells of them, as it compiles the folder. In all else it is as
  * hydroid_res_table_add_package. The `source` of a FILE is then of the folder the file was compiled
  * from, which hydroid-rc can copy the images, fonts and raw files of to where `string` says
  * (--files). */
@@ -124,9 +163,20 @@ HYDROID_RES_API const char* hydroid_res_table_error(const hydroid_res_table* tab
 
 /* The id of the resource `name`, "com.example:string/app_name", "@com.example:string/app_name",
  * or "@string/app_name" in `default_package`, which may be NULL for none; 0 for no resource, as
- * no resource has the id 0. */
+ * no resource has the id 0, and also if there was no memory to look. */
 HYDROID_RES_API uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name,
-                                                const char* default_package);
+                                                const char* HYDROID_RES_NULLABLE default_package);
+
+/* The name of the resource `id`, in its three parts, as ResourceTable::nameOf: "com.example" into
+ * `package`, "string" into `type` and "app_name" into `entry`. An attribute of the framework that
+ * is not <public> is of the type "^attr-private", as in Android. 1 if there is one; 0 if the table
+ * has no such resource, and each is set to NULL. The strings are the table's, and stay until the
+ * table changes (the hydroid_res_table_add_ functions) or goes. */
+HYDROID_RES_API int hydroid_res_table_name(
+    const hydroid_res_table* table, uint32_t id,
+    const char* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL package,
+    const char* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL type,
+    const char* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL entry);
 
 /* The attributes of the <declare-styleable> `id`, "@styleable/X", in the order written, into
  * `attrs`, `*count` ids that hydroid_res_obtain_styled_attributes takes as they are: `index` there
@@ -134,8 +184,9 @@ HYDROID_RES_API uint32_t hydroid_res_table_find(const hydroid_res_table* table, 
  * table has no such resource, or it is anything else, and `attrs` is set to NULL and `count` to 0.
  * One with no attributes is 1 and a `count` of 0, and `attrs` may be NULL for it too. The list is
  * the table's, and stays until the table changes (the hydroid_res_table_add_ functions) or goes. */
-HYDROID_RES_API int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id,
-                                                const uint32_t** attrs, size_t* count);
+HYDROID_RES_API int hydroid_res_table_styleable(
+    const hydroid_res_table* table, uint32_t id,
+    const uint32_t* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL attrs, size_t* count);
 
 /* ---- The configuration of a device ----
  *
@@ -146,7 +197,7 @@ HYDROID_RES_API int hydroid_res_table_styleable(const hydroid_res_table* table, 
  * "Latn", and a variant of 8 characters, "basiceng". */
 typedef struct hydroid_res_config {
   uint16_t mcc;
-  uint16_t mnc;
+  uint16_t mnc; /* 0 is any, as in all; the code 0, of mnc00, is 0xffff */
   char lang[4];
   char region[4];
   char script[4];
@@ -178,7 +229,7 @@ typedef struct hydroid_res_config {
 
 /* ---- Values ---- */
 
-/* The kinds of ValueKind (hydroid/res/Value.h), in its order. */
+/* The kinds of ValueKind (hydroid/res/Value.h), in its order. A later 1.x may have more. */
 typedef enum hydroid_res_value_kind {
   HYDROID_RES_VALUE_NULL = 0,
   HYDROID_RES_VALUE_EMPTY,
@@ -208,7 +259,8 @@ typedef enum hydroid_res_value_kind {
  *   - INT: `data` is the bits of the int32_t, `format` 16 if it was written in decimal, 17 in hex.
  *   - BOOL: `data` is 1 or 0.
  *   - FLOAT: `data` is the bits of the float.
- *   - DIMENSION, FRACTION: `data` is Android's complex data, with its unit (Complex.h).
+ *   - DIMENSION, FRACTION: `data` is Android's complex data, with its unit (Complex.h), which the
+ *     hydroid_res_complex_to_ functions read.
  *   - STRING, STYLED_STRING: `string` is the text, `string_length` bytes long, which can hold a
  *     NUL before the one that ends it. All after the first NUL is NUL then, as in the APK, and is
  *     in `string_length`; read as a C string it ends where Android's own String does. A styled
@@ -228,21 +280,46 @@ typedef enum hydroid_res_value_kind {
  *     one, not in the file. FileRef::inlined (hydroid/res/ResourceTable.h) says which xmlns such
  *     XML sees.
  *
- * Of any kind, what is not named for it above is 0 or NULL. What `string`, `source` and `inlined`
- * point to is the table's, and stays until the table changes (the hydroid_res_table_add_ functions)
- * or goes; but some texts are of a hydroid_res_typed_array, as hydroid_res_typed_array_value
- * says. */
+ * What is not named above for its kind means nothing, and is not to be counted on to be 0 or NULL:
+ * a later 1.x may have something there. What `string`, `source` and `inlined` point to is the
+ * table's, and stays until the table changes (the hydroid_res_table_add_ functions) or goes; but
+ * some texts are of a hydroid_res_typed_array, as hydroid_res_typed_array_value says. */
 typedef struct hydroid_res_value {
   hydroid_res_value_kind kind;
   uint32_t data;
   uint8_t format;
-  const char* string;
+  const char* HYDROID_RES_NULLABLE string;
   size_t string_length;
-  const char* source;
+  const char* HYDROID_RES_NULLABLE source;
   size_t source_length;
-  const uint32_t* inlined;
+  const uint32_t* HYDROID_RES_NULLABLE inlined;
   size_t inlined_count;
 } hydroid_res_value;
+
+/* ---- Dimensions and fractions ---- */
+
+/* The subset of android.util.DisplayMetrics that turns a dimension into pixels. */
+typedef struct hydroid_res_display_metrics {
+  float density; /* dp to px: dpi / 160 */
+  /* sp to px, for every size alike: Android 14 and later scales sp by a curve instead, where the
+   * fontScale is 1.03 or more. */
+  float scaled_density;
+  float xdpi; /* pt, in and mm to px */
+} hydroid_res_display_metrics;
+
+/* The pixels of a DIMENSION, given its `data`, as complexToDimension and the like in Complex.h, and
+ * as Android's Resources.getDimension, getDimensionPixelOffset and getDimensionPixelSize have it,
+ * but for sp, as `scaled_density` says: _pixel_offset with the fraction cut off, and _pixel_size
+ * rounded, to 1 or -1 at least if it is not 0. The `data` of any other kind is none to give here.
+ */
+HYDROID_RES_API float hydroid_res_complex_to_dimension(uint32_t data,
+                                                       const hydroid_res_display_metrics* metrics);
+HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_offset(
+    uint32_t data, const hydroid_res_display_metrics* metrics);
+HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_size(
+    uint32_t data, const hydroid_res_display_metrics* metrics);
+/* That of a FRACTION, given its `data`: of `base`, or of `parent_base` for a "%p". */
+HYDROID_RES_API float hydroid_res_complex_to_fraction(uint32_t data, float base, float parent_base);
 
 /* ---- A table for one device ----
  *
@@ -252,29 +329,30 @@ typedef struct hydroid_res_resources hydroid_res_resources;
 
 /* For `table`, which must outlive it, and the default configuration; NULL if there is no memory
  * for it. */
-HYDROID_RES_API hydroid_res_resources* hydroid_res_resources_create(const hydroid_res_table* table);
+HYDROID_RES_API hydroid_res_resources* HYDROID_RES_NULLABLE hydroid_res_resources_create(
+    const hydroid_res_table* table);
 /* NULL does nothing. */
-HYDROID_RES_API void hydroid_res_resources_destroy(hydroid_res_resources* resources);
+HYDROID_RES_API void hydroid_res_resources_destroy(
+    hydroid_res_resources* HYDROID_RES_NULLABLE resources);
 
 /* Sets the state of the device, as Resources::setConfiguration does: `device`, and the user's
  * languages, the most wanted first, as BCP 47 language tags ("ko-KR", "sr-Latn-RS"), of which the
  * one the table has resources for replaces the locale of `device`. `locales` may be NULL when
- * `locale_count` is 0. 1 if it did; 0 if a tag is not a language tag (parseLanguageTag), or there
- * was no memory for it, and nothing has changed. */
-HYDROID_RES_API int hydroid_res_resources_set_configuration(hydroid_res_resources* resources,
-                                                            const hydroid_res_config* device,
-                                                            const char* const* locales,
-                                                            size_t locale_count);
+ * `locale_count` is 0. 1 if it did; 0 if a tag is not a language tag (parseLanguageTag), and -1 if
+ * there was no memory for it, and nothing has changed. */
+HYDROID_RES_API int hydroid_res_resources_set_configuration(
+    hydroid_res_resources* resources, const hydroid_res_config* device,
+    const char* HYDROID_RES_NONNULL const* HYDROID_RES_NULLABLE locales, size_t locale_count);
 
 /* The configuration the values are picked for, into `out`: the device's as
- * hydroid_res_resources_set_configuration made it, with the locale it chose. 1 if it did; 0 if
+ * hydroid_res_resources_set_configuration made it, with the locale it chose. 1 if it did; -1 if
  * there was no memory to take in what the table has changed, which the first call after a change
  * does, and `out` is left as it was. */
 HYDROID_RES_API int hydroid_res_resources_configuration(const hydroid_res_resources* resources,
                                                         hydroid_res_config* out);
 
 /* A number that changes whenever the values may (Resources::generation), into `out`. 1 if it did;
- * 0 as for hydroid_res_resources_configuration, and `out` is left as it was. */
+ * -1 as for hydroid_res_resources_configuration, and `out` is left as it was. */
 HYDROID_RES_API int hydroid_res_resources_generation(const hydroid_res_resources* resources,
                                                      uint32_t* out);
 
@@ -283,14 +361,14 @@ HYDROID_RES_API int hydroid_res_resources_generation(const hydroid_res_resources
  * was no memory to look, and `out` is left as it was. `generation`, if not NULL, is set to the
  * generation the answer is of, but on -1. */
 HYDROID_RES_API int hydroid_res_resources_value(const hydroid_res_resources* resources, uint32_t id,
-                                                hydroid_res_value* out, uint32_t* generation);
+                                                hydroid_res_value* out,
+                                                uint32_t* HYDROID_RES_NULLABLE generation);
 
 /* As hydroid_res_resources_value, for the configuration with the density `density` (dpi, 0 for the
  * device's own), as Resources::candidateForDensity. */
-HYDROID_RES_API int hydroid_res_resources_value_for_density(const hydroid_res_resources* resources,
-                                                            uint32_t id, uint16_t density,
-                                                            hydroid_res_value* out,
-                                                            uint32_t* generation);
+HYDROID_RES_API int hydroid_res_resources_value_for_density(
+    const hydroid_res_resources* resources, uint32_t id, uint16_t density, hydroid_res_value* out,
+    uint32_t* HYDROID_RES_NULLABLE generation);
 
 /* The value of the resource `id` for the configuration, with every reference followed, into `out`,
  * as Resources::getValue: a string that is @string/b that is "text" is "text"; a reference to a
@@ -307,8 +385,8 @@ HYDROID_RES_API int hydroid_res_resources_value_for_density(const hydroid_res_re
 HYDROID_RES_API int hydroid_res_resources_resolved_value(const hydroid_res_resources* resources,
                                                          uint32_t id, uint16_t density,
                                                          hydroid_res_value* out,
-                                                         uint32_t* resolved_id,
-                                                         uint32_t* generation);
+                                                         uint32_t* HYDROID_RES_NULLABLE resolved_id,
+                                                         uint32_t* HYDROID_RES_NULLABLE generation);
 
 /* The text the <plurals> `id` has for `quantity` in the language of the configuration, with its
  * references followed, into `out`, as Resources::getQuantityText: a STRING or a STYLED_STRING, with
@@ -320,8 +398,8 @@ HYDROID_RES_API int hydroid_res_resources_resolved_value(const hydroid_res_resou
 HYDROID_RES_API int hydroid_res_resources_quantity_text(const hydroid_res_resources* resources,
                                                         uint32_t id, int32_t quantity,
                                                         hydroid_res_value* out,
-                                                        uint32_t* resolved_id,
-                                                        uint32_t* generation);
+                                                        uint32_t* HYDROID_RES_NULLABLE resolved_id,
+                                                        uint32_t* HYDROID_RES_NULLABLE generation);
 
 /* ---- Themes ----
  *
@@ -333,11 +411,13 @@ typedef struct hydroid_res_theme hydroid_res_theme;
 
 /* A theme of `resources`, which must outlive it, with no style; or NULL if there is no memory for
  * it. */
-HYDROID_RES_API hydroid_res_theme* hydroid_res_theme_create(const hydroid_res_resources* resources);
+HYDROID_RES_API hydroid_res_theme* HYDROID_RES_NULLABLE hydroid_res_theme_create(
+    const hydroid_res_resources* resources);
 /* A theme with the styles of `theme`, of the same hydroid_res_resources; NULL as above. */
-HYDROID_RES_API hydroid_res_theme* hydroid_res_theme_copy(const hydroid_res_theme* theme);
+HYDROID_RES_API hydroid_res_theme* HYDROID_RES_NULLABLE hydroid_res_theme_copy(
+    const hydroid_res_theme* theme);
 /* NULL does nothing. */
-HYDROID_RES_API void hydroid_res_theme_destroy(hydroid_res_theme* theme);
+HYDROID_RES_API void hydroid_res_theme_destroy(hydroid_res_theme* HYDROID_RES_NULLABLE theme);
 
 /* Adds what the style `style` gives, as Theme::applyStyle: an attribute the theme already has keeps
  * its value, or takes that of the style if `force` is not 0. 1 if it did; 0 if the table has no
@@ -346,21 +426,22 @@ HYDROID_RES_API void hydroid_res_theme_destroy(hydroid_res_theme* theme);
  * the style. */
 HYDROID_RES_API int hydroid_res_theme_apply_style(hydroid_res_theme* theme, uint32_t style,
                                                   int force);
-/* Takes all the styles out of the theme. 1 if it did; 0 if there was no memory to take in what the
+/* Takes all the styles out of the theme. 1 if it did; -1 if there was no memory to take in what the
  * table has changed, and nothing has changed. */
 HYDROID_RES_API int hydroid_res_theme_clear(hydroid_res_theme* theme);
 
-/* The value the theme gives the attribute `attr`, into `out`, as Theme::attr: one that is ?attr/x
- * is what the theme gives x, and then every reference is followed if `follow` is not 0, or a
- * reference is left as it is if it is 0, as Android's Theme.resolveAttribute with a resolveRefs of
- * true or false. `resolved_id`, if not NULL, is set to the resource the value is of, or to 0 if no
- * reference was followed. 1 if it has one; 0 if not, or if the references followed lead to nothing,
- * and `out` is a NULL value and `resolved_id` 0; -1 if there was no memory to look, and both are
- * left as they were. A NULL value with 1 is an attribute that is @null. `generation` is as
- * hydroid_res_resources_value has it. */
+/* The value the theme gives the attribute `attr`, the id of @attr/x, into `out`, as Theme::attr:
+ * one that is ?attr/x is what the theme gives x, and then every reference is followed if `follow`
+ * is not 0, or a reference is left as it is if it is 0, as Android's Theme.resolveAttribute with a
+ * resolveRefs of true or false. `resolved_id`, if not NULL, is set to the resource the value is of,
+ * or to 0 if no reference was followed. 1 if it has one; 0 if not, or if the references followed
+ * lead to nothing, and `out` is a NULL value and `resolved_id` 0; -1 if there was no memory to
+ * look, and both are left as they were. A NULL value with 1 is an attribute that is @null.
+ * `generation` is as hydroid_res_resources_value has it. */
 HYDROID_RES_API int hydroid_res_theme_value(const hydroid_res_theme* theme, uint32_t attr,
                                             int follow, hydroid_res_value* out,
-                                            uint32_t* resolved_id, uint32_t* generation);
+                                            uint32_t* HYDROID_RES_NULLABLE resolved_id,
+                                            uint32_t* HYDROID_RES_NULLABLE generation);
 
 /* ---- The attributes of a view ---- */
 
@@ -376,7 +457,7 @@ typedef struct hydroid_res_attribute {
 
 /* An element of a layout XML, as AttributeSet. All 0 is an element without attributes. */
 typedef struct hydroid_res_attribute_set {
-  const hydroid_res_attribute* attributes; /* may be NULL when `count` is 0 */
+  const hydroid_res_attribute* HYDROID_RES_NULLABLE attributes; /* may be NULL when `count` is 0 */
   size_t count;
   /* What style="" is: a REFERENCE to a style, or an ATTR_REF. For none, a NULL, or any other value
    * that can be written. */
@@ -384,41 +465,36 @@ typedef struct hydroid_res_attribute_set {
   uint32_t source; /* the resource of the file, @layout/x, or 0 */
 } hydroid_res_attribute_set;
 
-/* The subset of android.util.DisplayMetrics that turns a dimension into pixels. */
-typedef struct hydroid_res_display_metrics {
-  float density;        /* dp to px: dpi / 160 */
-  float scaled_density; /* sp to px */
-  float xdpi;           /* pt, in and mm to px */
-} hydroid_res_display_metrics;
-
 /* An element of an XML file, or the text in one, as XmlNode (hydroid/res/XmlTree.h). It is only
- * what the functions below give and take. It points into the table, and is good until the table
- * changes (the hydroid_res_table_add_ functions) or goes, and so is every string they give of it,
- * those of an attribute and an xmlns too. */
+ * what the functions below give and take: its fields are the library's own, not to be read or set.
+ * It points into the table, and is good until the table changes (the hydroid_res_table_add_
+ * functions) or goes, and so is every string they give of it, those of an attribute and an xmlns
+ * too. The functions that take one may be called from any thread at any time, but not while the
+ * table changes. */
 typedef struct hydroid_res_xml_node {
-  const void* package;
-  const void* tree;
+  const void* HYDROID_RES_NULLABLE package;
+  const void* HYDROID_RES_NULLABLE tree;
   uint32_t index;
 } hydroid_res_xml_node;
 
 /* What there is of it. The strings are the table's, "" for none, and `_length` bytes long. */
 typedef struct hydroid_res_xml_info {
-  int is_text;    /* 1 for text, which has `text` and `line` alone, 0 for an element */
-  int line;       /* in the file, from 1 */
-  const char* ns; /* the URI of its namespace */
+  int is_text; /* 1 for text, which has `text` and `line` alone, 0 for an element */
+  int line;    /* in the file, from 1 */
+  const char* HYDROID_RES_NULLABLE ns; /* the URI of its namespace */
   size_t ns_length;
-  const char* name;
+  const char* HYDROID_RES_NULLABLE name;
   size_t name_length;
-  const char* text;
+  const char* HYDROID_RES_NULLABLE text;
   size_t text_length;
   size_t attribute_count;
   size_t namespace_count;
 } hydroid_res_xml_info;
 
 typedef struct hydroid_res_xml_attribute {
-  const char* ns; /* the URI, "" for none */
+  const char* HYDROID_RES_NULLABLE ns; /* the URI, "" for none */
   size_t ns_length;
-  const char* name;
+  const char* HYDROID_RES_NULLABLE name;
   size_t name_length;
   uint32_t attr; /* its id, or 0 */
   hydroid_res_value value;
@@ -426,9 +502,9 @@ typedef struct hydroid_res_xml_attribute {
 
 /* xmlns:prefix="uri", or xmlns="uri" with a `prefix` of "". */
 typedef struct hydroid_res_xml_namespace {
-  const char* prefix;
+  const char* HYDROID_RES_NULLABLE prefix;
   size_t prefix_length;
-  const char* uri;
+  const char* HYDROID_RES_NULLABLE uri;
   size_t uri_length;
   int line;
 } hydroid_res_xml_namespace;
@@ -441,7 +517,8 @@ typedef struct hydroid_res_xml_namespace {
  * hydroid_res_resources_value has it. */
 HYDROID_RES_API int hydroid_res_resources_xml(const hydroid_res_resources* resources, uint32_t id,
                                               uint16_t density, hydroid_res_xml_node* out,
-                                              uint32_t* resolved_id, uint32_t* generation);
+                                              uint32_t* HYDROID_RES_NULLABLE resolved_id,
+                                              uint32_t* HYDROID_RES_NULLABLE generation);
 
 /* The functions that follow take a node that one of these gave with 1. */
 HYDROID_RES_API void hydroid_res_xml_node_info(hydroid_res_xml_node node,
@@ -461,12 +538,12 @@ HYDROID_RES_API int hydroid_res_xml_node_attribute(hydroid_res_xml_node node, si
 HYDROID_RES_API int hydroid_res_xml_node_namespace(hydroid_res_xml_node node, size_t index,
                                                    hydroid_res_xml_namespace* out);
 
-/* The values of a list of attributes, by their place in the list, as TypedArray. They do not
- * change, and the functions that take a const one may be called from any thread at any time, but
- * not while the table changes. What the values point to is the table's, but for the texts written
- * in the element itself (hydroid_res_typed_array_value): once one of the hydroid_res_table_add_
- * functions has been called on it, whether it loaded or not, or the table is gone, only
- * hydroid_res_typed_array_destroy may be called on the array. */
+/* The values of a list of attributes, or the items of an array, by their place in it, as
+ * TypedArray. They do not change, and the functions that take a const one may be called from any
+ * thread at any time, but not while the table changes. What the values point to is the table's, but
+ * for the texts written in the element itself (hydroid_res_typed_array_value): once one of the
+ * hydroid_res_table_add_ functions has been called on it, whether it loaded or not, or the table is
+ * gone, only hydroid_res_typed_array_destroy may be called on the array. */
 typedef struct hydroid_res_typed_array hydroid_res_typed_array;
 
 /* The values of the `attr_count` attributes `attrs`, in any order, as those that
@@ -479,23 +556,48 @@ typedef struct hydroid_res_typed_array hydroid_res_typed_array;
  * kind that cannot be written, or a REFERENCE or ATTR_REF to 0. `set` is not needed once it
  * returns: the array has copies of its texts. `generation` is as hydroid_res_resources_value has
  * it, and is left as it was if NULL is returned. */
-HYDROID_RES_API hydroid_res_typed_array* hydroid_res_obtain_styled_attributes(
-    const hydroid_res_theme* theme, const hydroid_res_attribute_set* set, const uint32_t* attrs,
-    size_t attr_count, uint32_t def_style_attr, uint32_t def_style_res, uint32_t* generation);
+HYDROID_RES_API hydroid_res_typed_array* HYDROID_RES_NULLABLE hydroid_res_obtain_styled_attributes(
+    const hydroid_res_theme* theme, const hydroid_res_attribute_set* HYDROID_RES_NULLABLE set,
+    const uint32_t* HYDROID_RES_NULLABLE attrs, size_t attr_count, uint32_t def_style_attr,
+    uint32_t def_style_res, uint32_t* HYDROID_RES_NULLABLE generation);
 /* The same of an element of an XML file of the table, with its attributes and its style="". The
  * array has copies of its texts too. `source` is the resource of the file, or 0. NULL if there was
  * no memory for it. */
-HYDROID_RES_API hydroid_res_typed_array* hydroid_res_obtain_styled_attributes_of_xml(
-    const hydroid_res_theme* theme, hydroid_res_xml_node element, uint32_t source,
-    const uint32_t* attrs, size_t attr_count, uint32_t def_style_attr, uint32_t def_style_res,
-    uint32_t* generation);
+HYDROID_RES_API hydroid_res_typed_array* HYDROID_RES_NULLABLE
+hydroid_res_obtain_styled_attributes_of_xml(const hydroid_res_theme* theme,
+                                            hydroid_res_xml_node element, uint32_t source,
+                                            const uint32_t* HYDROID_RES_NULLABLE attrs,
+                                            size_t attr_count, uint32_t def_style_attr,
+                                            uint32_t def_style_res,
+                                            uint32_t* HYDROID_RES_NULLABLE generation);
+/* The items of the <array>, <string-array> or <integer-array> `id` for the configuration, in their
+ * order, into `out`, as hydroid::res::obtainTypedArray and Android's Resources.obtainTypedArray:
+ * `index` in what follows is the place in the array. References are followed, and an item that is
+ * ?attr/x is left as it is, as no theme is given. 1 if there is one; 0 if the table has no such
+ * array for the configuration, `id` is of anything else, or an item is a reference that leads to
+ * nothing; -1 if there was no memory for it; and `out` is NULL but on 1. `generation` is as
+ * hydroid_res_resources_value has it.
+ *
+ * Two of these 0 are not as in Android:
+ *   - Where an item leads to nothing, Android throws nothing. It gives an array with a length of
+ *     -1, of which the items before that one can still be read by their place. Here that is told
+ *     from no array, for which Android throws, by hydroid_res_resources_value: it is 1, with the
+ *     kind ARRAY, only if the array is there.
+ *   - Of a style, plurals or an attribute, Android gives the entries as those of an array. */
+HYDROID_RES_API int hydroid_res_resources_obtain_typed_array(
+    const hydroid_res_resources* resources, uint32_t id,
+    hydroid_res_typed_array* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL out,
+    uint32_t* HYDROID_RES_NULLABLE generation);
 /* NULL does nothing. */
-HYDROID_RES_API void hydroid_res_typed_array_destroy(hydroid_res_typed_array* array);
+HYDROID_RES_API void hydroid_res_typed_array_destroy(
+    hydroid_res_typed_array* HYDROID_RES_NULLABLE array);
 
-/* How many attributes there are. An `index` below that is not less than that has no value. */
+/* How many attributes, or items, there are. An `index` below that is not less than that has no
+ * value. */
 HYDROID_RES_API size_t hydroid_res_typed_array_length(const hydroid_res_typed_array* array);
 /* How many of them have a value, EMPTY being one and NULL none, and the index of the `at`th of
- * those, from 0, or the length of the array if there are not so many. */
+ * those, from 0, or the length of the array if there are not so many. Of the items of an array none
+ * is counted, as in Android: they are read by each `index` below the length. */
 HYDROID_RES_API size_t hydroid_res_typed_array_index_count(const hydroid_res_typed_array* array);
 HYDROID_RES_API size_t hydroid_res_typed_array_index(const hydroid_res_typed_array* array,
                                                      size_t at);
@@ -508,7 +610,8 @@ HYDROID_RES_API size_t hydroid_res_typed_array_index(const hydroid_res_typed_arr
  * reference in the element leads to, or that a style has. */
 HYDROID_RES_API int hydroid_res_typed_array_value(const hydroid_res_typed_array* array,
                                                   size_t index, hydroid_res_value* out,
-                                                  uint32_t* resolved_id, uint32_t* source);
+                                                  uint32_t* HYDROID_RES_NULLABLE resolved_id,
+                                                  uint32_t* HYDROID_RES_NULLABLE source);
 
 /* The value at `index` as one type, into `out`, as Android's TypedArray and TypedArray of
  * hydroid/res/Theme.h convert it. 1 if it is one; 0 if there is none, or it is none of that type,
@@ -558,59 +661,70 @@ HYDROID_RES_API int hydroid_res_typed_array_fraction(const hydroid_res_typed_arr
  * with ?attr/x; of a hydroid_res_resources alone, or where the theme has none, that is magenta, as
  * in Android. The table must have the framework for the attributes of the file to be known. */
 
-/* The color of the resource `id`, 0xAARRGGBB, or the default one of a <selector>, into `out`. 1 if
- * it has one; 0 if it is none, or none that can be read; -1 if there was no memory for it. `out` is
- * left as it was but on 1. `generation` is as hydroid_res_resources_value has it. */
+/* The color of the resource `id`, @color/x and not the @attr/x that hydroid_res_theme_value takes,
+ * 0xAARRGGBB, or the default one of a <selector>, into `out`. 1 if it has one; 0 if it is none, or
+ * none that can be read; -1 if there was no memory for it. `out` is left as it was but on 1.
+ * `generation` is as hydroid_res_resources_value has it. */
 HYDROID_RES_API int hydroid_res_theme_color(const hydroid_res_theme* theme, uint32_t id,
-                                            uint32_t* out, uint32_t* generation);
+                                            uint32_t* out,
+                                            uint32_t* HYDROID_RES_NULLABLE generation);
 HYDROID_RES_API int hydroid_res_resources_color(const hydroid_res_resources* resources, uint32_t id,
-                                                uint32_t* out, uint32_t* generation);
-/* The same of the value at `index` of `array`, which is of `theme`. */
+                                                uint32_t* out,
+                                                uint32_t* HYDROID_RES_NULLABLE generation);
+/* The same of the value at `index` of `array`, which is of `theme`. The items of an array are of
+ * no theme, and one with no style is not the same: with it, the style="" of an <item> of a
+ * <selector> counts. What Android gives of such an item is hydroid_res_resources_color, or
+ * hydroid_res_resources_color_state_list, of the `resolved_id` that hydroid_res_typed_array_value
+ * has for it, and of a color written in the array itself hydroid_res_typed_array_color. */
 HYDROID_RES_API int hydroid_res_typed_array_theme_color(const hydroid_res_typed_array* array,
                                                         size_t index,
                                                         const hydroid_res_theme* theme,
                                                         uint32_t* out);
 
 /* The colors themselves, which are no part of the table, and stay until they are destroyed,
- * whatever becomes of the table. */
+ * whatever becomes of the table. They do not change, and the functions that take a const one may be
+ * called from any thread at any time. */
 typedef struct hydroid_res_color_state_list hydroid_res_color_state_list;
 
 /* Those of the resource `id`, of the value at `index` of `array`, and of the element `selector` of
  * an XML file, into `out`. A color that is no <selector> is one item for every state. 1, 0 and -1
  * as above, and `out` is NULL but on 1. */
-HYDROID_RES_API int hydroid_res_theme_color_state_list(const hydroid_res_theme* theme, uint32_t id,
-                                                       hydroid_res_color_state_list** out,
-                                                       uint32_t* generation);
-HYDROID_RES_API int hydroid_res_resources_color_state_list(const hydroid_res_resources* resources,
-                                                           uint32_t id,
-                                                           hydroid_res_color_state_list** out,
-                                                           uint32_t* generation);
-HYDROID_RES_API int hydroid_res_typed_array_color_state_list(const hydroid_res_typed_array* array,
-                                                             size_t index,
-                                                             const hydroid_res_theme* theme,
-                                                             hydroid_res_color_state_list** out);
-HYDROID_RES_API int hydroid_res_xml_color_state_list(const hydroid_res_theme* theme,
-                                                     hydroid_res_xml_node selector,
-                                                     hydroid_res_color_state_list** out,
-                                                     uint32_t* generation);
+HYDROID_RES_API int hydroid_res_theme_color_state_list(
+    const hydroid_res_theme* theme, uint32_t id,
+    hydroid_res_color_state_list* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL out,
+    uint32_t* HYDROID_RES_NULLABLE generation);
+HYDROID_RES_API int hydroid_res_resources_color_state_list(
+    const hydroid_res_resources* resources, uint32_t id,
+    hydroid_res_color_state_list* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL out,
+    uint32_t* HYDROID_RES_NULLABLE generation);
+HYDROID_RES_API int hydroid_res_typed_array_color_state_list(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_theme* theme,
+    hydroid_res_color_state_list* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL out);
+HYDROID_RES_API int hydroid_res_xml_color_state_list(
+    const hydroid_res_theme* theme, hydroid_res_xml_node selector,
+    hydroid_res_color_state_list* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL out,
+    uint32_t* HYDROID_RES_NULLABLE generation);
 /* NULL does nothing. */
-HYDROID_RES_API void hydroid_res_color_state_list_destroy(hydroid_res_color_state_list* list);
+HYDROID_RES_API void hydroid_res_color_state_list_destroy(
+    hydroid_res_color_state_list* HYDROID_RES_NULLABLE list);
 
 HYDROID_RES_API uint32_t
 hydroid_res_color_state_list_default_color(const hydroid_res_color_state_list* list);
 /* The color of a view in the `count` states `states`, the ids of their attributes
- * (android:attr/state_pressed), into `out`. 1 if there is one; 0 if no item is for it, and -1 if
- * there was no memory to look, and `out` is left as it was, so that what it held is the default. */
+ * (android:attr/state_pressed), into `out`. `states` may be NULL when `count` is 0. 1 if there is
+ * one; 0 if no item is for it, and -1 if there was no memory to look, and `out` is left as it was,
+ * so that what it held is the default. */
 HYDROID_RES_API int hydroid_res_color_state_list_color_for_state(
-    const hydroid_res_color_state_list* list, const uint32_t* states, size_t count, uint32_t* out);
+    const hydroid_res_color_state_list* list, const uint32_t* HYDROID_RES_NULLABLE states,
+    size_t count, uint32_t* out);
 /* The items, in the order written: the color of each, and its `*state_count` states, a negative id
  * being of one the view must not be in, and none for every state. `states` is of the list, and goes
  * with it, and may be NULL when there are none. 1 if there is an item at `index`; 0 if there are
  * not so many, and nothing is set. */
 HYDROID_RES_API size_t hydroid_res_color_state_list_count(const hydroid_res_color_state_list* list);
-HYDROID_RES_API int hydroid_res_color_state_list_item(const hydroid_res_color_state_list* list,
-                                                      size_t index, uint32_t* color,
-                                                      const int32_t** states, size_t* state_count);
+HYDROID_RES_API int hydroid_res_color_state_list_item(
+    const hydroid_res_color_state_list* list, size_t index, uint32_t* color,
+    const int32_t* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL states, size_t* state_count);
 
 /* ---- Fonts ----
  *
@@ -624,9 +738,10 @@ HYDROID_RES_API int hydroid_res_color_state_list_item(const hydroid_res_color_st
 typedef struct hydroid_res_font_family hydroid_res_font_family;
 
 typedef struct hydroid_res_font {
-  const char* path; /* in the APK */
+  const char* HYDROID_RES_NULLABLE path; /* in the APK */
   size_t path_length;
-  const char* source; /* as of a hydroid_res_value that is a FILE; NULL for a path that is a text */
+  /* As of a hydroid_res_value that is a FILE; NULL for a path that is a text. */
+  const char* HYDROID_RES_NULLABLE source;
   size_t source_length;
   /* The resource the file is of, the last that a reference led to, or 0 for a path that is a text.
    * Its high byte is the package whose res/ folder has `source`, and, until the generation changes,
@@ -636,29 +751,31 @@ typedef struct hydroid_res_font {
   int32_t weight; /* 400, 700, ..., or -1 for what the file says */
   int32_t italic; /* 0 or 1, or -1 for what the file says */
   int32_t ttc_index;
-  const char* variation_settings; /* or NULL */
+  const char* HYDROID_RES_NULLABLE variation_settings; /* or NULL */
   size_t variation_settings_length;
 } hydroid_res_font;
 
 typedef struct hydroid_res_font_provider {
-  const char* authority;
+  const char* HYDROID_RES_NULLABLE authority;
   size_t authority_length;
-  const char* package;
+  const char* HYDROID_RES_NULLABLE package;
   size_t package_length;
-  const char* query;
+  const char* HYDROID_RES_NULLABLE query;
   size_t query_length;
-  const char* system_font_family; /* or NULL */
+  const char* HYDROID_RES_NULLABLE system_font_family; /* or NULL */
   size_t system_font_family_length;
   uint32_t certs; /* the array of the certificates, or 0 */
 } hydroid_res_font_provider;
 
 /* Those of the resource `id`, into `out`. 1 if it has any; 0 if not, and -1 if there was no memory
  * for them, and `out` is NULL. `generation` is as hydroid_res_resources_value has it. */
-HYDROID_RES_API int hydroid_res_resources_font_family(const hydroid_res_resources* resources,
-                                                      uint32_t id, hydroid_res_font_family** out,
-                                                      uint32_t* generation);
+HYDROID_RES_API int hydroid_res_resources_font_family(
+    const hydroid_res_resources* resources, uint32_t id,
+    hydroid_res_font_family* HYDROID_RES_NULLABLE* HYDROID_RES_NONNULL out,
+    uint32_t* HYDROID_RES_NULLABLE generation);
 /* NULL does nothing. */
-HYDROID_RES_API void hydroid_res_font_family_destroy(hydroid_res_font_family* family);
+HYDROID_RES_API void hydroid_res_font_family_destroy(
+    hydroid_res_font_family* HYDROID_RES_NULLABLE family);
 /* The fonts, in the order written, none if it is of a provider. 1 if there is one at `index`; 0 if
  * there are not so many, and `out` is all 0. */
 HYDROID_RES_API size_t hydroid_res_font_family_count(const hydroid_res_font_family* family);
@@ -671,5 +788,12 @@ HYDROID_RES_API int hydroid_res_font_family_provider(const hydroid_res_font_fami
 #ifdef __cplusplus
 }
 #endif
+
+#if defined(__clang__)
+#pragma clang assume_nonnull end
+#pragma clang diagnostic pop
+#endif
+#undef HYDROID_RES_NULLABLE
+#undef HYDROID_RES_NONNULL
 
 #endif /* HYDROID_RES_H */

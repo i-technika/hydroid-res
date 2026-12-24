@@ -676,16 +676,31 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
   const std::string framework = writePackage(dir, {}, "android").u8string();
   const std::string app = writePackage(dir, {"night"}, "com.example").u8string();
   dir.write("com.example/values/to.xml",
-            "<resources><string name=\"to\">@string/where</string></resources>");
+            "<resources><string name=\"to\">@string/where</string>"
+            "<array name=\"list\"><item>@string/where</item></array></resources>");
   const std::string lib = writePackage(dir, {"ko"}, "com.example.lib").u8string();
   // Made here, as an allocation of the test that fails would throw from it.
   const std::vector<std::string> libs = {"com.example.lib0", "com.example.lib1", "com.example.lib2",
-                                         "com.example.lib3", "com.example.lib4"};
+                                         "com.example.lib3", "com.example.lib4", "com.example.lib5",
+                                         "com.example.lib6"};
   const char* locales[] = {"fr-FR", "ko-KR"};
   hydroid_res_config device{};
   device.ui_mode_night = 2;
 
   int failures = 0;  // of the calls, in one run
+  // How often each of these said -1, in all the runs.
+  int noConfigurationSet = 0;
+  int noConfiguration = 0;
+  int noGeneration = 0;
+  int noClear = 0;
+  int noArray = 0;
+  const auto failed = [&](int result, int& times) {
+    if (result == 1) return false;
+    failures++;
+    times++;
+    EXPECT_EQ(result, -1);
+    return true;
+  };
   const auto run = [&] {
     failures = 0;
     hydroid_res_table* table = hydroid_res_table_create();
@@ -712,9 +727,11 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
       hydroid_res_table_destroy(table);
       return;
     }
-    if (hydroid_res_resources_set_configuration(resources, &device, locales, 2) != 1) failures++;
+    failed(hydroid_res_resources_set_configuration(resources, &device, locales, 2),
+           noConfigurationSet);
     const uint32_t where = hydroid_res_table_find(table, "com.example:string/where", nullptr);
     const uint32_t to = hydroid_res_table_find(table, "com.example:string/to", nullptr);
+    const uint32_t list = hydroid_res_table_find(table, "com.example:array/list", nullptr);
 
     const auto change = [&](size_t n) {
       add(lib, libs[n].c_str(), static_cast<uint8_t>(0x70 + n));
@@ -735,14 +752,12 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
     change(2);
     hydroid_res_config config;
     config.mcc = 0xdead;
-    if (hydroid_res_resources_configuration(resources, &config) != 1) {
-      failures++;
+    if (failed(hydroid_res_resources_configuration(resources, &config), noConfiguration)) {
       EXPECT_EQ(config.mcc, 0xdead);
     }
     change(3);
     generation = 0xdead;
-    if (hydroid_res_resources_generation(resources, &generation) != 1) {
-      failures++;
+    if (failed(hydroid_res_resources_generation(resources, &generation), noGeneration)) {
       EXPECT_EQ(generation, 0xdeadu);
     }
     change(4);
@@ -769,6 +784,26 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
       EXPECT_EQ(value.kind, HYDROID_RES_VALUE_NULL);
       EXPECT_EQ(resolved, 0u);
     }
+    hydroid_res_theme* theme = hydroid_res_theme_create(resources);
+    change(5);
+    if (theme) {
+      failed(hydroid_res_theme_clear(theme), noClear);
+    } else {
+      failures++;
+    }
+    hydroid_res_theme_destroy(theme);
+    change(6);
+    // `list` is 0 if the package, or the call that looks for it, failed.
+    if (list != 0) {
+      hydroid_res_typed_array* array = nullptr;
+      generation = 0xdead;
+      if (failed(hydroid_res_resources_obtain_typed_array(resources, list, &array, &generation),
+                 noArray)) {
+        EXPECT_EQ(array, nullptr);
+        EXPECT_EQ(generation, 0xdeadu);
+      }
+      hydroid_res_typed_array_destroy(array);
+    }
     hydroid_res_resources_destroy(resources);
     hydroid_res_table_destroy(table);
   };
@@ -776,14 +811,19 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
   const long all = allocationsOf(run);
   REQUIRE_COUNTED(all);
   EXPECT_EQ(failures, 0) << "a call fails with no allocation failing";
-  int failed = 0;
+  int failedRuns = 0;
   for (long failAt = 0; failAt < all; failAt++) {
     SCOPED_TRACE(failAt);
     EXPECT_NO_THROW(allocationsOf(run, failAt));
-    failed += failures > 0;
+    failedRuns += failures > 0;
   }
   // Each call allocates, and one of them fails with each allocation that does.
-  EXPECT_GT(failed, 0);
+  EXPECT_GT(failedRuns, 0);
+  EXPECT_GT(noConfigurationSet, 0);
+  EXPECT_GT(noConfiguration, 0);
+  EXPECT_GT(noGeneration, 0);
+  EXPECT_GT(noClear, 0);
+  EXPECT_GT(noArray, 0);
 #endif
 }
 

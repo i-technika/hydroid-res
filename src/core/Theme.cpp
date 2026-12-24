@@ -222,6 +222,33 @@ TypedArray obtainStyledAttributes(const Theme& theme, const AttributeSet* set,
   return out;
 }
 
+std::optional<TypedArray> obtainTypedArray(const Resources& resources, ResId id,
+                                           uint32_t* generation) {
+  const ResourcesLock lock(resources);
+  if (generation != nullptr) *generation = lock.generation();
+  const std::optional<ResolvedValue> found = lock.get(id);
+  if (!found || found->candidate->value.kind() != ValueKind::Array) return std::nullopt;
+  const Package* package = found->package;
+  const Array& array = package->arrays[found->candidate->value.index()];
+
+  // AssetManager.getResourceArray. It sets mIndices[0], how many places have a value, to 0, so
+  // `indices_` has none.
+  TypedArray out;
+  out.items_.reserve(array.items.size());
+  for (const Value& value : array.items) {
+    TypedArray::Item item;
+    if (value.kind() == ValueKind::Reference) {
+      const ResourcesLock::Followed followed = lock.follow(value);
+      if (followed.broken) return std::nullopt;
+      item.value = followed.value;
+    } else {
+      item.value = ResolvedValue{value, package, 0, nullptr};
+    }
+    out.items_.push_back(item);
+  }
+  return out;
+}
+
 namespace {
 
 // The data of a value of a type Android has among its ints (TYPE_FIRST_INT to TYPE_LAST_INT).

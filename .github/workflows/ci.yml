@@ -443,3 +443,10 @@ jobs:
           # git status, as git diff leaves out files the repository does not have.
           git status --porcelain -- framework | tee changes.txt
           test ! -s changes.txt
+
+  # The packages of a release, each tried by a project that has nothing else of hydroid-res: four
+  # jobs more.
+  packages:
+    name: packages
+    if: github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full'
+    uses: ./.github/workflows/packages.yml

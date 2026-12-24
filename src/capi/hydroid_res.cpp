@@ -16,6 +16,7 @@
 
 #include "core/FieldCount.h"
 #include "hydroid/res/ColorStateList.h"
+#include "hydroid/res/Complex.h"
 #include "hydroid/res/ConfigParser.h"
 #include "hydroid/res/FontFamily.h"
 #include "hydroid/res/ResourceTable.h"
@@ -104,6 +105,25 @@ static_assert(static_cast<int>(res::IntFormat::Dec) == 16 &&
 static_assert(static_cast<int>(res::FileType::Other) == 0 &&
               static_cast<int>(res::FileType::Xml) == 1 &&
               static_cast<int>(res::FileType::Png) == 2);
+
+// No struct changes in 1.x, as a program compiled with an older hydroid_res.h has the size it had.
+// Only hydroid_res_load_options says its own, and may grow (readOptions). Those with pointers are
+// checked on 64-bit targets, which all lay them out the same. tests/CAbiTest.cpp has all of the
+// ABI, and these are here too for a build without the tests, whose flags may lay a struct out
+// otherwise.
+constexpr bool k64Bit = sizeof(void*) == 8;
+static_assert(sizeof(hydroid_res_value_kind) == 4);
+static_assert(sizeof(hydroid_res_config) == 56);
+static_assert(sizeof(hydroid_res_display_metrics) == 12);
+static_assert(!k64Bit || sizeof(hydroid_res_value) == 64);
+static_assert(!k64Bit || sizeof(hydroid_res_attribute) == 72);
+static_assert(!k64Bit || sizeof(hydroid_res_attribute_set) == 88);
+static_assert(!k64Bit || sizeof(hydroid_res_xml_node) == 24);
+static_assert(!k64Bit || sizeof(hydroid_res_xml_info) == 72);
+static_assert(!k64Bit || sizeof(hydroid_res_xml_attribute) == 104);
+static_assert(!k64Bit || sizeof(hydroid_res_xml_namespace) == 40);
+static_assert(!k64Bit || sizeof(hydroid_res_font) == 64);
+static_assert(!k64Bit || sizeof(hydroid_res_font_provider) == 72);
 
 template <size_t N>
 void copyChars(const char (&from)[N], std::array<char, N>& to) {
@@ -507,6 +527,19 @@ uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name
   }
 }
 
+int hydroid_res_table_name(const hydroid_res_table* table, uint32_t id, const char** package,
+                           const char** type, const char** entry) {
+  *package = *type = *entry = nullptr;
+  // As ResourceTable::nameOf, whose string has them in one.
+  const res::Entry* of = table->table.entry(id);
+  if (!of) return 0;
+  const res::Package* in = table->table.package(res::packageId(id));
+  *package = in->name.c_str();
+  *type = res::toString(in->typeWithId(res::typeId(id))->type);
+  *entry = of->name.c_str();
+  return 1;
+}
+
 int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id, const uint32_t** attrs,
                                 size_t* count) {
   *attrs = nullptr;
@@ -521,6 +554,24 @@ int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id, con
   if (!of.empty()) *attrs = of.data();
   *count = of.size();
   return 1;
+}
+
+float hydroid_res_complex_to_dimension(uint32_t data, const hydroid_res_display_metrics* metrics) {
+  return res::complexToDimension(data, fromC(*metrics));
+}
+
+int32_t hydroid_res_complex_to_dimension_pixel_offset(uint32_t data,
+                                                      const hydroid_res_display_metrics* metrics) {
+  return res::complexToDimensionPixelOffset(data, fromC(*metrics));
+}
+
+int32_t hydroid_res_complex_to_dimension_pixel_size(uint32_t data,
+                                                    const hydroid_res_display_metrics* metrics) {
+  return res::complexToDimensionPixelSize(data, fromC(*metrics));
+}
+
+float hydroid_res_complex_to_fraction(uint32_t data, float base, float parent_base) {
+  return res::complexToFraction(data, base, parent_base);
 }
 
 hydroid_res_resources* hydroid_res_resources_create(const hydroid_res_table* table) {
@@ -548,7 +599,7 @@ int hydroid_res_resources_set_configuration(hydroid_res_resources* resources,
     return 1;
   } catch (...) {
     // setConfiguration changes nothing if it throws (Resources.cpp).
-    return 0;
+    return -1;
   }
 }
 
@@ -559,7 +610,7 @@ int hydroid_res_resources_configuration(const hydroid_res_resources* resources,
     *out = toC(resources->resources.configuration());
     return 1;
   } catch (...) {
-    return 0;
+    return -1;
   }
 }
 
@@ -568,7 +619,7 @@ int hydroid_res_resources_generation(const hydroid_res_resources* resources, uin
     *out = resources->resources.generation();
     return 1;
   } catch (...) {
-    return 0;
+    return -1;
   }
 }
 
@@ -727,7 +778,7 @@ int hydroid_res_theme_clear(hydroid_res_theme* theme) {
     theme->theme.clear();
     return 1;
   } catch (...) {
-    return 0;
+    return -1;
   }
 }
 
@@ -794,6 +845,12 @@ hydroid_res_typed_array* hydroid_res_obtain_styled_attributes_of_xml(
   } catch (...) {
     return nullptr;
   }
+}
+
+int hydroid_res_resources_obtain_typed_array(const hydroid_res_resources* resources, uint32_t id,
+                                             hydroid_res_typed_array** out, uint32_t* generation) {
+  return giveNew(out, generation,
+                 [&](uint32_t* of) { return res::obtainTypedArray(resources->resources, id, of); });
 }
 
 void hydroid_res_typed_array_destroy(hydroid_res_typed_array* array) { delete array; }

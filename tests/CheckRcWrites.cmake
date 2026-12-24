@@ -169,6 +169,33 @@ run(1 "${over}" compile "${res}" -o "${DIR}/fw.hrt" --framework "${DIR}/fw.hrt" 
 run(1 "${over}" compile "${res}" -o new/../fw.hrt --framework fw.hrt)
 run(1 "a copy would replace the file of --framework"
   compile "${res}" -o "${no}" --framework in/res/raw/data.bin --files "${DIR}/in")
+# Nor over any of those that -I gives (#428).
+file(WRITE "${DIR}/lib/res/values/v.xml" "<resources/>\n")
+file(WRITE "${DIR}/android/res/values/v.xml" "<resources>
+  <public type=\"attr\" name=\"theme\" id=\"0x01010000\"/><attr name=\"theme\"/>
+  <public type=\"attr\" name=\"label\" id=\"0x01010001\"/><attr name=\"label\"/></resources>\n")
+run(0 "^warning: [^\n]*: no resources" compile "${DIR}/lib/res" -o "${DIR}/lib.hrt"
+  --package-id 0x80 com.lib)
+file(MAKE_DIRECTORY "${DIR}/in-lib/res/raw")
+file(COPY_FILE "${DIR}/lib.hrt" "${DIR}/in-lib/res/raw/data.bin")
+file(SHA256 "${DIR}/lib.hrt" lib)
+set(over "the .hrt file would replace that of -I")
+run(1 "${over}" compile "${res}" -o "${DIR}/fw.hrt" -I fw.hrt -I lib.hrt --files new)
+run(1 "${over}" compile "${res}" -o new/../lib.hrt -I fw.hrt -I "${DIR}/lib.hrt")
+run(1 "${over}" compile "${res}" -o lib.hrt --framework fw.hrt -I lib.hrt)
+run(1 "a copy would replace the file of -I" compile "${res}" -o "${no}" --files in-lib
+  -I fw.hrt -I in-lib/res/raw/data.bin)
+run(1 "the .hrt file would be put in the folder of -I"
+  compile "${res}" -o android/res/raw/a.hrt -I lib.hrt -I android/res)
+run(1 "the files would be copied into the folder of -I"
+  compile "${res}" -o "${no}" -I lib.hrt -I "${DIR}/android/res" --files android)
+expect_files("${DIR}/android/res" values/v.xml)
+foreach(file IN ITEMS lib.hrt in-lib/res/raw/data.bin)
+  file(SHA256 "${DIR}/${file}" hash)
+  if(NOT hash STREQUAL lib)
+    message(FATAL_ERROR "hydroid-rc compile changes ${file}, which it reads")
+  endif()
+endforeach()
 set(over "the .hrt file would replace a file that --files copies")
 run(1 "${over}" compile "${res}" -o "${DIR}/new/res/raw/data.bin" --files new)
 if(EXISTS "${DIR}/APP/RES")
@@ -182,6 +209,18 @@ if(EXISTS "${DIR}/new")
   message(FATAL_ERROR "hydroid-rc compile that is refused copies files")
 endif()
 run(1 "${over}" compile "${res}" -o twice/res/raw/data.bin --files "${DIR}/twice")
+# Nor by a link to it. Windows makes a symbolic one only for who may.
+foreach(kind IN ITEMS "" SYMBOLIC)
+  file(CREATE_LINK "${DIR}/twice/res/raw/data.bin" "${DIR}/copy${kind}.hrt" RESULT linked ${kind})
+  file(CREATE_LINK "${DIR}/fw.hrt" "${DIR}/fw${kind}-link.hrt" RESULT linked_fw ${kind})
+  if("${linked};${linked_fw}" STREQUAL "0;0")
+    run(1 "${over}" compile "${res}" -o "copy${kind}.hrt" --files twice)
+    run(1 "the .hrt file would replace that of --framework"
+      compile "${res}" -o "fw${kind}-link.hrt" --framework fw.hrt)
+  elseif(NOT CMAKE_HOST_WIN32 OR kind STREQUAL "")
+    message(FATAL_ERROR "No link: ${linked}, ${linked_fw}")
+  endif()
+endforeach()
 expect_files("${res}" ${sources})
 expect_content("${res}/values/v.xml"
   "<resources><string name=\"s\">x</string></resources>\n")

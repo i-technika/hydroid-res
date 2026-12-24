@@ -9,12 +9,14 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | Path | What |
 | --- | --- |
 | `include/hydroid/res/` | Public C++ headers |
-| `include/hydroid_res.h` | Stable C API, used by the Swift adapter |
+| `include/hydroid_res.h` | Stable C API, used by the Swift adapter ([Compatibility](#compatibility)) |
+| `Package.swift` | The C API as a Swift package, of the XCFramework of a release ([Using a package](#using-a-package)) |
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests |
+| `tests/` | GoogleTest unit and golden tests, and `consumer/` and `swift/`, projects that use a package |
+| `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
 | `golden/styles/data/` | What Android's themes and `obtainStyledAttributes` gave views, dumped by the same app |
@@ -50,13 +52,26 @@ CMake must define `HYDROID_RES_SHARED` when it includes the headers.
 The version is `project()` in `CMakeLists.txt` and nowhere else. CMake generates
 `hydroid/res/VersionNumber.h` from it into `build/<preset>/include`, which a project that uses
 the headers without CMake must also put on its include path. Its `HYDROID_RES_VERSION` is the
-version of the headers, and `hydroid_res_version()` that of the library. The shared library's
-ABI version (its soname on Linux) is `major.minor` until 1.0, as a 0.x minor release may break
-the ABI, and the major alone after. A library is compatible with the headers when its ABI
-version is the same and, from 1.0, its minor is no older; the patch may differ either way. On
-Windows the DLL name carries no version, so a consumer of the shared library should check this
-when it starts. This holds between releases. The commits of `main` before a release already have
-its version, and may differ in ABI, so build the library and what uses it from the same commit.
+version of the headers, and `hydroid_res_version()` that of the library. What a release may change
+is in [Compatibility](#compatibility). The commits of `main` before a release already have its
+version, and may differ in ABI, so build the library and what uses it from the same commit.
+
+`cmake --install build/<preset> --prefix <folder>` writes the library, its headers, `hydroid-rc`, a
+CMake package and the licenses, and nothing of pugixml or expat, which are inside the library. The
+two that hydroid-res fetches are compiled with `hydroid_res_` before their names, so a program can
+link a pugixml and an expat of its own too, in any order. In a project that adds the source of
+hydroid-res, what links the targets fetched for it, `pugixml::pugixml` and `expat::expat`, is
+compiled with those names as well. Code of the project that uses the fetched pugixml or expat must
+link its target, also where it only declares a name (`namespace pugi { class xml_node; }`). A
+pugixml or expat of the project's own keeps the usual names, and hydroid-res links it: a target of
+these names that the project made before, or one it only declared, with `FetchContent_Declare`. One
+only declared is static and has no tests, tools or install rules, as those that hydroid-res fetches,
+unless the project sets options that say otherwise, such as `BUILD_SHARED_LIBS`,
+`EXPAT_BUILD_TESTS`, `EXPAT_ENABLE_INSTALL` or `PUGIXML_INSTALL`.
+[Using a package](#using-a-package) says how a project finds them. With
+`HYDROID_RES_USE_SYSTEM_DEPS`, a static library does not have them, and the CMake package looks for
+the installed ones. The test `Install.IsAllAConsumerNeeds` builds `tests/consumer/` with such a
+folder.
 
 On Windows, Visual Studio 2026 needs a CMake that knows its generator (CMake 4.3 does); with an
 older CMake, configure with `-G Ninja` from a developer prompt.
@@ -88,6 +103,145 @@ clang-format==23.1.5`); CI fails on any other formatting. To reformat:
 ```sh
 git ls-files -z -- '*.h' '*.cpp' | xargs -0 clang-format -i
 ```
+
+## Using a package
+
+Each release has these, made and tried by CI (`.github/workflows/packages.yml`). None needs the
+source of hydroid-res, or pugixml or expat, which are inside the library.
+
+| File | For |
+| --- | --- |
+| `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static framework |
+| `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
+| `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
+| `hydroid-res-<version>-macos-universal.tar.gz` | macOS 11 and later: a CMake package |
+| `hydroid-res-<version>-framework.zip` | The framework's resources: `framework.hrt`, the `files/` it names, and AOSP's `NOTICE` ([Compiled tables](#compiled-tables)) |
+
+**CMake.** Unpack the archive, and point `CMAKE_PREFIX_PATH` or `hydroid-res_ROOT` at its folder:
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(app LANGUAGES C CXX)
+find_package(hydroid-res 1.0 CONFIG REQUIRED COMPONENTS rc)
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE hydroid::res)
+
+# res/ as app.hrt in the build folder, a file that loads at once. It is made again when res/ changes.
+file(GLOB_RECURSE res CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/*)
+file(CONFIGURE OUTPUT res.txt CONTENT "${res}")
+add_custom_command(OUTPUT app.hrt
+  COMMAND hydroid::rc compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt com.example
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt hydroid::rc
+  VERBATIM)
+add_custom_target(app-hrt DEPENDS app.hrt)
+add_dependencies(app app-hrt)
+```
+
+A `res/` folder that names resources of the framework (`@android:`, `?android:`) is compiled with
+the `framework.hrt` of `hydroid-res-<version>-framework.zip`, unpacked: give the command
+`--framework <folder>/framework.hrt`, and add that file to its `DEPENDS`. The app loads
+`framework.hrt` before `app.hrt` when it runs, so it ships it too, and `files/` where it opens the
+images, fonts or raw files of the framework.
+
+`hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
+which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
+`1.0...<1.1` those of 1.0 alone. A program of C alone needs `CXX` among its project's languages too,
+as the library links the C++ runtime. `tests/consumer/` is such a project. The library in the
+packages is static; for a shared one, or another compiler, C++ library or C runtime, install a build
+of your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
+`hydroid::res` too, and `hydroid::rc` with `HYDROID_RES_BUILD_TOOLS` on. With `BUILD_SHARED_LIBS` on
+Windows, set `CMAKE_RUNTIME_OUTPUT_DIRECTORY` before adding it, so that the DLL is in the folder of
+`hydroid-rc`, which does not run in the build otherwise. As the packages, one of your own links into
+a shared library as well, and with MSVC its Debug library is `hydroid-resd`, so one folder can have
+Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POSTFIX` says otherwise.
+
+**Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
+`import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
+`#import <CHydroidRes/hydroid_res.h>`. Of the C++ API there is nothing in it, nor `hydroid-rc`: that
+of the macOS package makes the `.hrt` files of the app, on the Mac that builds it. The library asks
+for the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs of
+file timestamps. The framework's own privacy manifest gives the reason, `C617.1`, for files in the
+app's container, so the app need not. It is static: the code is in the app's executable, and what
+Xcode puts into the app's `Frameworks/` is the manifest, with an empty library beside it. An app
+that takes the XCFramework without the package sets it to "Embed & Sign", as the manifest is left
+out otherwise. It is left out too where only an app extension uses the package: add the package to
+the app's target as well.
+
+**Neither.** Put `include/` on the include path and link the library. On Linux that is
+`libhydroid-res.a -lstdc++ -lm`, in this order, and on macOS `libhydroid-res.a -lc++`. On Windows it
+is `hydroid-res.lib` for `/MD` and `hydroid-resd.lib` for `/MDd`. The C++ headers need C++17: with
+MSVC, `/std:c++17` or later.
+
+An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
+with the library has, and one that ships the framework's resources the `NOTICE` in
+`hydroid-res-<version>-framework.zip`.
+
+## Compatibility
+
+From 1.0, and until 2.0:
+
+- **The C API** (`hydroid_res.h`) keeps its ABI: a program that uses it alone need not be compiled
+  again for a later 1.x. On Windows it runs with the DLL of one as it is. On Linux and macOS it is
+  linked again, as the name it finds the shared library by has the minor version in it.
+  - No function goes, or changes what it takes and gives, but as said of both APIs below.
+  - No struct changes its size or its fields, but `hydroid_res_load_options`, which says its own
+    size and may get more. Where another needs more, there is a new struct with new functions.
+- **The C++ API** (`hydroid/res/`) keeps its source, not its ABI; a patch release keeps both.
+  Build again for each minor release, with the settings of the library and a compiler and C++
+  library that go with it: for a package, those of [the table](#using-a-package), or later. What
+  builds with 1.0 builds with a later 1.x, but for what counts on this:
+  - A struct may get fields, anywhere in it: set them by name, and use no structured binding.
+  - A new `ValueKind` comes at the end. The numbers of `ResType` may change.
+  - `hydroid::res` may get names, and a function overloads and default arguments. Do not take in the
+    whole namespace with `using namespace`, or the address of a function.
+  - What follows the `.hrt` format may change: the types of `Packed.h`, the number `Value::index()`
+    gives, `FileRef::xmlTree`, `Package::xmlTrees`, the lists of `XmlTree`, `TypeTable::byName` and
+    the type `toHrt` returns. So may `Theme::Impl`. This stays:
+    - A list has `size()`, `[]`, `at()` and range-based `for`.
+    - An item that may be missing, as of a plurals, is tested with `if (item)` and read as `*item`.
+    - A text is read as a `std::string_view`, and `Candidate::config` as a `const Config&`.
+    - `package.strings[value.index()]` is the string of a value, and so for the other kinds. An XML
+      file is read with `XmlNode`.
+- **Both APIs** may get functions, types and enum values (a `switch` has a `default`), and change:
+  - Texts for people: errors (`hydroid_res_table_error`, `Diagnostic::message`), `dump`, `describe`,
+    `operator<<` and what `hydroid-rc` prints.
+  - What Android itself changes. The answers are those of the release that hydroid-res follows
+    (`kEmulatedSdkVersion`), its rules and its tables of languages and plurals included, and a minor
+    release may follow a later one. A device that gives no version (`sdk_version` 0) is of it too.
+- **`.hrt` files** are of one format, which only a minor release changes. They are then compiled
+  again; a file of another format does not load, and says so.
+
+The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
+too. A DLL's name has none, so what uses one through the C++ API should compare
+`hydroid_res_version()` with `HYDROID_RES_VERSION` when it starts: major and minor must be the same.
+
+A program that includes X11's `Xlib.h`, which makes macros of `None`, `Bool` and `Status`, includes
+the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool`, it has
+`#undef Bool` after the last header of X11.
+
+## Making a release
+
+1. On a branch that has all of `main`, set the version in `project()` of `CMakeLists.txt` and in the
+   URL of `Package.swift` (`CMake.SwiftPackageVersion` fails where they differ).
+2. Run CI in its full scope on that commit, and download the artifacts `package-*` of the run.
+3. Put the SHA-256 of its `CHydroidRes.xcframework.zip` into `Package.swift`. That commit may change
+   nothing else that the library is made of. Another run gives a file with another SHA-256, so keep
+   this one.
+4. Merge, and check the merge before it has a tag:
+
+   ```sh
+   git diff --name-only <commit of step 2> HEAD
+   python3 scripts/package/check_release.py CHydroidRes.xcframework.zip
+   ```
+
+   The first names `Package.swift` alone. If it names more, `main` had moved, and the files are not
+   of this source: go on from step 2 with the merge. The second fails unless the file is the one in
+   `Package.swift`, and of its version. CI does not see either.
+5. Tag the merge `v<version>`, and give the release the files of step 2, that XCFramework among
+   them. Swift packages of that version work from then on, so upload before the tag is announced.
+   Never move the tag: SwiftPM remembers what a version was, and refuses another. What is wrong with
+   it is put right in the next patch version.
 
 ## Golden data
 
@@ -394,14 +548,24 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
 
 - **A file for each package.** It has the package's name and id, and what `--min-sdk` and
   `--feature-flags` made of it, so none of these is given again.
-- **An app or the framework.** `compile` makes an app's package, of the id `7f`, or the framework,
-  `android`, with at most one package beside it, that of `--framework`. For a library with another
-  id, or an app that names one beside the framework, use `ResourceTable::addPackage` and `toHrt` of
-  `ResourceTable.h`.
+- **An app, a library or the framework.** The id of a package is `7f`, an app's, unless
+  `--package-id` gives another, from `0x7f` to `0xff`; the framework, `android`, has its own. `-I`
+  gives a package whose resources the folder may name, once for each. The two are named as in aapt2:
+
+  ```sh
+  hydroid-rc compile lib/src/main/res -o lib.hrt --package-id 0x80 -I framework.hrt com.example.lib
+  hydroid-rc compile app/src/main/res -o app.hrt -I framework.hrt -I lib.hrt com.example
+  ```
+
+  They are loaded in the order given, so each goes after those it names something of; that of
+  `--framework`, which is the framework too, goes before them all. A library is given as its `.hrt`
+  file: `-I` takes no `res/` folder but the framework's, as a folder does not say its package's name
+  and id. Two packages of one name or id are an error, as is one that is missing. `dump`, `pick` and
+  `xmltree` take both options too.
 - **The packages it names** something of, as the framework, are loaded before it, and are the ones
   it was compiled with: with another, or a changed one, it does not load, and is to be compiled
-  again. From a folder or from a `.hrt` file is the same. Nor does one compiled without
-  `--framework`, whose XML files name something in `android`, load into a table that has `android`:
+  again. From a folder or from a `.hrt` file is the same. Nor does one compiled without the
+  framework, whose XML files name something in `android`, load into a table that has `android`:
   `compile` warns of that, and of a folder with no resources, but does not fail.
 - **Images, fonts and raw files are not in it**, only where they are. `--files <folder>` copies them
   to the paths they have in an APK (`res/drawable-hdpi-v4/icon.png`), which is what
@@ -410,9 +574,9 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
   off a `.9.png` and writes what it says as chunks, `npTc` and others. XML files are in the `.hrt`
   file, as trees.
 - **What it is made from stays as it is.** `compile` fails, before it writes anything, where `-o` or
-  `--files` would write into the `res/` folder or that of `--framework`, or replace the `.hrt` file
-  of `--framework`, or where `-o` is a file that `--files` copies. A path that starts with `-` is
-  given as `./-name`.
+  `--files` would write into the `res/` folder or one that `--framework` or `-I` gives, or replace
+  a `.hrt` file that one of them gives, or where `-o` is a file that `--files` copies. A path that
+  starts with `-` is given as `./-name`.
 - **Several runs may write the same file at once**: it is then that of one of them, whole. One that
   is killed can leave a file `hydroid-rc-*.tmp` beside what it was writing, in the folder of
   `--files` too. That file can be deleted.
@@ -440,8 +604,23 @@ const int height = a.getDimensionPixelSize(0, metrics).value_or(0);  // 96: 48dp
 
 The attributes of an element are given as an `AttributeSet`, a list of ids and values, which
 `attributeSet` makes of an element of an XML file ([XML files](#xml-files)). A theme follows its `Resources`: after `setConfiguration` it has
-the values of the new configuration, with the same styles. The C API has the same, from
-`hydroid_res_theme_create` on.
+the values of the new configuration, with the same styles.
+
+`obtainTypedArray` gives the items of an `<array>`, a `<string-array>` or an `<integer-array>` as a
+`TypedArray` too, as Android's does:
+
+```cpp
+const auto icons = hydroid::res::obtainTypedArray(resources, *table.find("com.example:array/icons"));
+for (size_t i = 0; icons && i < icons->size(); i++) {
+  const hydroid::res::ResId icon = icons->getResourceId(i).value_or(0);  // @drawable/...
+}
+```
+
+The C API has the same, from `hydroid_res_theme_create` and
+`hydroid_res_resources_obtain_typed_array` on. A dimension or a fraction that is read by itself is
+turned into pixels by `hydroid_res_complex_to_dimension` and the like, as by those of `Complex.h`,
+and `hydroid_res_table_name` has the name of an id. Where a C function can run out of memory it
+returns -1, which C takes for true, so compare with `== 1`; `hydroid_res.h` has the few that differ.
 
 ## XML files
 
