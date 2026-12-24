@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -40,8 +41,20 @@ def fresh(folder):
 
 def archive(folder, kind):
     """`folder` as an archive beside it, with the folder itself as the only thing at its root."""
-    return pathlib.Path(
-        shutil.make_archive(str(folder), kind, root_dir=folder.parent, base_dir=folder.name))
+    owner = {}
+    if kind == "gztar":
+        # tar run by root gives each file the owner it has in the archive, so not the user of this
+        # machine, whose number is somebody else's there (#443).
+        group = "wheel" if platform.system() == "Darwin" else "root"
+        owner = {"owner": "root", "group": group}
+    path = shutil.make_archive(
+        str(folder), kind, root_dir=folder.parent, base_dir=folder.name, **owner)
+    if kind == "gztar":
+        with tarfile.open(path) as made:
+            for entry in made:
+                if (entry.uid, entry.gid) != (0, 0):
+                    sys.exit(f"{path}: {entry.name} is of {entry.uid}/{entry.gid}, not of root")
+    return pathlib.Path(path)
 
 
 def system_options():

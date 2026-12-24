@@ -1,7 +1,7 @@
 # Installs the build tree BUILD, and fails unless find_package takes of that what it should: the
-# components (#441), and for each configuration of a project the library with its C runtime (#437).
-# CONFIG is the configuration, MULTI_CONFIG whether the generator has several configurations, DIR a
-# folder of this test's own; Nested.cmake says the rest.
+# versions (#443), the components (#441), and for each configuration of a project the library with
+# its C runtime (#437). CONFIG is the configuration, VERSION the project's, MULTI_CONFIG whether the
+# generator has several configurations, DIR a folder of this test's own; Nested.cmake says the rest.
 include(${CMAKE_CURRENT_LIST_DIR}/Nested.cmake)
 
 # Configures finder/, which fails unless each request is answered as it says, with ARGN.
@@ -18,6 +18,25 @@ run("cmake --install"
   ${CMAKE_COMMAND} --install ${BUILD} --config "${CONFIG}" --prefix ${DIR}/prefix)
 file(GLOB_RECURSE package ${DIR}/prefix/hydroid-res-config.cmake)
 get_filename_component(package ${package} DIRECTORY)
+
+# This version, and a later minor one of the same major.
+string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\." major_minor ${VERSION})
+set(major ${CMAKE_MATCH_1})
+set(minor ${CMAKE_MATCH_2})
+math(EXPR next_major "${major} + 1")
+math(EXPR next_minor "${minor} + 1")
+math(EXPR later_minor "${minor} + 3")
+set(asked "${major}.${minor}")
+find("1|1 ${major}|1 ${asked}|1 ${VERSION} EXACT|1 ${asked}...<${major}.${next_minor}\
+|1 ${asked}...<${next_major}|1 ${asked}...${major}.${later_minor}|0 ${major}.${next_minor}\
+|0 ${next_major}")
+set(version_file ${package}/hydroid-res-config-version.cmake)
+file(READ ${version_file} this_version)
+string(REPLACE "${VERSION}" "${major}.${later_minor}.0" later_version "${this_version}")
+file(WRITE ${version_file} "${later_version}")
+find("1 ${major}|1 ${asked}|1 ${asked}...<${next_major}|0 ${VERSION} EXACT\
+|0 ${asked}...<${major}.${next_minor}|0 ${next_major}")
+file(WRITE ${version_file} "${this_version}")
 
 find("1 COMPONENTS rc|1 COMPONENTS res rc|1 COMPONENTS res OPTIONAL_COMPONENTS nothere\
 |0 COMPONENTS nothere|0 COMPONENTS rc nothere")

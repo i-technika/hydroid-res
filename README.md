@@ -126,7 +126,8 @@ add_custom_command(OUTPUT app.hrt
 ```
 
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
-which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any 1.0.x and no 1.1. A program of C alone needs `CXX` among its project's languages too,
+which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
+`1.0...<1.1` those of 1.0 alone. A program of C alone needs `CXX` among its project's languages too,
 as the library links the C++ runtime. `tests/consumer/` is such a project. The library in the
 packages is static; for a shared one, or another compiler, C++ library or C runtime, install a build
 of your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes

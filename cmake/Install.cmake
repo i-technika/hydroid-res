@@ -61,10 +61,11 @@ configure_package_config_file(${CMAKE_CURRENT_LIST_DIR}/hydroid-res-config.cmake
   INSTALL_DESTINATION ${hydroid_res_package_dir}
   NO_SET_AND_CHECK_MACRO
   NO_CHECK_REQUIRED_COMPONENTS_MACRO)
-# A minor release may break the ABI, as the SOVERSION says, and what was tested with one is made
-# again for the next: find_package(hydroid-res 1.0) finds 1.0.x alone.
+# find_package runs where a program is built again, and what builds with 1.0 builds with any later
+# 1.x (README.md, "Compatibility"), so find_package(hydroid-res 1.0) finds those too (#443). The ABI
+# is what the SOVERSION is for (src/CMakeLists.txt).
 write_basic_package_version_file(${PROJECT_BINARY_DIR}/hydroid-res-config-version.cmake
-  COMPATIBILITY SameMinorVersion)
+  COMPATIBILITY SameMajorVersion)
 install(FILES
   ${PROJECT_BINARY_DIR}/hydroid-res-config.cmake
   ${PROJECT_BINARY_DIR}/hydroid-res-config-version.cmake
