@@ -2836,8 +2836,10 @@ def by_framework_ids(text: str, newer: list) -> str:
     return re.sub(r"(?<=[@?*+ ])0x01[0-9a-f]{6}\b", lambda m: framework_id(m[0], newer), text)
 
 
-# The configuration a value starts with, as "      (sw600dp) ", and the version one ends with.
+# The configuration a value starts with, as "      (sw600dp) ".
 DUMP_CONFIG = re.compile(r"      \(([^)]*)\) ")
+# One of a pseudo-locale, and the version one ends with.
+DUMP_PSEUDO = re.compile(r"(?:^|-)(?:en-rXA|ar-rXB|en-rXC)(?:-|$)")
 DUMP_VERSION = re.compile(r"-?v\d+(?:\.\d+)?$")
 # One of a locale: a language, or b+ and a tag, after the mcc and mnc if any. (car) is a UI mode.
 DUMP_LOCALE = re.compile(r"(?:mcc\d+-?)?(?:mnc\d+-?)?(?:b\+|(?!car(?:-|$))[a-z]{2,3}(?:-|$))")
@@ -2846,16 +2848,17 @@ DUMP_LOCALE = re.compile(r"(?:mcc\d+-?)?(?:mnc\d+-?)?(?:b\+|(?!car(?:-|$))[a-z]{
 def kept_values(body: list) -> dict:
     """What `body`, the lines of the values of a resource, says of the flags on them: the lines of
     each value by its configuration, but none of one for a locale, as some translations came to the
-    release after its android.jar was made. Not those for the pseudo-locales, which only android.jar
-    has. A configuration is without its version, (sw600dp-v13) as (sw600dp), and of two that are
-    then the same the last is kept, of the higher version, as in android.jar, whose minSdk has every
-    version up to it left out. That orders them another way too, so the order says nothing."""
+    release after its android.jar was made. Not those for the pseudo-locales, of which android.jar
+    has en-rXA and ar-rXB alone, and framework/res en-rXC. A configuration is without its version,
+    (sw600dp-v13) as (sw600dp), and of two that are then the same the last is kept, of the higher
+    version, as in android.jar, whose minSdk has every version up to it left out. That orders them
+    another way too, so the order says nothing."""
     kept, config = {}, None
     for line in body:
         starts = DUMP_CONFIG.match(line)
         if starts:
             config = DUMP_VERSION.sub("", starts[1])
-            if not config.startswith(("en-rXA", "ar-rXB")):
+            if not DUMP_PSEUDO.search(config):
                 kept[config] = []
             line = line[starts.end():]
         if not DUMP_LOCALE.match(config):
