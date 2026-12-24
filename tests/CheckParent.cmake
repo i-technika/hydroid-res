@@ -6,8 +6,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/Nested.cmake)
 
 file(REMOVE_RECURSE ${DIR})
 # Each of the two in each way once.
-foreach(ways IN ITEMS "subdirectory declare" "declare package" "package subdirectory"
-    "none declare" "declare none")
+foreach(ways IN ITEMS "subdirectory declare" "declare package" "package clone"
+    "clone subdirectory" "none declare" "declare none")
   separate_arguments(ways)
   list(GET ways 0 pugixml)
   list(GET ways 1 expat)

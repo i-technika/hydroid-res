@@ -49,14 +49,15 @@ foreach(symbol IN LISTS symbols)
     if(name MATCHES "[^_](pugi|XML_)" AND NOT name MATCHES "^[?][?]_C@")
       list(APPEND foreign "${name}")
     endif()
-  elseif(CMAKE_NM)
+  elseif(NOT LIBRARY MATCHES "[.]lib$")
     # C, where every name is to be hydroid-res's own. Those of the compiler start with two
     # underscores, or have a dot.
     if(NOT name MATCHES "^(hydroid_res_|__)|[.]")
       list(APPEND foreign "${name}")
     endif()
   elseif(name MATCHES "^_?(XML_|Xml|_INTERNAL_|g_|testing|unsignedChar)")
-    # The headers of MSVC define C functions too, so only what expat's are like is looked for.
+    # The headers of MSVC, which clang-cl takes too, define C functions as well, so in a .lib only
+    # what expat's are like is looked for.
     list(APPEND foreign "${name}")
   endif()
 endforeach()

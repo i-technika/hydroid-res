@@ -99,6 +99,9 @@ if(hydroid_res_fetched_expat)
   # and the type XML_Parser points to, which C++ puts into the names of templates.
   file(STRINGS ${expat_SOURCE_DIR}/lib/expat.h declarations
     REGEX "^(XMLPARSEAPI\\([^)]*\\) )?XML_[A-Z][a-z][A-Za-z_]*\\(")
+  if(NOT declarations)
+    message(FATAL_ERROR "No function to rename is found in ${expat_SOURCE_DIR}/lib/expat.h")
+  endif()
   target_compile_definitions(expat PUBLIC XML_ParserStruct=hydroid_res_XML_ParserStruct)
   foreach(declaration IN LISTS declarations)
     string(REGEX MATCH "(XML_[A-Z][a-z][A-Za-z_]*)\\(" name "${declaration}")

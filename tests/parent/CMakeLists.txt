@@ -2,6 +2,7 @@
 # them to hydroid-res, as PUGIXML and EXPAT say:
 #   subdirectory  it made them before, with add_subdirectory
 #   declare       it has a FetchContent_Declare of them alone
+#   clone         the same, of a git repository that has them in a folder, as expat's
 #   package       it found them with find_package
 #   none          hydroid-res gets them
 # CheckParent.cmake and CheckParentInstall.cmake only configure it, so nothing here can be compiled.
@@ -18,6 +19,13 @@ foreach(dep IN ITEMS pugixml expat)
   elseif(how STREQUAL "declare")
     include(FetchContent)
     FetchContent_Declare(${dep} SOURCE_DIR ${source})
+  elseif(how STREQUAL "clone")
+    include(FetchContent)
+    set(FETCHCONTENT_SOURCE_DIR_${upper} ${CMAKE_CURRENT_SOURCE_DIR}) # In place of a download.
+    FetchContent_Declare(${dep}
+      GIT_REPOSITORY https://example.com/${dep}.git
+      GIT_TAG        main
+      SOURCE_SUBDIR  ${dep})
   elseif(how STREQUAL "package")
     find_package(${dep} CONFIG REQUIRED PATHS ${CMAKE_CURRENT_SOURCE_DIR}/packages NO_DEFAULT_PATH)
   elseif(how STREQUAL "none")
