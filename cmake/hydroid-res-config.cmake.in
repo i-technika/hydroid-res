@@ -28,6 +28,10 @@ unset(_hydroid_res_component)
 include(CMakeFindDependencyMacro)
 @hydroid_res_dependencies@
 
+set(_hydroid_res_first TRUE)
+if(TARGET hydroid::res)
+  set(_hydroid_res_first FALSE)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/hydroid-res-targets.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/hydroid-rc-targets.cmake" OPTIONAL)
 get_target_property(_hydroid_res_configs hydroid::res IMPORTED_CONFIGURATIONS)
@@ -47,14 +51,52 @@ unset(_hydroid_res_dependency)
 unset(_hydroid_res_links)
 
 # CMake gives a configuration that is not here whichever comes first. With MSVC that may be Debug,
-# which links with no other, so it is Release where there is one.
-if("RELEASE" IN_LIST _hydroid_res_configs)
-  foreach(_hydroid_res_config IN ITEMS RELWITHDEBINFO MINSIZEREL)
-    if(NOT _hydroid_res_config IN_LIST _hydroid_res_configs)
-      set_property(TARGET hydroid::res
-        PROPERTY MAP_IMPORTED_CONFIG_${_hydroid_res_config} RELEASE)
-    endif()
-  endforeach()
+# whose C runtime no other has, so Debug is the last to be taken for them, and Release the first,
+# whatever the project calls its configurations (#437). NOCONFIG is CMake's name for none.
+set(_hydroid_res_order RELEASE RELWITHDEBINFO MINSIZEREL ${_hydroid_res_configs})
+list(REMOVE_ITEM _hydroid_res_order DEBUG)
+list(APPEND _hydroid_res_order DEBUG)
+get_property(_hydroid_res_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_hydroid_res_multi)
+  set(_hydroid_res_built ${CMAKE_CONFIGURATION_TYPES})
+elseif(CMAKE_BUILD_TYPE)
+  set(_hydroid_res_built ${CMAKE_BUILD_TYPE})
+else()
+  set(_hydroid_res_built NOCONFIG)
 endif()
-unset(_hydroid_res_config)
-unset(_hydroid_res_configs)
+string(TOUPPER "${_hydroid_res_built}" _hydroid_res_built)
+set(_hydroid_res_wanted RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG ${_hydroid_res_built})
+list(REMOVE_DUPLICATES _hydroid_res_wanted)
+set(_hydroid_res_unlike "")
+foreach(_hydroid_res_config IN LISTS _hydroid_res_wanted)
+  # The project may have said what to take, with CMAKE_MAP_IMPORTED_CONFIG_<config>.
+  get_property(_hydroid_res_mapped TARGET hydroid::res
+    PROPERTY MAP_IMPORTED_CONFIG_${_hydroid_res_config} SET)
+  if(_hydroid_res_mapped OR _hydroid_res_config IN_LIST _hydroid_res_configs)
+    continue()
+  endif()
+  if(_hydroid_res_config STREQUAL "DEBUG")
+    # Which has the C runtime of the others where the project says so.
+    if(NOT CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "Debug")
+      list(APPEND _hydroid_res_unlike DEBUG)
+    endif()
+  else()
+    set_property(TARGET hydroid::res
+      PROPERTY MAP_IMPORTED_CONFIG_${_hydroid_res_config} ${_hydroid_res_order})
+    if(_hydroid_res_configs STREQUAL "DEBUG" AND _hydroid_res_config IN_LIST _hydroid_res_built)
+      list(APPEND _hydroid_res_unlike ${_hydroid_res_config})
+    endif()
+  endif()
+endforeach()
+# A static library then does not link, and a program with a DLL may hang.
+if(MSVC AND _hydroid_res_first AND _hydroid_res_unlike)
+  message(WARNING "The hydroid-res in ${CMAKE_CURRENT_LIST_DIR} is of ${_hydroid_res_configs}, "
+    "which has another C runtime than this project in ${_hydroid_res_unlike}. "
+    "Install hydroid-res in that configuration too, or do not build this project in it. "
+    "CMAKE_MAP_IMPORTED_CONFIG_<config> takes one of another configuration without this warning.")
+endif()
+foreach(_hydroid_res_variable IN ITEMS
+    first configs config order multi built wanted mapped unlike)
+  unset(_hydroid_res_${_hydroid_res_variable})
+endforeach()
+unset(_hydroid_res_variable)

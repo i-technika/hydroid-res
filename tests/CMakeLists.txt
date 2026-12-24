@@ -315,11 +315,14 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
       ${own_xml}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckInstall.cmake)
 
-  # find_package takes the components it should (#441).
+  # find_package takes the components it should (#441), and the library that has the C runtime of the
+  # program (#437).
+  get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
   add_test(NAME Install.FindPackage
     COMMAND ${CMAKE_COMMAND} ${nested}
       "-DBUILD=${PROJECT_BINARY_DIR}"
       "-DCONFIG=$<CONFIG>"
+      "-DMULTI_CONFIG=${multi_config}"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/find-package"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckFindPackage.cmake)
 endif()

@@ -85,14 +85,19 @@ def try_out(package, folder):
     shutil.unpack_archive(package, folder)
     root, = folder.iterdir()
     windows = platform.system() == "Windows"
-    configs = ["Debug", "Release", "RelWithDebInfo"] if windows else ["Debug", "Release"]
+    configs = ["Debug", "Release"]
+    if windows:
+        # Which are not in the package: one of CMake's own, and one of a project's.
+        configs += ["RelWithDebInfo", "Profile"]
     for config in configs:
         build = folder / f"build-{config}"
         run("cmake", "-S", ROOT / "tests" / "consumer", "-B", build, *system_options(),
-            f"-DCMAKE_BUILD_TYPE={config}", f"-Dhydroid-res_ROOT={root}",
-            f"-DHYDROID_RES_VERSION={version()}", "-DCONSUMER_MODULE=ON")
+            f"-DCMAKE_CONFIGURATION_TYPES={config}" if windows else f"-DCMAKE_BUILD_TYPE={config}",
+            f"-Dhydroid-res_ROOT={root}", f"-DHYDROID_RES_VERSION={version()}",
+            "-DCONSUMER_MODULE=ON")
         run("cmake", "--build", build, "--config", config, "--parallel")
-        run("ctest", "--test-dir", build, "-C", config, "--output-on-failure", "--no-tests=error")
+        run("ctest", "--test-dir", build, "-C", config, "--output-on-failure", "--no-tests=error",
+            "--timeout", "60")
     return root
 
 

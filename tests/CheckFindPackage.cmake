@@ -1,5 +1,7 @@
-# Installs the build tree BUILD, and fails unless find_package takes of that the components it should
-# (#441). CONFIG is the configuration, DIR a folder of this test's own; Nested.cmake says the rest.
+# Installs the build tree BUILD, and fails unless find_package takes of that what it should: the
+# components (#441), and for each configuration of a project the library with its C runtime (#437).
+# CONFIG is the configuration, MULTI_CONFIG whether the generator has several configurations, DIR a
+# folder of this test's own; Nested.cmake says the rest.
 include(${CMAKE_CURRENT_LIST_DIR}/Nested.cmake)
 
 # Configures finder/, which fails unless each request is answered as it says, with ARGN.
@@ -24,4 +26,54 @@ find("1|1 COMPONENTS res|1 OPTIONAL_COMPONENTS rc|0 COMPONENTS rc|0 COMPONENTS r
 if(NOT output MATCHES "hydroid-rc is not installed")
   message(FATAL_ERROR "find_package does not say that hydroid-rc is missing:\n${output}")
 endif()
+
+# Fails unless a program of `config` links the library of `expected` where those of `installed` are,
+# and that is said to be another C runtime's if `warned`.
+function(links installed config expected warned)
+  if(config STREQUAL "" AND MULTI_CONFIG)
+    return()
+  endif()
+  file(GLOB files ${package}/hydroid-res-targets-*.cmake)
+  file(REMOVE ${files})
+  # As install(EXPORT) writes them.
+  foreach(one IN LISTS installed)
+    string(TOUPPER ${one} upper)
+    file(WRITE ${package}/hydroid-res-targets-${one}.cmake
+      "set_property(TARGET hydroid::res APPEND PROPERTY IMPORTED_CONFIGURATIONS ${upper})\n"
+      "set_target_properties(hydroid::res PROPERTIES\n"
+      "  IMPORTED_LOCATION_${upper} \"\${_IMPORT_PREFIX}/${one}\"\n"
+      "  IMPORTED_IMPLIB_${upper} \"\${_IMPORT_PREFIX}/${one}\")\n")
+  endforeach()
+  set(option -DCMAKE_BUILD_TYPE=${config})
+  if(MULTI_CONFIG)
+    set(option -DCMAKE_CONFIGURATION_TYPES=${config})
+  endif()
+  find("1" ${option} ${ARGN})
+  set(what "A program of '${config}' (${ARGN}), with a hydroid-res of ${installed},")
+  file(STRINGS ${DIR}/build/request-1/library-${config}.txt library)
+  if(NOT library STREQUAL "${DIR}/prefix/${expected}")
+    message(FATAL_ERROR "${what} links ${library}, not ${expected}")
+  endif()
+  set(says OFF)
+  if(output MATCHES "another C runtime")
+    set(says ON)
+  endif()
+  if(NOT says STREQUAL warned)
+    message(FATAL_ERROR "${what} was warned: ${says}\n${output}")
+  endif()
+endfunction()
+
+# MSVC is what a compiler of it would set.
+foreach(config IN ITEMS Release RelWithDebInfo MinSizeRel Profile "")
+  links("debug;release" "${config}" release OFF -DMSVC=ON)
+endforeach()
+links("debug;release" Debug debug OFF -DMSVC=ON)
+links("debug;minsizerel" Profile minsizerel OFF -DMSVC=ON)
+links("release" Debug release ON -DMSVC=ON)
+links("release" Debug release OFF)
+links("release" Debug release OFF -DMSVC=ON -DCMAKE_MAP_IMPORTED_CONFIG_DEBUG=Release)
+links("release" Debug release OFF -DMSVC=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL)
+links("debug" Release debug ON -DMSVC=ON)
+links("debug" "" debug ON -DMSVC=ON)
+links("debug" Release debug OFF)
 file(REMOVE_RECURSE ${DIR})
