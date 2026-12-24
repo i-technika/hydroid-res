@@ -42,7 +42,7 @@ EXE = ".exe" if os.name == "nt" else ""
 # kEmulatedSdkVersion in include/hydroid/res/Version.h. Raise them together with it, and make both
 # files again: SdkBaselineTest wants their header to name these two and GOLDEN_HOST.
 BUILD_TOOLS = "37.0.0"
-PLATFORM = "android-37.0"
+PLATFORM = "android-37.2"
 # The OS the aapt2 golden files come from, which their header records and SdkBaselineTest checks.
 # The same build-tools write other rows elsewhere (#62), mostly among the deliberate rejections:
 #   - aapt2 reads the numbers of sw<N>dp, w<N>dp, h<N>dp, <N>dpi and <W>x<H> with atoi. On

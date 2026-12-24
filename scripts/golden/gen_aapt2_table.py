@@ -17,7 +17,8 @@
                                 the path of each XML file of android.jar, and a hash of what aapt2
                                 dumps of it. That is as the release has it: linked here, with no
                                 minSdk, the files differ in the android:angle aapt2 gives a
-                                <gradient> with none (LoadOptions::minSdk)
+                                <gradient> with none (LoadOptions::minSdk). But the ids in it are
+                                those of framework/res (NEWER_IN_FRAMEWORK)
   golden/aapt2/framework.tsv    framework/res as the package android, the lines of the dump that
                                 name a package, a type or a resource, each resource with a hash
                                 of the lines of its values, as the dump is 20 MB
@@ -26,7 +27,7 @@ Each folder is compiled with `aapt2 compile --dir`, which decides what compiles 
 then each of its files again on its own into a .flat file; these are linked against PLATFORM with
 LINK_FLAGS and dumped with `aapt2 dump resources`. Link takes the .flat files in the order of the
 folder/name each came from and merges them in that order, the order hydroid reads them in too
-(#80). Of framework/res, whose 11,199 files would take minutes one by one, they are the ones
+(#80). Of framework/res, whose 11,221 files would take minutes one by one, they are the ones
 in the zip compile --dir writes, in that order. Linked as that zip itself, they merge in an order
 that changes with the names in it, so that the first of two values that agree is not the one of
 the first path. Where the zip holds one name twice, as of values-/a.xml and values/a.xml, link takes the
@@ -55,6 +56,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from get_framework import dynamic_colors  # noqa: E402
 from gen_aapt2_values import BUILD_TOOLS, EXE, HOST, MACHINE, PLATFORM, out_path, sdk_tools
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -2748,8 +2751,17 @@ def framework_dump(aapt2: Path, work: Path) -> str:
 DUMP_ITEM = re.compile(r"Package name=|  type \S+ id=|    resource 0x[0-9a-f]{8} ")
 
 # The resources that only one of framework/res and android.jar has. Any other stops the script.
-ONLY_IN_FRAMEWORK = {"string/hardware", "string/show_ime", "string/user_switched"}
-ONLY_IN_JAR = {"raw/remote_views_color_resources"}
+# These strings are in values-en-rXC/ alone, which link removes from android.jar, once it has given
+# them their ids.
+ONLY_IN_FRAMEWORK = {"string/hardware", "string/input_method_language_settings",
+                     "string/input_method_switcher_settings_button", "string/select_input_method",
+                     "string/show_ime", "string/user_switched"}
+# And this one came to the release after its android.jar was made, which so has the ids of those of
+# its type that come after it, all private, one lower.
+NEWER_IN_FRAMEWORK = {"integer/config_temporaryBrightnessTimeout"}
+# The string has a flag that is off, which leaves it no value but those android.jar has of every
+# string for the pseudo-locales.
+ONLY_IN_JAR = {"raw/remote_views_color_resources", "string/media_route_chooser_share_cast_others"}
 
 
 def resources_of(dump: str) -> dict:
@@ -2769,11 +2781,15 @@ def resources_of(dump: str) -> dict:
             if tuple(line.split()[1:3]) not in staged}
 
 
-def flagged_resources(types: set) -> dict:
+def flagged_resources(types: set) -> tuple:
     """The resources of framework/res that have an android:featureFlag, or something in them has,
-    as type/name, and the flags of each. Stops at one of none of `types`, those a dump has."""
+    as type/name, and the flags of each, and the flags of what is in its other XML files. A dump has
+    nothing of those, so they are left to XmlTreeTest, which holds what hydroid keeps of each file
+    to the trees of android.jar in framework_trees.tsv. Stops at a value of none of `types`, those a
+    dump has."""
     attribute = "{http://schemas.android.com/apk/res/android}featureFlag"
     flagged = {}
+    in_files = set()
     for file in sorted(FRAMEWORK_RES.glob("*/*.xml")):
         if b"featureFlag" not in file.read_bytes():
             continue
@@ -2786,32 +2802,91 @@ def flagged_resources(types: set) -> dict:
             kind = element.get("type") if element.tag == "item" else element.tag
             if kind in ("string-array", "integer-array"):
                 kind = "array"
-            # A dump has neither what is in an XML file nor styleables.
-            if not in_values or kind not in types:
+            if not in_values:
+                in_files |= flags
+                continue
+            if kind not in types:  # as a styleable
                 sys.exit(f"{file.relative_to(ROOT)} has the flags {sorted(flags)} where the dump of "
                          "android.jar does not show what they keep: compare them another way")
             flagged.setdefault(f"{kind}/{element.get('name')}", set()).update(flags)
-    return flagged
+    return flagged, in_files
+
+
+def newer_ids(resources: dict) -> list:
+    """The ids of NEWER_IN_FRAMEWORK in `resources`, of framework/res, in order."""
+    newer = sorted(int(line.split()[1], 16) for line in resources
+                   if line.split()[2] in NEWER_IN_FRAMEWORK)
+    if len(newer) != len(NEWER_IN_FRAMEWORK):
+        sys.exit(f"framework/res has not all of {', '.join(sorted(NEWER_IN_FRAMEWORK))}")
+    return newer
+
+
+def framework_id(jar_id: str, newer: list) -> str:
+    """The id framework/res gives what has the id `jar_id` in android.jar."""
+    res_id = int(jar_id, 16)
+    for new_id in newer:
+        if new_id >> 16 == res_id >> 16 and new_id <= res_id:
+            res_id += 1
+    return f"0x{res_id:08x}"
+
+
+def by_framework_ids(text: str, newer: list) -> str:
+    """`text`, of a dump of android.jar, with the ids of framework/res: "resource 0x010e0180" of a
+    resource, and "@0x010e0180" and "?0x01010001" of a reference."""
+    return re.sub(r"(?<=[@?*+ ])0x01[0-9a-f]{6}\b", lambda m: framework_id(m[0], newer), text)
+
+
+# The configuration a value starts with, as "      (sw600dp) ".
+DUMP_CONFIG = re.compile(r"      \(([^)]*)\) ")
+
+
+def kept_values(body: list) -> list:
+    """What `body`, the lines of the values of a resource, says of the flags on them: the value of
+    the default configuration, and the configurations of the others. Not those for the
+    pseudo-locales, which only android.jar has, nor the others themselves, as some translations
+    came to the release after its android.jar was made."""
+    kept, config = [], None
+    for line in body:
+        starts = DUMP_CONFIG.match(line)
+        if starts:
+            config = starts[1]
+        if config == "":
+            kept.append(line)
+        elif starts and not config.startswith(("en-rXA", "ar-rXB")):
+            kept.append(config)
+    return kept
 
 
 def check_framework(ours: str, jar: str) -> None:
     """Stops unless `ours`, the dump of framework/res, has the resources `jar`, that of
-    android.jar, has, by the same ids, and those with a feature flag have the same values. The
-    other values can differ, as android.jar is not linked with LINK_FLAGS."""
-    ours, jar = resources_of(ours), resources_of(jar)
+    android.jar, has, by the same ids but for NEWER_IN_FRAMEWORK, and unless those with a
+    feature flag keep the same values, as kept_values has them, and the dynamic colors, which
+    get_framework.py makes in place of AOSP's build, are the same. The other values can differ, as
+    android.jar is not linked with LINK_FLAGS."""
+    ours = resources_of(ours)
+    newer = newer_ids(ours)
+    jar = {by_framework_ids(line, newer): body for line, body in resources_of(jar).items()}
     # A private attr is of the type ^attr-private in a dump.
     our_values, jar_values = ({line.split()[2].replace("^attr-private/", "attr/"): body
                                for line, body in dump.items()} for dump in (ours, jar))
-    flagged = flagged_resources({res.partition("/")[0] for res in jar_values})
+    flagged, in_files = flagged_resources({res.partition("/")[0] for res in jar_values})
     wrong = []
     for res, flags in flagged.items():
-        mine, theirs = our_values.get(res), jar_values.get(res)
+        mine, theirs = (kept_values(of.get(res, [])) for of in (our_values, jar_values))
         if mine != theirs:
             wrong.append(f"{res}, of the flags {', '.join(sorted(flags))}, is {mine} in "
                          f"framework/res and {theirs} in android.jar")
-    unused = set(framework_flags()) - set().union(*flagged.values())
+    for name, _ in dynamic_colors(FRAMEWORK_RES):
+        mine, theirs = our_values.get(f"color/{name}"), jar_values.get(f"color/{name}")
+        # (night-v8) is (night) in android.jar, whose minSdk has every version up to it left out.
+        mine = [line.replace("(night-v8)", "(night)") for line in mine or []]
+        if mine != theirs:
+            wrong.append(f"color/{name}, of get_framework.py, is {mine} in framework/res and "
+                         f"{theirs} in android.jar")
+    unused = set(framework_flags()) - in_files.union(*flagged.values())
     wrong += [f"no resource has the flag {flag}" for flag in sorted(unused)]
-    for name, here, there, known in [("framework/res", ours, jar, ONLY_IN_FRAMEWORK),
+    ours_alone = ONLY_IN_FRAMEWORK | NEWER_IN_FRAMEWORK
+    for name, here, there, known in [("framework/res", ours, jar, ours_alone),
                                      ("android.jar", jar, ours, ONLY_IN_JAR)]:
         only = {line: line.split()[2] for line in here if line not in there}
         wrong += [f"only in {name}: {line}" for line, res in only.items() if res not in known]
@@ -2886,8 +2961,10 @@ def main() -> None:
         dump = framework_dump(aapt2, tmp / "framework")
         check_framework(dump, dump_of(aapt2, jar))
         write_dump(framework_out, digest(dump))
+        newer = newer_ids(resources_of(dump))
         write_dump(framework_trees_out, "".join(
-            f"{path}\t{fnv1a(tree)}\n" for path, tree in trees_of(aapt2, jar, 8).items()))
+            f"{path}\t{fnv1a(by_framework_ids(tree, newer))}\n"
+            for path, tree in trees_of(aapt2, jar, 8).items()))
         print(f"wrote {framework_out.relative_to(ROOT)} and "
               f"{framework_trees_out.relative_to(ROOT)}")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
