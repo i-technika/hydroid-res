@@ -33,6 +33,15 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
 include(Dependencies)
 
+# Without this, stat and readdir fail in a 32-bit build for glibc where an inode number needs more
+# than 32 bits, as on a large XFS (#448, #450). -U first, as flags or a parent project may set
+# another value, and SHELL: as CMake would leave out a -D that it already has before the -U. Not for
+# Android, a system of its own to CMake: there stat and readdir have 64 bits anyway, and <cstdio>
+# would lack functions before API 24.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+  add_compile_options("SHELL:-U_FILE_OFFSET_BITS -D_FILE_OFFSET_BITS=64")
+endif()
+
 add_subdirectory(src)
 
 if(HYDROID_RES_BUILD_TOOLS)
