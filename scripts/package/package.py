@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -40,8 +41,20 @@ def fresh(folder):
 
 def archive(folder, kind):
     """`folder` as an archive beside it, with the folder itself as the only thing at its root."""
-    return pathlib.Path(
-        shutil.make_archive(str(folder), kind, root_dir=folder.parent, base_dir=folder.name))
+    owner = {}
+    if kind == "gztar":
+        # tar run by root gives each file the owner it has in the archive, so not the user of this
+        # machine, whose number is somebody else's there (#443).
+        group = "wheel" if platform.system() == "Darwin" else "root"
+        owner = {"owner": "root", "group": group}
+    path = shutil.make_archive(
+        str(folder), kind, root_dir=folder.parent, base_dir=folder.name, **owner)
+    if kind == "gztar":
+        with tarfile.open(path) as made:
+            for entry in made:
+                if (entry.uid, entry.gid) != (0, 0):
+                    sys.exit(f"{path}: {entry.name} is of {entry.uid}/{entry.gid}, not of root")
+    return pathlib.Path(path)
 
 
 def system_options():
@@ -58,14 +71,12 @@ def make(prefix, build):
     options = [
         # Not HYDROID_RES_WARNINGS_AS_ERRORS: the GCC 11 of the oldest Ubuntu warns of what is not so
         # (-Wmaybe-uninitialized in Value::boolean), and the compilers of ci.yml look for warnings.
-        "-DHYDROID_RES_BUILD_TESTS=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib",
-        # A shared library may hold it too.
-        "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
+        "-DHYDROID_RES_BUILD_TESTS=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib"
     ]
     if windows:
-        # In one folder with that of Release, and with its debug information in it, not in a .pdb.
+        # With its debug information in the library, not in a .pdb.
         options += [
-            "-DCMAKE_DEBUG_POSTFIX=d", "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW",
+            "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW",
             "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug>:Embedded>"
         ]
     else:
@@ -87,14 +98,19 @@ def try_out(package, folder):
     shutil.unpack_archive(package, folder)
     root, = folder.iterdir()
     windows = platform.system() == "Windows"
-    configs = ["Debug", "Release", "RelWithDebInfo"] if windows else ["Debug", "Release"]
+    configs = ["Debug", "Release"]
+    if windows:
+        # Which are not in the package: one of CMake's own, and one of a project's.
+        configs += ["RelWithDebInfo", "Profile"]
     for config in configs:
         build = folder / f"build-{config}"
         run("cmake", "-S", ROOT / "tests" / "consumer", "-B", build, *system_options(),
-            f"-DCMAKE_BUILD_TYPE={config}", f"-Dhydroid-res_ROOT={root}",
-            f"-DHYDROID_RES_VERSION={version()}", "-DCONSUMER_MODULE=ON")
+            f"-DCMAKE_CONFIGURATION_TYPES={config}" if windows else f"-DCMAKE_BUILD_TYPE={config}",
+            f"-Dhydroid-res_ROOT={root}", f"-DHYDROID_RES_VERSION={version()}",
+            "-DCONSUMER_MODULE=ON")
         run("cmake", "--build", build, "--config", config, "--parallel")
-        run("ctest", "--test-dir", build, "-C", config, "--output-on-failure", "--no-tests=error")
+        run("ctest", "--test-dir", build, "-C", config, "--output-on-failure", "--no-tests=error",
+            "--timeout", "60")
     return root
 
 

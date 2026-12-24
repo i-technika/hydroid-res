@@ -61,10 +61,13 @@ CMake package and the licenses, and nothing of pugixml or expat, which are insid
 two that hydroid-res fetches are compiled with `hydroid_res_` before their names, so a program can
 link a pugixml and an expat of its own too, in any order. In a project that adds the source of
 hydroid-res, what links the targets fetched for it, `pugixml::pugixml` and `expat::expat`, is
-compiled with those names as well. Targets of these names that the project made before are left as
-they are, and hydroid-res links them. Code of the project that uses the fetched pugixml or expat
-must link its target, also where it only declares a name (`namespace pugi { class xml_node; }`),
-unless the project makes its own target first, which keeps the usual names.
+compiled with those names as well. Code of the project that uses the fetched pugixml or expat must
+link its target, also where it only declares a name (`namespace pugi { class xml_node; }`). A
+pugixml or expat of the project's own keeps the usual names, and hydroid-res links it: a target of
+these names that the project made before, or one it only declared, with `FetchContent_Declare`. One
+only declared is static and has no tests, tools or install rules, as those that hydroid-res fetches,
+unless the project sets options that say otherwise, such as `BUILD_SHARED_LIBS`,
+`EXPAT_BUILD_TESTS`, `EXPAT_ENABLE_INSTALL` or `PUGIXML_INSTALL`.
 [Using a package](#using-a-package) says how a project finds them. With
 `HYDROID_RES_USE_SYSTEM_DEPS`, a static library does not have them, and the CMake package looks for
 the installed ones. The test `Install.IsAllAConsumerNeeds` builds `tests/consumer/` with such a
@@ -136,12 +139,14 @@ add_dependencies(app app-hrt)
 ```
 
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
-which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any 1.0.x and no 1.1. A
-program of C alone needs `CXX` among its project's languages too, as the library links the C++
-runtime. `tests/consumer/` is such a project. The library in the packages is static; for a shared
-one, or another compiler, C++ library or C runtime, install a build of your own
-([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
-`hydroid::res` too.
+which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
+`1.0...<1.1` those of 1.0 alone. A program of C alone needs `CXX` among its project's languages too,
+as the library links the C++ runtime. `tests/consumer/` is such a project. The library in the
+packages is static; for a shared one, or another compiler, C++ library or C runtime, install a build
+of your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
+`hydroid::res` too. As the packages, one of your own links into a shared library as well, and with
+MSVC its Debug library is `hydroid-resd`, so one folder can have Debug and Release, unless
+`CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POSTFIX` says otherwise.
 
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
 `import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
