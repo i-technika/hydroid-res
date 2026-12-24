@@ -159,7 +159,7 @@ From 1.0, and until 2.0:
   linked again, as the name it finds the shared library by has the minor version in it.
   - No function goes, or changes what it takes and gives. A minor release may add some.
   - No struct changes its size or its fields, but `hydroid_res_load_options`, which says its own
-    size and may get more of them. What needs more elsewhere comes as a new struct and new functions.
+    size and may get more of them. Where another needs more, there is a new struct with new functions.
   - An enum may get values: a `switch` has a `default`.
 - **The C++ API** (`hydroid/res/`) keeps its source, not its ABI. Build again for each minor
   release, and with the same compiler, C++ library and settings as the library; a patch release
