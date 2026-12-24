@@ -42,7 +42,16 @@ file(WRITE ${version_file} "${this_version}")
 
 find("1 COMPONENTS rc|1 COMPONENTS res rc|1 COMPONENTS res OPTIONAL_COMPONENTS nothere\
 |0 COMPONENTS nothere|0 COMPONENTS rc nothere")
+# In a project that has a hydroid::res, and may have a hydroid::rc, for another library of it that
+# looks for the package.
+find("1|1 ${asked}|1 COMPONENTS rc" -DOWN=res -DWITH=hydroid::rc)
+find("1|1 COMPONENTS rc" "-DOWN=res|rc" -DMSVC=ON -DCMAKE_BUILD_TYPE=Debug)
+if(output MATCHES "another C runtime")
+  message(FATAL_ERROR "The project's own hydroid::res is said to be of another C runtime:\n${output}")
+endif()
 file(REMOVE ${package}/hydroid-rc-targets.cmake)
+find("1 COMPONENTS rc" "-DOWN=res|rc")
+find("1|0 COMPONENTS rc" -DOWN=res -DWITHOUT=hydroid::rc)
 find("1|1 COMPONENTS res|1 OPTIONAL_COMPONENTS rc|0 COMPONENTS rc|0 COMPONENTS res rc")
 if(NOT output MATCHES "hydroid-rc is not installed")
   message(FATAL_ERROR "find_package does not say that hydroid-rc is missing:\n${output}")

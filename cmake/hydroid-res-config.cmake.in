@@ -6,7 +6,7 @@
 # has not all it asks for.
 set(hydroid-res_res_FOUND TRUE)
 set(hydroid-res_rc_FOUND FALSE)
-if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/hydroid-rc-targets.cmake")
+if(TARGET hydroid::rc OR EXISTS "${CMAKE_CURRENT_LIST_DIR}/hydroid-rc-targets.cmake")
   set(hydroid-res_rc_FOUND TRUE)
 endif()
 foreach(_hydroid_res_component IN LISTS hydroid-res_FIND_COMPONENTS)
@@ -28,9 +28,10 @@ unset(_hydroid_res_component)
 include(CMakeFindDependencyMacro)
 @hydroid_res_dependencies@
 
-set(_hydroid_res_first TRUE)
+# Not those that are there already, of an earlier find_package or of a project that has the source.
+set(_hydroid_res_made TRUE)
 if(TARGET hydroid::res)
-  set(_hydroid_res_first FALSE)
+  set(_hydroid_res_made FALSE)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/hydroid-res-targets.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/hydroid-rc-targets.cmake" OPTIONAL)
@@ -47,8 +48,17 @@ foreach(_hydroid_res_config IN LISTS _hydroid_res_configs)
     endif()
   endforeach()
 endforeach()
+unset(_hydroid_res_config)
 unset(_hydroid_res_dependency)
 unset(_hydroid_res_links)
+
+# What follows is for a hydroid::res made here. That of the source is an ALIAS, which takes no
+# property, and builds in every configuration.
+if(NOT _hydroid_res_made)
+  unset(_hydroid_res_configs)
+  unset(_hydroid_res_made)
+  return()
+endif()
 
 # CMake gives a configuration that is not here whichever comes first. With MSVC that may be Debug,
 # whose C runtime no other has, so Debug is the last to be taken for them, and Release the first,
@@ -89,14 +99,14 @@ foreach(_hydroid_res_config IN LISTS _hydroid_res_wanted)
   endif()
 endforeach()
 # A static library then does not link, and a program with a DLL may hang.
-if(MSVC AND _hydroid_res_first AND _hydroid_res_unlike)
+if(MSVC AND _hydroid_res_unlike)
   message(WARNING "The hydroid-res in ${CMAKE_CURRENT_LIST_DIR} is of ${_hydroid_res_configs}, "
     "which has another C runtime than this project in ${_hydroid_res_unlike}. "
     "Install hydroid-res in that configuration too, or do not build this project in it. "
     "CMAKE_MAP_IMPORTED_CONFIG_<config> takes one of another configuration without this warning.")
 endif()
 foreach(_hydroid_res_variable IN ITEMS
-    first configs config order multi built wanted mapped unlike)
+    made configs config order multi built wanted mapped unlike)
   unset(_hydroid_res_${_hydroid_res_variable})
 endforeach()
 unset(_hydroid_res_variable)
