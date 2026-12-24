@@ -103,21 +103,29 @@ source of hydroid-res, or pugixml or expat, which are inside the library.
 | --- | --- |
 | `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static library |
 | `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
-| `hydroid-res-<version>-windows-x64.zip` | Windows, Visual Studio 2022 or later: a CMake package, with the library of Debug and of Release |
+| `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
 | `hydroid-res-<version>-macos-universal.tar.gz` | macOS 11 and later: a CMake package |
 | `hydroid-res-<version>-framework.zip` | The framework's resources: `framework.hrt`, the `files/` it names, and AOSP's `NOTICE` ([Compiled tables](#compiled-tables)) |
 
 **CMake.** Unpack the archive, and point `CMAKE_PREFIX_PATH` or `hydroid-res_ROOT` at its folder:
 
 ```cmake
+cmake_minimum_required(VERSION 3.24)
 project(app LANGUAGES C CXX)
 find_package(hydroid-res 1.0 CONFIG REQUIRED COMPONENTS rc)
+
+add_executable(app main.cpp)
 target_link_libraries(app PRIVATE hydroid::res)
 
-# res/ as a file that loads at once.
+# res/ as app.hrt in the build folder, a file that loads at once. It is made again when res/ changes.
+file(GLOB_RECURSE res CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/*)
+file(CONFIGURE OUTPUT res.txt CONTENT "${res}")
 add_custom_command(OUTPUT app.hrt
   COMMAND hydroid::rc compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt com.example
-  DEPENDS hydroid::rc)
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt hydroid::rc
+  VERBATIM)
+add_custom_target(app-hrt DEPENDS app.hrt)
+add_dependencies(app app-hrt)
 ```
 
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
@@ -134,8 +142,10 @@ asks for the size of the files it reads with `stat` and `fstat`, which Apple cou
 of file timestamps, so an app names a reason for `NSPrivacyAccessedAPICategoryFileTimestamp` in its
 privacy manifest: `C617.1`, for files in the app's own container.
 
-**Neither.** Put `include/` on the include path and link the library and the C++ runtime. On Windows
-that is `hydroid-res.lib` for `/MD` and `hydroid-resd.lib` for `/MDd`.
+**Neither.** Put `include/` on the include path and link the library. On Linux that is
+`libhydroid-res.a -lstdc++ -lm`, in this order, and on macOS `libhydroid-res.a -lc++`. On Windows it
+is `hydroid-res.lib` for `/MD` and `hydroid-resd.lib` for `/MDd`. The C++ headers need C++17: with
+MSVC, `/std:c++17` or later.
 
 An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
 has, and one that ships the framework's resources their `NOTICE`.
@@ -144,9 +154,13 @@ has, and one that ships the framework's resources their `NOTICE`.
 
 From 1.0, and until 2.0:
 
-- **The C API** (`hydroid_res.h`) keeps its ABI: a program built with 1.0 works with the library of
-  a later 1.x as it is. A minor release may add functions, types and enumerators, and nothing that is
-  there changes or goes.
+- **The C API** (`hydroid_res.h`) keeps its ABI: a program that uses it alone need not be compiled
+  again for a later 1.x. On Windows it runs with the DLL of one as it is. On Linux and macOS it is
+  linked again, as the name it finds the shared library by has the minor version in it.
+  - No function goes, or changes what it takes and gives. A minor release may add some.
+  - No struct changes its size or its fields, but `hydroid_res_load_options`, which says its own
+    size and may get more of them. What needs more elsewhere comes as a new struct and new functions.
+  - An enum may get values: a `switch` has a `default`.
 - **The C++ API** (`hydroid/res/`) keeps its source, not its ABI. Build again for each minor
   release, and with the same compiler, C++ library and settings as the library; a patch release
   keeps the ABI. What builds with 1.0 builds with a later 1.x, but for what counts on this:
@@ -154,8 +168,13 @@ From 1.0, and until 2.0:
     neither initialize one by position nor take it apart with a structured binding.
   - An enum may get values: a `switch` has a `default`. Those of `ValueKind` only at the end. The
     numbers of `ResType` are not fixed.
-  - The `nodes`, `namespaces` and `attributes` of `XmlTree` and `TypeTable::byName` are how the
-    library keeps them, not part of the API.
+  - A function may get overloads and default arguments: call it, and do not take its address.
+  - How a `Package` keeps what it holds is that of the `.hrt` format, and changes with it: the types
+    of its lists, the number `Value::index()` gives, `FileRef::xmlTree`, `Package::xmlTrees`, the
+    `nodes`, `namespaces` and `attributes` of `XmlTree`, `TypeTable::byName`, and the type `toHrt`
+    returns. `package.strings[value.index()]` stays the string of a value, and so for the other
+    kinds; an XML file is read with `XmlNode`.
+  - `Theme::Impl` is of the library alone.
   - Texts are for people, and may change: `dump`, `describe`, `operator<<`, `Diagnostic::message`,
     `hydroid_res_table_error` and what `hydroid-rc` prints.
   - `kEmulatedSdkVersion` goes up with the Android release that hydroid-res follows, and answers
@@ -166,10 +185,11 @@ From 1.0, and until 2.0:
 The shared library's ABI version, its soname on Linux and macOS, is `major.minor`, as it has the C++
 API in it too. On Windows the DLL's name carries no version, so what uses a shared library through
 the C++ API should compare `hydroid_res_version()` with `HYDROID_RES_VERSION` when it starts: the
-major and minor are to be the same. Through the C API, the library may be newer.
+major and minor are to be the same. Through the C API alone, the DLL may be newer.
 
 A program that includes X11's `Xlib.h`, which makes macros of `None`, `Bool` and `Status`, includes
-the headers of hydroid-res before it.
+the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool`, it has
+`#undef Bool` after the last header of X11.
 
 ## Making a release
 
