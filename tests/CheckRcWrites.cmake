@@ -209,6 +209,18 @@ if(EXISTS "${DIR}/new")
   message(FATAL_ERROR "hydroid-rc compile that is refused copies files")
 endif()
 run(1 "${over}" compile "${res}" -o twice/res/raw/data.bin --files "${DIR}/twice")
+# Nor by a link to it. Windows makes a symbolic one only for who may.
+foreach(kind IN ITEMS "" SYMBOLIC)
+  file(CREATE_LINK "${DIR}/twice/res/raw/data.bin" "${DIR}/copy${kind}.hrt" RESULT linked ${kind})
+  file(CREATE_LINK "${DIR}/fw.hrt" "${DIR}/fw${kind}-link.hrt" RESULT linked_fw ${kind})
+  if("${linked};${linked_fw}" STREQUAL "0;0")
+    run(1 "${over}" compile "${res}" -o "copy${kind}.hrt" --files twice)
+    run(1 "the .hrt file would replace that of --framework"
+      compile "${res}" -o "fw${kind}-link.hrt" --framework fw.hrt)
+  elseif(NOT CMAKE_HOST_WIN32 OR kind STREQUAL "")
+    message(FATAL_ERROR "No link: ${linked}, ${linked_fw}")
+  endif()
+endforeach()
 expect_files("${res}" ${sources})
 expect_content("${res}/values/v.xml"
   "<resources><string name=\"s\">x</string></resources>\n")
