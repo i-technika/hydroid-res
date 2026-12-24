@@ -29,6 +29,8 @@ int main(int argc, char** argv) {
   uint32_t id;
   uint32_t attrs[2];
   const uint32_t* styleable = NULL;
+  const char* names[3] = {NULL, NULL, NULL};
+  hydroid_res_display_metrics metrics = {1.5f, 3.0f, 240.0f};
   size_t count = 0;
   uint32_t color = 0;
   int32_t limited = 0;
@@ -66,6 +68,21 @@ int main(int argc, char** argv) {
   check(value.string != NULL && strcmp(value.string, "ko-rKR") == 0, "string");
   check(value.string_length == 6, "string_length");
   check(value.source == NULL && value.source_length == 0, "no source");
+
+  /* The name of an id, in its parts. */
+  check(hydroid_res_table_name(table, id, &names[0], &names[1], &names[2]) == 1, "table_name");
+  check(names[0] != NULL && strcmp(names[0], package) == 0, "the package of a name");
+  check(names[1] != NULL && strcmp(names[1], "string") == 0, "the type of a name");
+  check(names[2] != NULL && strcmp(names[2], "config_order") == 0, "the entry of a name");
+  check(hydroid_res_table_name(table, 0, &names[0], &names[1], &names[2]) == 0, "no name");
+  check(!names[0] && !names[1] && !names[2], "no parts of a name");
+
+  /* 5dp and 50%, as `data` has them. */
+  check(hydroid_res_complex_to_dimension(0x501, &metrics) == 7.5f, "complex_to_dimension");
+  check(hydroid_res_complex_to_dimension_pixel_offset(0x501, &metrics) == 7, "pixel_offset");
+  check(hydroid_res_complex_to_dimension_pixel_size(0x501, &metrics) == 8, "pixel_size");
+  check(hydroid_res_complex_to_fraction(0x40000030, 200.0f, 1000.0f) == 100.0f,
+        "complex_to_fraction");
 
   /* A file, and where it is in res/. */
   id = hydroid_res_table_find(table, "@raw/data", package);
@@ -122,6 +139,21 @@ int main(int argc, char** argv) {
   attribute.value.kind = (hydroid_res_value_kind)99;
   check(hydroid_res_obtain_styled_attributes(theme, &set, attrs, 2, 0, 0, NULL) == NULL,
         "a kind that is none");
+
+  /* The items of an array, the last of which is a reference. */
+  id = hydroid_res_table_find(table, "@array/integers", package);
+  array = NULL;
+  check(hydroid_res_resources_obtain_typed_array(resources, id, &array, NULL) == 1,
+        "obtain_typed_array");
+  if (!array) return 1;
+  check(hydroid_res_typed_array_length(array) == 4, "the length of an array");
+  check(hydroid_res_typed_array_int(array, 1, &limited) == 1 && limited == 16, "an item");
+  check(hydroid_res_typed_array_value(array, 3, &value, &id, NULL) == 1, "the last item");
+  check(id == hydroid_res_table_find(table, "@integer/dec", package) && id != 0,
+        "the resource of an item");
+  hydroid_res_typed_array_destroy(array);
+  check(hydroid_res_resources_obtain_typed_array(resources, id, &array, NULL) == 0 && !array,
+        "an integer is no array");
 
   /* The attributes of a <declare-styleable>, of which colorAttr is the first. */
   id = hydroid_res_table_find(table, "@styleable/TableView", package);

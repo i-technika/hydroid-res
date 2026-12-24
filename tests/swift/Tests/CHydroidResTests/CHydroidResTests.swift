@@ -22,7 +22,7 @@ final class CHydroidResTests: XCTestCase {
 
     var device = hydroid_res_config()
     let set = "ko-KR".withCString { tag -> Int32 in
-      let locales: [UnsafePointer<CChar>?] = [tag]
+      let locales: [UnsafePointer<CChar>] = [tag]
       return hydroid_res_resources_set_configuration(resources, &device, locales, locales.count)
     }
     XCTAssertEqual(set, 1)
