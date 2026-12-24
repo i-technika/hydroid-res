@@ -2,6 +2,12 @@
 // such a folder or file as `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does,
 // or the values of it that a device picks.
 
+// For isOneFile: else stat fails in a 32-bit build for glibc where an inode number needs more than
+// 32 bits. Android's has them all, and with this lacks functions of <cstdio> before API 24.
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(_FILE_OFFSET_BITS)
+#define _FILE_OFFSET_BITS 64
+#endif
+
 #include <cerrno>
 #include <charconv>
 #include <chrono>
@@ -493,7 +499,8 @@ bool isOneFile(const fs::path& a, const fs::path& b) {
   // Not by fs::equivalent, which looks at one and then the other. In between, another hydroid-rc
   // may put its files at both, and ext4 gives the number of the file that was at `a` to the next
   // one made, so that the new one at `b` may have it (#448). While a file is held open its number
-  // is not free. Folders are not replaced so, and APFS and NTFS do not give a number again.
+  // is not free. Folders are not replaced so. APFS gives no number again, and NTFS only once it
+  // has used the same record some 65,000 times.
   const int held = open(a.c_str(), O_PATH | O_CLOEXEC);
   if (held < 0) return false;
   struct stat x = {};
