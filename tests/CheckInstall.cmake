@@ -61,6 +61,6 @@ if(at EQUAL -1)
 endif()
 run("Building the consumer" ${CMAKE_COMMAND} --build ${DIR}/build ${install_config})
 run("Running the consumer"
-  ${CMAKE_CTEST_COMMAND} --test-dir ${DIR}/build -C "${CONFIG}" --output-on-failure
+  ${CMAKE_CTEST_COMMAND} --test-dir ${DIR}/build ${test_config} --output-on-failure
     --no-tests=error --timeout 120)
 file(REMOVE_RECURSE ${DIR})
