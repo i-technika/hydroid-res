@@ -58,14 +58,12 @@ def make(prefix, build):
     options = [
         # Not HYDROID_RES_WARNINGS_AS_ERRORS: the GCC 11 of the oldest Ubuntu warns of what is not so
         # (-Wmaybe-uninitialized in Value::boolean), and the compilers of ci.yml look for warnings.
-        "-DHYDROID_RES_BUILD_TESTS=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib",
-        # A shared library may hold it too.
-        "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
+        "-DHYDROID_RES_BUILD_TESTS=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib"
     ]
     if windows:
-        # In one folder with that of Release, and with its debug information in it, not in a .pdb.
+        # With its debug information in the library, not in a .pdb.
         options += [
-            "-DCMAKE_DEBUG_POSTFIX=d", "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW",
+            "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW",
             "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug>:Embedded>"
         ]
     else:

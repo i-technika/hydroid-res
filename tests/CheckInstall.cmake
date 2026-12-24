@@ -1,7 +1,7 @@
 # Installs the build tree BUILD, and fails unless the project CONSUMER builds and passes its tests
 # with what that wrote, moved to another folder, and nothing else (#45). All from
 # tests/CMakeLists.txt: CONFIG the configuration, VERSION the project's, what Nested.cmake takes,
-# DIR a folder of this test's own.
+# DIR a folder of this test's own, MODULE whether hydroid-res is to link into a shared library.
 # Where hydroid-res holds the pugixml and expat fetched for it, PUGIXML and EXPAT are the sources
 # of others, which the consumer has as well, and STATIC_LIBRARY is the name of its file if it is a
 # static one, which must define nothing by a name of theirs (#434).
@@ -51,6 +51,7 @@ endforeach()
 run("Configuring the consumer"
   ${CMAKE_COMMAND} -S ${CONSUMER} -B ${DIR}/build ${generator} -C ${CACHE}
     -Dhydroid-res_ROOT=${DIR}/prefix -DHYDROID_RES_VERSION=${VERSION}
+    -DCONSUMER_MODULE=${MODULE}
     -DCONSUMER_PUGIXML=${PUGIXML} -DCONSUMER_EXPAT=${EXPAT})
 file(STRINGS ${DIR}/build/CMakeCache.txt found REGEX "^hydroid-res_DIR:")
 string(FIND "${found}" "${DIR}/prefix/" at)
@@ -60,5 +61,5 @@ endif()
 run("Building the consumer" ${CMAKE_COMMAND} --build ${DIR}/build --config "${CONFIG}")
 run("Running the consumer"
   ${CMAKE_CTEST_COMMAND} --test-dir ${DIR}/build -C "${CONFIG}" --output-on-failure
-    --no-tests=error)
+    --no-tests=error --timeout 120)
 file(REMOVE_RECURSE ${DIR})

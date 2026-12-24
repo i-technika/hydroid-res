@@ -143,6 +143,12 @@ add_test(NAME CMake.ParentKeepsItsLibraries
     "-DSOURCE=${PROJECT_SOURCE_DIR}"
     "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParent.cmake)
+# A library to be installed links where that of the packages does, without an option (#438).
+add_test(NAME CMake.InstalledLibraryIsAsInThePackages
+  COMMAND ${CMAKE_COMMAND} ${nested}
+    "-DSOURCE=${PROJECT_SOURCE_DIR}"
+    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/defaults"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckDefaults.cmake)
 
 # BUILD_SHARED_LIBS as hydroid-res was asked for it before the dependencies, so one that
 # Dependencies.cmake failed to restore after pugixml shows up here (#12).
@@ -286,11 +292,17 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
       list(APPEND own_xml "-DSTATIC_LIBRARY=$<TARGET_FILE_NAME:hydroid-res>")
     endif()
   endif()
+  # Only one who asks for no position-independent code gets none.
+  set(module ON)
+  if(DEFINED CMAKE_POSITION_INDEPENDENT_CODE AND NOT CMAKE_POSITION_INDEPENDENT_CODE)
+    set(module OFF)
+  endif()
   add_test(NAME Install.IsAllAConsumerNeeds
     COMMAND ${CMAKE_COMMAND} ${nested}
       "-DBUILD=${PROJECT_BINARY_DIR}"
       "-DCONFIG=$<CONFIG>"
       "-DVERSION=${PROJECT_VERSION}"
+      "-DMODULE=${module}"
       "-DCONSUMER=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/install"
       ${own_xml}
