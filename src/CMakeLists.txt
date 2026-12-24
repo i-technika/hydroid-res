@@ -91,6 +91,19 @@ set_target_properties(hydroid-res PROPERTIES
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)
 
+# One that is to be installed links into a shared library too, and with MSVC, where Debug and
+# Release do not link with each other, one folder can have both, under names of their own (#438).
+# CMAKE_POSITION_INDEPENDENT_CODE and CMAKE_DEBUG_POSTFIX, where they are given, count instead, and a
+# parent project decides for its libraries.
+if(PROJECT_IS_TOP_LEVEL AND HYDROID_RES_INSTALL)
+  if(NOT DEFINED CMAKE_POSITION_INDEPENDENT_CODE)
+    set_target_properties(hydroid-res PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  endif()
+  if(MSVC AND NOT DEFINED CMAKE_DEBUG_POSTFIX)
+    set_target_properties(hydroid-res PROPERTIES DEBUG_POSTFIX d)
+  endif()
+endif()
+
 # The shared library's file version, and the ABI version in its soname (#13). That is major.minor
 # (libhydroid-res.so.1.0), after 1.0 too: a minor release keeps the C API's ABI, but not that of the
 # C++ API, which the same file has (#102).

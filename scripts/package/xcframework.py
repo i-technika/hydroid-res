@@ -3,9 +3,10 @@
 
     python3 scripts/package/xcframework.py [--out dist]
 
-It holds the static library for devices (arm64) and simulators (arm64 and x86_64), from iOS 13, and
-the C header as the Clang module CHydroidRes, which Swift imports. The C++ API is not in it: that of
-one compiler is not that of another.
+It holds a static framework for devices (arm64) and simulators (arm64 and x86_64), from iOS 13: the
+library, the C header as the Clang module CHydroidRes, which Swift imports, and a privacy manifest,
+which a library alone cannot have. The C++ API is not in it: that of one compiler is not that of
+another.
 
 It prints the SHA-256 that Package.swift names. Two runs need not give the same bytes, so a release
 has the very file whose SHA-256 is there.
@@ -15,22 +16,41 @@ import argparse
 import hashlib
 import os
 import pathlib
+import plistlib
+import re
 import shutil
 import subprocess
 import sys
 import zipfile
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+from package import ROOT, version
+
 NAME = "CHydroidRes"
 SLICES = {"iphoneos": ["arm64"], "iphonesimulator": ["arm64", "x86_64"]}
+PLATFORMS = {"iphoneos": "iPhoneOS", "iphonesimulator": "iPhoneSimulator"}
 MIN_IOS = "13.0"
 HEADERS = ["hydroid_res.h", "hydroid/res/Export.h", "hydroid/res/VersionNumber.h"]
-MODULE_MAP = f"""module {NAME} {{
-  header "hydroid_res.h"
-  export *
-  link "c++"
-}}
-"""
+# Every header is named, as Xcode refuses one of a framework that its module does not have.
+MODULE_MAP = "\n".join([
+    f"framework module {NAME} {{", *(f'  header "{header}"' for header in HEADERS), "  export *",
+    '  link "c++"', "}", ""
+])
+# The library asks for the size of the files it reads, by calls that Apple counts among those that
+# tell their dates. C617.1: of files in the containers of the app.
+PRIVACY = {
+    "NSPrivacyTracking": False,
+    "NSPrivacyTrackingDomains": [],
+    "NSPrivacyCollectedDataTypes": [],
+    "NSPrivacyAccessedAPITypes": [{
+        "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+        "NSPrivacyAccessedAPITypeReasons": ["C617.1"],
+    }],
+}
+# The other C functions that Apple wants a reason for, of the disk space and of the time since boot.
+OTHER_REASONS = {
+    "statfs", "statvfs", "fstatfs", "fstatvfs", "getattrlist", "fgetattrlist", "getattrlistat",
+    "getattrlistbulk", "mach_absolute_time"
+}
 
 
 def run(*command):
@@ -71,8 +91,47 @@ def build(sdk, archs):
     allowed = {MIN_IOS} if sdk == "iphoneos" else {MIN_IOS, "14.0"}
     if not minimums or not minimums <= allowed:
         sys.exit(f"{library} needs iOS {minimums}, not {MIN_IOS}")
+    # On x86_64 some have a suffix: _stat$INODE64.
+    calls = {line.strip().lstrip("_").split("$")[0]
+             for line in output("nm", "-u", "-j", "-arch", "all", library).splitlines()}
+    if "stat" not in calls or calls & OTHER_REASONS:
+        sys.exit(f"PRIVACY is not of what {library} calls: {calls & OTHER_REASONS or 'no stat'}")
     run("cmake", f"-DLIBRARY={library}", f"-DBUILD={folder}", "-P", ROOT / "tests/CheckSymbols.cmake")
     return library, prefix
+
+
+def make_framework(sdk, library, include, folder):
+    """A static framework of the library in `folder`, and its path."""
+    framework = folder / f"{NAME}.framework"
+    shutil.rmtree(framework, ignore_errors=True)
+    for header in HEADERS:
+        target = framework / "Headers" / header
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # As one header of a framework includes another. Xcode's template for a project turns on a
+        # warning of any other way, which the app would then see.
+        text = (include / header).read_text(encoding="utf-8")
+        text = re.sub(r'#include "(hydroid/[^"]+)"', rf"#include <{NAME}/\1>", text)
+        target.write_text(text, encoding="utf-8")
+    (framework / "Modules").mkdir()
+    (framework / "Modules" / "module.modulemap").write_text(MODULE_MAP, encoding="utf-8")
+    shutil.copy(library, framework / NAME)
+    (framework / "PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps(PRIVACY))
+    (framework / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleExecutable": NAME,
+        "CFBundleIdentifier": f"com.itechnika.hydroid.{NAME}",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": NAME,
+        "CFBundlePackageType": "FMWK",
+        "CFBundleShortVersionString": version(),
+        # Xcode puts the framework into the app with an empty library in place of ours. That is for
+        # the MinimumOSVersion below only where this names the platform. Else it is for the minimum
+        # of the app, and the App Store refuses one higher than MinimumOSVersion (ITMS-90208).
+        "CFBundleSupportedPlatforms": [PLATFORMS[sdk]],
+        "CFBundleVersion": version(),
+        "MinimumOSVersion": MIN_IOS,
+    }))
+    return framework
 
 
 def pack(xcframework, archive):
@@ -96,15 +155,8 @@ def main():
     command = ["xcodebuild", "-create-xcframework"]
     for sdk, archs in SLICES.items():
         library, prefix = build(sdk, archs)
-        # In a folder of the module's name, as Xcode copies the headers of every XCFramework of an
-        # app into one folder, where two module.modulemap files would be one too many.
-        headers = prefix / "xcframework-headers"
-        for header in HEADERS:
-            target = headers / NAME / header
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(prefix / "include" / header, target)
-        (headers / NAME / "module.modulemap").write_text(MODULE_MAP, encoding="utf-8")
-        command += ["-library", library, "-headers", headers]
+        framework = make_framework(sdk, library, prefix / "include", prefix / "framework")
+        command += ["-framework", framework]
     xcframework = ROOT / "build" / "xcframework" / f"{NAME}.xcframework"
     shutil.rmtree(xcframework, ignore_errors=True)
     run(*command, "-output", xcframework)

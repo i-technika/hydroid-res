@@ -119,24 +119,43 @@ add_test(NAME CMake.DependenciesStayPrivate
     "-DCONSUMER_DEFINITIONS=$<JOIN:$<TARGET_PROPERTY:hydroid-res-capi-c-test,COMPILE_DEFINITIONS>,|>"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckPrivateDeps.cmake)
 
-# A project that has targets of pugixml and expat before it adds hydroid-res keeps them as they are,
-# with their own names, and hydroid-res links those (#434).
+# What the tests below configure another project with, as this build is made: Nested.cmake. The
+# compilers and flags are of those that link hydroid-res too: the sanitizers' flags, for one.
+set(nested_cache "")
+foreach(variable IN ITEMS CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_C_FLAGS
+    CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS CMAKE_MSVC_RUNTIME_LIBRARY CMAKE_OSX_ARCHITECTURES
+    CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT CMAKE_PREFIX_PATH)
+  if(NOT "${${variable}}" STREQUAL "")
+    string(APPEND nested_cache "set(${variable} [==[${${variable}}]==] CACHE STRING \"\")\n")
+  endif()
+endforeach()
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/nested-cache.cmake "${nested_cache}")
+set(nested
+  "-DGENERATOR=${CMAKE_GENERATOR}"
+  "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+  "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+  "-DCACHE=${CMAKE_CURRENT_BINARY_DIR}/nested-cache.cmake")
+
+# A project that has a pugixml and an expat of its own before it adds hydroid-res keeps them as they
+# are, with their own names, and hydroid-res links those (#434, #442).
 add_test(NAME CMake.ParentKeepsItsLibraries
-  COMMAND ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/parent
-    -B ${CMAKE_CURRENT_BINARY_DIR}/parent -G ${CMAKE_GENERATOR}
-    -DHYDROID_RES_SOURCE=${PROJECT_SOURCE_DIR}
-    -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
-# And one that only declares expat, from its git repository, whose folders are others than those of
-# the archive that Dependencies.cmake declares.
-if(hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)
-  add_test(NAME CMake.ParentDeclaresExpatFromGit
-    COMMAND ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/parent
-      -B ${CMAKE_CURRENT_BINARY_DIR}/parent-git -G ${CMAKE_GENERATOR}
-      -DHYDROID_RES_SOURCE=${PROJECT_SOURCE_DIR}
-      -DEXPAT=${expat_SOURCE_DIR}
-      -DFETCHCONTENT_SOURCE_DIR_PUGIXML=${pugixml_SOURCE_DIR}
-      -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
-endif()
+  COMMAND ${CMAKE_COMMAND} ${nested}
+    "-DSOURCE=${PROJECT_SOURCE_DIR}"
+    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParent.cmake)
+# One that installs hydroid-res has the licenses of both (#439), and the package of a shared one
+# needs none of pugixml and expat (#440).
+add_test(NAME Install.FromAParent
+  COMMAND ${CMAKE_COMMAND} ${nested}
+    "-DSOURCE=${PROJECT_SOURCE_DIR}"
+    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent-install"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParentInstall.cmake)
+# A library to be installed links where that of the packages does, without an option (#438).
+add_test(NAME CMake.InstalledLibraryIsAsInThePackages
+  COMMAND ${CMAKE_COMMAND} ${nested}
+    "-DSOURCE=${PROJECT_SOURCE_DIR}"
+    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/defaults"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckDefaults.cmake)
 
 # BUILD_SHARED_LIBS as hydroid-res was asked for it before the dependencies, so one that
 # Dependencies.cmake failed to restore after pugixml shows up here (#12).
@@ -269,16 +288,6 @@ endif()
 # What cmake --install writes is all that a project needs which has neither the source nor the
 # build (#45): consumer/, made with find_package alone from an installed copy that was moved since.
 if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
-  # As this build is made, so that the two link: the sanitizers' flags, for one.
-  set(consumer_cache "")
-  foreach(variable IN ITEMS CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_C_FLAGS
-      CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS CMAKE_MSVC_RUNTIME_LIBRARY CMAKE_OSX_ARCHITECTURES
-      CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT CMAKE_PREFIX_PATH)
-    if(NOT "${${variable}}" STREQUAL "")
-      string(APPEND consumer_cache "set(${variable} [==[${${variable}}]==] CACHE STRING \"\")\n")
-    endif()
-  endforeach()
-  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/consumer-cache.cmake "${consumer_cache}")
   # Installed ones are those of the whole program, so it cannot have others.
   set(own_xml "")
   if(hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)
@@ -290,19 +299,33 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
       list(APPEND own_xml "-DSTATIC_LIBRARY=$<TARGET_FILE_NAME:hydroid-res>")
     endif()
   endif()
+  # Only one who asks for no position-independent code gets none.
+  set(module ON)
+  if(DEFINED CMAKE_POSITION_INDEPENDENT_CODE AND NOT CMAKE_POSITION_INDEPENDENT_CODE)
+    set(module OFF)
+  endif()
   add_test(NAME Install.IsAllAConsumerNeeds
-    COMMAND ${CMAKE_COMMAND}
+    COMMAND ${CMAKE_COMMAND} ${nested}
       "-DBUILD=${PROJECT_BINARY_DIR}"
       "-DCONFIG=$<CONFIG>"
       "-DVERSION=${PROJECT_VERSION}"
-      "-DGENERATOR=${CMAKE_GENERATOR}"
-      "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-      "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
-      "-DCACHE=${CMAKE_CURRENT_BINARY_DIR}/consumer-cache.cmake"
+      "-DMODULE=${module}"
       "-DCONSUMER=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/install"
       ${own_xml}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckInstall.cmake)
+
+  # find_package takes the versions and components it should (#441, #443), and the library that has
+  # the C runtime of the program (#437).
+  get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  add_test(NAME Install.FindPackage
+    COMMAND ${CMAKE_COMMAND} ${nested}
+      "-DBUILD=${PROJECT_BINARY_DIR}"
+      "-DCONFIG=$<CONFIG>"
+      "-DVERSION=${PROJECT_VERSION}"
+      "-DMULTI_CONFIG=${multi_config}"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/find-package"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckFindPackage.cmake)
 endif()
 
 # Config.cpp's numbers are the NDK's AConfiguration, and every value of Config.h has one (#53).
@@ -352,3 +375,9 @@ add_test(NAME CMake.SwiftPackageVersion
     -DPROJECT_VERSION=${PROJECT_VERSION}
     -DPACKAGE=${PROJECT_SOURCE_DIR}/Package.swift
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckSwiftPackage.cmake)
+# Whether its checksum is of the file to release is for scripts/package/check_release.py to say, which
+# is run before the tag. This runs it on files made up here.
+if(Python3_Interpreter_FOUND)
+  add_test(NAME Package.ReleaseIsChecked
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/check_release_test.py)
+endif()

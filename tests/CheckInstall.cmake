@@ -1,17 +1,12 @@
 # Installs the build tree BUILD, and fails unless the project CONSUMER builds and passes its tests
 # with what that wrote, moved to another folder, and nothing else (#45). All from
-# tests/CMakeLists.txt: CONFIG the configuration, VERSION the project's, GENERATOR, PLATFORM and
-# TOOLSET what the build was made with, CACHE a file of its compilers and flags, DIR a folder of
-# this test's own. Where hydroid-res holds the pugixml and expat fetched for it, PUGIXML and EXPAT
-# are the sources of others, which the consumer has as well, and STATIC_LIBRARY is the name of its
-# file if it is a static one, which must define nothing by a name of theirs (#434).
+# tests/CMakeLists.txt: CONFIG the configuration, VERSION the project's, what Nested.cmake takes,
+# DIR a folder of this test's own, MODULE whether hydroid-res is to link into a shared library.
+# Where hydroid-res holds the pugixml and expat fetched for it, PUGIXML and EXPAT are the sources
+# of others, which the consumer has as well, and STATIC_LIBRARY is the name of its file if it is a
+# static one, which must define nothing by a name of theirs (#434).
 
-function(run what)
-  execute_process(COMMAND ${ARGN} RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
-  if(NOT result EQUAL 0)
-    message(FATAL_ERROR "${what} failed (${result}):\n${out}")
-  endif()
-endfunction()
+include(${CMAKE_CURRENT_LIST_DIR}/Nested.cmake)
 
 file(REMOVE_RECURSE ${DIR})
 run("cmake --install"
@@ -53,16 +48,10 @@ foreach(script IN LISTS scripts)
   endforeach()
 endforeach()
 
-set(generator -G ${GENERATOR})
-if(PLATFORM)
-  list(APPEND generator -A ${PLATFORM})
-endif()
-if(TOOLSET)
-  list(APPEND generator -T ${TOOLSET})
-endif()
 run("Configuring the consumer"
   ${CMAKE_COMMAND} -S ${CONSUMER} -B ${DIR}/build ${generator} -C ${CACHE}
     -Dhydroid-res_ROOT=${DIR}/prefix -DHYDROID_RES_VERSION=${VERSION}
+    -DCONSUMER_MODULE=${MODULE}
     -DCONSUMER_PUGIXML=${PUGIXML} -DCONSUMER_EXPAT=${EXPAT})
 file(STRINGS ${DIR}/build/CMakeCache.txt found REGEX "^hydroid-res_DIR:")
 string(FIND "${found}" "${DIR}/prefix/" at)
@@ -72,5 +61,5 @@ endif()
 run("Building the consumer" ${CMAKE_COMMAND} --build ${DIR}/build --config "${CONFIG}")
 run("Running the consumer"
   ${CMAKE_CTEST_COMMAND} --test-dir ${DIR}/build -C "${CONFIG}" --output-on-failure
-    --no-tests=error)
+    --no-tests=error --timeout 120)
 file(REMOVE_RECURSE ${DIR})
