@@ -110,13 +110,33 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
 endif()
 
 # pugixml and expat are implementation details of hydroid::res, so its consumers must not see
-# them (#10).
+# them (#10), nor the names they are compiled with (#434): the C test links hydroid::res alone.
 add_test(NAME CMake.DependenciesStayPrivate
   COMMAND ${CMAKE_COMMAND}
     "-DCONSUMER_INCLUDES=$<JOIN:$<TARGET_PROPERTY:hydroid-res,INTERFACE_INCLUDE_DIRECTORIES>,|>"
     "-DPUGIXML_INCLUDES=$<JOIN:$<TARGET_PROPERTY:pugixml::pugixml,INTERFACE_INCLUDE_DIRECTORIES>,|>"
     "-DEXPAT_INCLUDES=$<JOIN:$<TARGET_PROPERTY:expat::expat,INTERFACE_INCLUDE_DIRECTORIES>,|>"
+    "-DCONSUMER_DEFINITIONS=$<JOIN:$<TARGET_PROPERTY:hydroid-res-capi-c-test,COMPILE_DEFINITIONS>,|>"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckPrivateDeps.cmake)
+
+# A project that has targets of pugixml and expat before it adds hydroid-res keeps them as they are,
+# with their own names, and hydroid-res links those (#434).
+add_test(NAME CMake.ParentKeepsItsLibraries
+  COMMAND ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/parent
+    -B ${CMAKE_CURRENT_BINARY_DIR}/parent -G ${CMAKE_GENERATOR}
+    -DHYDROID_RES_SOURCE=${PROJECT_SOURCE_DIR}
+    -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
+# And one that only declares expat, from its git repository, whose folders are others than those of
+# the archive that Dependencies.cmake declares.
+if(hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)
+  add_test(NAME CMake.ParentDeclaresExpatFromGit
+    COMMAND ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/parent
+      -B ${CMAKE_CURRENT_BINARY_DIR}/parent-git -G ${CMAKE_GENERATOR}
+      -DHYDROID_RES_SOURCE=${PROJECT_SOURCE_DIR}
+      -DEXPAT=${expat_SOURCE_DIR}
+      -DFETCHCONTENT_SOURCE_DIR_PUGIXML=${pugixml_SOURCE_DIR}
+      -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
+endif()
 
 # BUILD_SHARED_LIBS as hydroid-res was asked for it before the dependencies, so one that
 # Dependencies.cmake failed to restore after pugixml shows up here (#12).
@@ -259,6 +279,17 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
     endif()
   endforeach()
   file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/consumer-cache.cmake "${consumer_cache}")
+  # Installed ones are those of the whole program, so it cannot have others.
+  set(own_xml "")
+  if(hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)
+    set(own_xml
+      "-DPUGIXML=${other_pugixml_SOURCE_DIR}"
+      "-DEXPAT=${other_expat_SOURCE_DIR}")
+    get_target_property(type hydroid-res TYPE)
+    if(type STREQUAL "STATIC_LIBRARY")
+      list(APPEND own_xml "-DSTATIC_LIBRARY=$<TARGET_FILE_NAME:hydroid-res>")
+    endif()
+  endif()
   add_test(NAME Install.IsAllAConsumerNeeds
     COMMAND ${CMAKE_COMMAND}
       "-DBUILD=${PROJECT_BINARY_DIR}"
@@ -270,6 +301,7 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
       "-DCACHE=${CMAKE_CURRENT_BINARY_DIR}/consumer-cache.cmake"
       "-DCONSUMER=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/install"
+      ${own_xml}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckInstall.cmake)
 endif()
 
