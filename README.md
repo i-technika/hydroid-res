@@ -210,7 +210,9 @@ From 1.0, and until 2.0:
     (`kEmulatedSdkVersion` and `kEmulatedMinorVersion`), its rules and its tables of languages and
     plurals included, and a minor release may follow a later one: 1.0 follows Android 37.0, and 1.1
     follows 37.2. A device that gives no version (`sdk_version` and `minor_version` both 0) is of it
-    too; one that gives 37 alone is of 37.0 in both.
+    too; one that gives 37 alone is of 37.0 in both. The configuration read back
+    (`hydroid_res_resources_configuration`, `Resources::configuration`) has both numbers, 37 and 2
+    in 1.1: to give it another version, or none, set both.
 - **`.hrt` files** are of one format, which only a minor release changes. They are then compiled
   again; a file of another format does not load, and says so. That of an app that names something of
   `@android:` is also compiled again when the `framework.hrt` it was compiled with changes, as from

@@ -346,9 +346,10 @@ HYDROID_RES_API int hydroid_res_resources_set_configuration(
     const char* HYDROID_RES_NONNULL const* HYDROID_RES_NULLABLE locales, size_t locale_count);
 
 /* The configuration the values are picked for, into `out`: the device's as
- * hydroid_res_resources_set_configuration made it, with the locale it chose. 1 if it did; -1 if
- * there was no memory to take in what the table has changed, which the first call after a change
- * does, and `out` is left as it was. */
+ * hydroid_res_resources_set_configuration made it, with the locale it chose, and with a version
+ * where that had none: to give it another, set minor_version as well as sdk_version. 1 if it did;
+ * -1 if there was no memory to take in what the table has changed, which the first call after a
+ * change does, and `out` is left as it was. */
 HYDROID_RES_API int hydroid_res_resources_configuration(const hydroid_res_resources* resources,
                                                         hydroid_res_config* out);
 
