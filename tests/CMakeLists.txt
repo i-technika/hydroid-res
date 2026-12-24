@@ -308,6 +308,7 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
   add_test(NAME Install.IsAllAConsumerNeeds
     COMMAND ${CMAKE_COMMAND} ${nested}
       "-DBUILD=${PROJECT_BINARY_DIR}"
+      "-DTOP_BUILD=${CMAKE_BINARY_DIR}"
       "-DCONFIG=$<CONFIG>"
       "-DVERSION=${PROJECT_VERSION}"
       "-DMODULE=${module}"

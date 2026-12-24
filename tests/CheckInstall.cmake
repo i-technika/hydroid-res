@@ -1,16 +1,17 @@
 # Installs the build tree BUILD, and fails unless the project CONSUMER builds and passes its tests
 # with what that wrote, moved to another folder, and nothing else (#45). All from
-# tests/CMakeLists.txt: CONFIG the configuration, VERSION the project's, what Nested.cmake takes,
-# DIR a folder of this test's own, MODULE whether hydroid-res is to link into a shared library.
-# Where hydroid-res holds the pugixml and expat fetched for it, PUGIXML and EXPAT are the sources
-# of others, which the consumer has as well, and STATIC_LIBRARY is the name of its file if it is a
-# static one, which must define nothing by a name of theirs (#434).
+# tests/CMakeLists.txt: TOP_BUILD the build tree that BUILD is in, which is another where a parent
+# project adds this one (#459), CONFIG the configuration, VERSION the project's, what Nested.cmake
+# takes, DIR a folder of this test's own, MODULE whether hydroid-res is to link into a shared
+# library. Where hydroid-res holds the pugixml and expat fetched for it, PUGIXML and EXPAT are the
+# sources of others, which the consumer has as well, and STATIC_LIBRARY is the name of its file if
+# it is a static one, which must define nothing by a name of theirs (#434).
 
 include(${CMAKE_CURRENT_LIST_DIR}/Nested.cmake)
 
 file(REMOVE_RECURSE ${DIR})
 run("cmake --install"
-  ${CMAKE_COMMAND} --install ${BUILD} --config "${CONFIG}" --prefix ${DIR}/made)
+  ${CMAKE_COMMAND} --install ${BUILD} ${install_config} --prefix ${DIR}/made)
 file(RENAME ${DIR}/made ${DIR}/prefix)
 
 # hydroid-res and hydroid-rc alone, nothing of a dependency.
@@ -32,7 +33,7 @@ if(STATIC_LIBRARY)
     message(FATAL_ERROR "cmake --install wrote no ${STATIC_LIBRARY}, but ${files}")
   endif()
   run("Checking the symbols of ${STATIC_LIBRARY}"
-    ${CMAKE_COMMAND} -DLIBRARY=${library} -DBUILD=${BUILD}
+    ${CMAKE_COMMAND} -DLIBRARY=${library} -DBUILD=${TOP_BUILD}
       -P ${CMAKE_CURRENT_LIST_DIR}/CheckSymbols.cmake)
 endif()
 

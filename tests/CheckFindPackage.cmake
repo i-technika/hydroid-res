@@ -17,7 +17,7 @@ endfunction()
 
 file(REMOVE_RECURSE ${DIR})
 run("cmake --install"
-  ${CMAKE_COMMAND} --install ${BUILD} --config "${CONFIG}" --prefix ${DIR}/prefix)
+  ${CMAKE_COMMAND} --install ${BUILD} ${install_config} --prefix ${DIR}/prefix)
 file(GLOB_RECURSE package ${DIR}/prefix/hydroid-res-config.cmake)
 get_filename_component(package ${package} DIRECTORY)
 
