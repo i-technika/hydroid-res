@@ -10,7 +10,8 @@ if(TOOLSET)
   list(APPEND generator -T ${TOOLSET})
 endif()
 
-# For cmake --install, which refuses an empty one: that of a build with no CMAKE_BUILD_TYPE (#459).
+# For cmake --install and --build, which refuse an empty one: that of a build with no
+# CMAKE_BUILD_TYPE (#459).
 set(install_config "")
 if(NOT "${CONFIG}" STREQUAL "")
   set(install_config --config ${CONFIG})

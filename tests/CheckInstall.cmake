@@ -59,7 +59,7 @@ string(FIND "${found}" "${DIR}/prefix/" at)
 if(at EQUAL -1)
   message(FATAL_ERROR "The consumer found another hydroid-res: ${found}")
 endif()
-run("Building the consumer" ${CMAKE_COMMAND} --build ${DIR}/build --config "${CONFIG}")
+run("Building the consumer" ${CMAKE_COMMAND} --build ${DIR}/build ${install_config})
 run("Running the consumer"
   ${CMAKE_CTEST_COMMAND} --test-dir ${DIR}/build -C "${CONFIG}" --output-on-failure
     --no-tests=error --timeout 120)
