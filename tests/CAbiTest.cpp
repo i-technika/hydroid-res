@@ -51,7 +51,9 @@ constexpr bool kLaidOut =
 // compiled with that gives those as its size, and 20 to 23 of the 24 are padding with anything in
 // them, so an option that comes later starts at 24 or after: its line is an ABI_OPTION. One that
 // comes after others starts where the struct ended before it (readOptions in
-// src/capi/hydroid_res.cpp).
+// src/capi/hydroid_res.cpp). The first to come is thus of a type as large as a pointer, as size_t
+// or intptr_t: one of 4 bytes would be at 20, no field is put there to fill that, and before one of
+// 8 bytes, as int64_t, some 32-bit targets have padding.
 static_assert(sizeof(hydroid_res_load_options) >= (k64Bit ? 24 : 12),
               "hydroid_res_load_options is smaller than that of 1.0");
 #define ABI_OPTION(field, type, offset)                     \
@@ -366,8 +368,13 @@ TEST(CAbi, HasALineForAll) {
       for (const std::smatch& value : values) expectLine("ABI_VALUE(" + value.str() + ",");
       continue;
     }
+    ASSERT_EQ(body.find('('), std::string::npos)
+        << name << " has a function pointer: give its type a name, with a typedef";
     const std::vector<std::smatch> fields = matches(body, std::regex("(\\w+)(\\[\\w+\\])?[,;]"));
     EXPECT_FALSE(fields.empty()) << name;
+    // One ends at each comma and semicolon, so none was passed over.
+    EXPECT_EQ(fields.size(), matches(body, std::regex("[,;]")).size())
+        << name << " has a field whose name this test does not find";
     for (size_t i = 0; i < fields.size(); i++) {
       // The three options of 1.0, and those that came later.
       const std::string line = grows && i >= 3 ? "ABI_OPTION(" : "ABI_FIELD(" + name + ",";
