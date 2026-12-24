@@ -7,7 +7,7 @@
       "condition": {
         "requestedLocales": "cy-GB,fil-PH",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "fil-PH,cy-GB",
           "mcc": 310,

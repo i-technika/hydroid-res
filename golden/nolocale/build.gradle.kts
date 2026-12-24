@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "com.itechnika.hydroid.golden.nolocale"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "com.itechnika.hydroid.golden.nolocale"

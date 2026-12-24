@@ -19,7 +19,7 @@ internal fun conditionJson(res: Resources, asked: Configuration): JSONObject {
         put("screenWidthDp", used.screenWidthDp)
         put("screenHeightDp", used.screenHeightDp)
         put("sdkInt", android.os.Build.VERSION.SDK_INT)
-        // major * 100000 + minor, so 37.0 and 37.1 differ; only there from API 36.
+        // major * 100000 + minor, so 37.0 and 37.2 differ; only there from API 36.
         if (android.os.Build.VERSION.SDK_INT >= 36) {
             put("sdkIntFull", android.os.Build.VERSION.SDK_INT_FULL)
         }

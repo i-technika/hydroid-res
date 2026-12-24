@@ -107,6 +107,8 @@ android:color/system_error_dark
 android:color/system_error_dim_dark
 android:color/system_error_dim_light
 android:color/system_error_light
+android:color/system_gen_widget_dark
+android:color/system_gen_widget_light
 android:color/system_inverse_on_surface_dark
 android:color/system_inverse_on_surface_light
 android:color/system_inverse_primary_dark
@@ -282,6 +284,8 @@ android:color/system_surface_effect_2_dark
 android:color/system_surface_effect_2_light
 android:color/system_surface_effect_3_dark
 android:color/system_surface_effect_3_light
+android:color/system_surface_effect_4_dark
+android:color/system_surface_effect_4_light
 android:color/system_surface_light
 android:color/system_surface_tint_dark
 android:color/system_surface_tint_light

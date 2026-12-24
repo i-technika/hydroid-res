@@ -7,7 +7,7 @@
       "condition": {
         "requestedLocales": "cy-GB,ja-JP",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "ja-JP,cy-GB",
           "mcc": 310,
@@ -45,7 +45,7 @@
       "condition": {
         "requestedLocales": "cy-GB,ja-JP",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "ja-JP,cy-GB",
           "mcc": 310,
@@ -83,7 +83,7 @@
       "condition": {
         "requestedLocales": "ga-IE,ko-KR,ja-JP",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "ko-KR,ga-IE,ja-JP",
           "mcc": 310,
