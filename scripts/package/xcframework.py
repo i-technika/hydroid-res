@@ -71,6 +71,7 @@ def build(sdk, archs):
     allowed = {MIN_IOS} if sdk == "iphoneos" else {MIN_IOS, "14.0"}
     if not minimums or not minimums <= allowed:
         sys.exit(f"{library} needs iOS {minimums}, not {MIN_IOS}")
+    run("cmake", f"-DLIBRARY={library}", f"-DBUILD={folder}", "-P", ROOT / "tests/CheckSymbols.cmake")
     return library, prefix
 
 
