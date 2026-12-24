@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.App" parent="@android:style/Theme.Material.Light">
-        <item name="android:windowIcon">@android:drawable/ic_dialog_alert</item>
+        <item name="android:alertDialogIcon">@android:drawable/ic_dialog_alert</item>
     </style>
 </resources>

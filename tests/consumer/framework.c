@@ -30,9 +30,9 @@ static int check(const hydroid_res_table* table, hydroid_res_theme* theme, const
     fprintf(stderr, "colorBackground is not #FAFAFA\n");
     return 0;
   }
-  if (!value_of(table, theme, "android:attr/windowIcon", &value)) return 0;
+  if (!value_of(table, theme, "android:attr/alertDialogIcon", &value)) return 0;
   if (value.kind != HYDROID_RES_VALUE_FILE) {
-    fprintf(stderr, "windowIcon is not a file\n");
+    fprintf(stderr, "alertDialogIcon is not a file\n");
     return 0;
   }
   snprintf(path, sizeof path, "%s/files/%s", folder, value.string);
