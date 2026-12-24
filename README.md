@@ -171,15 +171,17 @@ From 1.0, and until 2.0:
   - What follows the `.hrt` format may change: the types of `Packed.h`, the number `Value::index()`
     gives, `FileRef::xmlTree`, `Package::xmlTrees`, the lists of `XmlTree`, `TypeTable::byName` and
     the type `toHrt` returns. So may `Theme::Impl`. This stays:
-    - A list has `size()`, `[]` and range-based `for`.
+    - A list has `size()`, `[]`, `at()` and range-based `for`.
+    - An item that may be missing, as of a plurals, is tested with `if (item)` and read as `*item`.
     - A text is read as a `std::string_view`, and `Candidate::config` as a `const Config&`.
     - `package.strings[value.index()]` is the string of a value, and so for the other kinds. An XML
       file is read with `XmlNode`.
 - **Both APIs** may get functions, types and enum values (a `switch` has a `default`), and change:
   - Texts for people: errors (`hydroid_res_table_error`, `Diagnostic::message`), `dump`, `describe`,
     `operator<<` and what `hydroid-rc` prints.
-  - The version of a device that gives none (`sdk_version` 0), and what is picked for it. It is
-    `kEmulatedSdkVersion`, the Android release that hydroid-res follows.
+  - What Android itself changes. The answers are those of the release that hydroid-res follows
+    (`kEmulatedSdkVersion`), its rules and its tables of languages and plurals included, and a minor
+    release may follow a later one. A device that gives no version (`sdk_version` 0) is of it too.
 - **`.hrt` files** are of one format, which only a minor release changes. They are then compiled
   again; a file of another format does not load, and says so.
 
