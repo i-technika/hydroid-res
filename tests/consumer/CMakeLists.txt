@@ -32,6 +32,26 @@ foreach(program IN ITEMS consumer-cpp consumer-c)
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:hydroid::res>")
 endforeach()
 
+# The same for a res/ folder that names resources of the framework: it is compiled with the
+# framework.hrt of a release, unpacked, which is loaded before it (README.md, "Using a package").
+set(CONSUMER_FRAMEWORK "" CACHE PATH "The unpacked framework.zip of the consumer-framework program")
+if(CONSUMER_FRAMEWORK)
+  set(themes ${CMAKE_CURRENT_SOURCE_DIR}/framework-res/values/themes.xml)
+  add_custom_command(OUTPUT themed.hrt
+    COMMAND hydroid::rc compile ${CMAKE_CURRENT_SOURCE_DIR}/framework-res -o themed.hrt
+      --framework ${CONSUMER_FRAMEWORK}/framework.hrt com.example
+    DEPENDS ${themes} ${CONSUMER_FRAMEWORK}/framework.hrt hydroid::rc
+    VERBATIM)
+  add_custom_target(themed-hrt DEPENDS themed.hrt)
+  add_executable(consumer-framework framework.c)
+  target_link_libraries(consumer-framework PRIVATE hydroid::res)
+  add_dependencies(consumer-framework themed-hrt)
+  add_test(NAME consumer-framework
+    COMMAND consumer-framework ${CONSUMER_FRAMEWORK} ${CMAKE_CURRENT_BINARY_DIR}/themed.hrt)
+  set_tests_properties(consumer-framework PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:hydroid::res>")
+endif()
+
 # A shared library that holds a static hydroid-res, which links only where that is made for it, as the
 # packages are.
 option(CONSUMER_MODULE "Also link hydroid::res into a shared library" OFF)

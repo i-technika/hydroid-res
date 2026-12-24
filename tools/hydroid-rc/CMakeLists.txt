@@ -1,4 +1,5 @@
 add_executable(hydroid-rc main.cpp)
+add_executable(hydroid::rc ALIAS hydroid-rc)
 target_link_libraries(hydroid-rc PRIVATE hydroid::res)
 # For core/PackageImage.h, what a .hrt file has that the library tells in no header of its own, and
 # core/FullPath.h.

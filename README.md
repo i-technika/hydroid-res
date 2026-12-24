@@ -138,26 +138,34 @@ add_custom_target(app-hrt DEPENDS app.hrt)
 add_dependencies(app app-hrt)
 ```
 
+A `res/` folder that names resources of the framework (`@android:`, `?android:`) is compiled with
+the `framework.hrt` of `hydroid-res-<version>-framework.zip`, unpacked: give the command
+`--framework <folder>/framework.hrt`, and add that file to its `DEPENDS`. The app loads
+`framework.hrt` before `app.hrt` when it runs, so it ships it too, and `files/` where it opens the
+images, fonts or raw files of the framework.
+
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
 which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
 `1.0...<1.1` those of 1.0 alone. A program of C alone needs `CXX` among its project's languages too,
 as the library links the C++ runtime. `tests/consumer/` is such a project. The library in the
 packages is static; for a shared one, or another compiler, C++ library or C runtime, install a build
 of your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
-`hydroid::res` too. As the packages, one of your own links into a shared library as well, and with
-MSVC its Debug library is `hydroid-resd`, so one folder can have Debug and Release, unless
-`CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POSTFIX` says otherwise.
+`hydroid::res` too, and `hydroid::rc` with `HYDROID_RES_BUILD_TOOLS` on. As the packages, one of
+your own links into a shared library as well, and with MSVC its Debug library is `hydroid-resd`, so
+one folder can have Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or
+`CMAKE_DEBUG_POSTFIX` says otherwise.
 
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
 `import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
-`#import <CHydroidRes/hydroid_res.h>`. Of the C++ API there is nothing in it. The library asks for
-the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs of file
-timestamps. The framework's own privacy manifest gives the reason, `C617.1`, for files in the app's
-container, so the app need not. It is static: the code is in the app's executable, and what Xcode
-puts into the app's `Frameworks/` is the manifest, with an empty library beside it. An app that
-takes the XCFramework without the package sets it to "Embed & Sign", as the manifest is left out
-otherwise. It is left out too where only an app extension uses the package: add the package to the
-app's target as well.
+`#import <CHydroidRes/hydroid_res.h>`. Of the C++ API there is nothing in it, nor `hydroid-rc`: that
+of the macOS package makes the `.hrt` files of the app, on the Mac that builds it. The library asks
+for the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs of
+file timestamps. The framework's own privacy manifest gives the reason, `C617.1`, for files in the
+app's container, so the app need not. It is static: the code is in the app's executable, and what
+Xcode puts into the app's `Frameworks/` is the manifest, with an empty library beside it. An app
+that takes the XCFramework without the package sets it to "Embed & Sign", as the manifest is left
+out otherwise. It is left out too where only an app extension uses the package: add the package to
+the app's target as well.
 
 **Neither.** Put `include/` on the include path and link the library. On Linux that is
 `libhydroid-res.a -lstdc++ -lm`, in this order, and on macOS `libhydroid-res.a -lc++`. On Windows it
@@ -165,7 +173,8 @@ is `hydroid-res.lib` for `/MD` and `hydroid-resd.lib` for `/MDd`. The C++ header
 MSVC, `/std:c++17` or later.
 
 An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
-has, and one that ships the framework's resources their `NOTICE`.
+with the library has, and one that ships the framework's resources the `NOTICE` in
+`hydroid-res-<version>-framework.zip`.
 
 ## Compatibility
 
