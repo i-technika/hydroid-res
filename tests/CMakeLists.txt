@@ -126,6 +126,17 @@ add_test(NAME CMake.ParentKeepsItsLibraries
     -B ${CMAKE_CURRENT_BINARY_DIR}/parent -G ${CMAKE_GENERATOR}
     -DHYDROID_RES_SOURCE=${PROJECT_SOURCE_DIR}
     -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
+# And one that only declares expat, from its git repository, whose folders are others than those of
+# the archive that Dependencies.cmake declares.
+if(hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)
+  add_test(NAME CMake.ParentDeclaresExpatFromGit
+    COMMAND ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/parent
+      -B ${CMAKE_CURRENT_BINARY_DIR}/parent-git -G ${CMAKE_GENERATOR}
+      -DHYDROID_RES_SOURCE=${PROJECT_SOURCE_DIR}
+      -DEXPAT=${expat_SOURCE_DIR}
+      -DFETCHCONTENT_SOURCE_DIR_PUGIXML=${pugixml_SOURCE_DIR}
+      -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
+endif()
 
 # BUILD_SHARED_LIBS as hydroid-res was asked for it before the dependencies, so one that
 # Dependencies.cmake failed to restore after pugixml shows up here (#12).

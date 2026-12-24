@@ -62,7 +62,9 @@ two that hydroid-res fetches are compiled with `hydroid_res_` before their names
 link a pugixml and an expat of its own too, in any order. In a project that adds the source of
 hydroid-res, what links the targets fetched for it, `pugixml::pugixml` and `expat::expat`, is
 compiled with those names as well. Targets of these names that the project made before are left as
-they are, and hydroid-res links them.
+they are, and hydroid-res links them. Code of the project that uses the fetched pugixml or expat
+must link its target, also where it only declares a name (`namespace pugi { class xml_node; }`),
+unless the project makes its own target first, which keeps the usual names.
 [Using a package](#using-a-package) says how a project finds them. With
 `HYDROID_RES_USE_SYSTEM_DEPS`, a static library does not have them, and the CMake package looks for
 the installed ones. The test `Install.IsAllAConsumerNeeds` builds `tests/consumer/` with such a

@@ -95,9 +95,14 @@ else()
     # Which a shared hydroid-res needs to link it in, and expat, unlike pugixml, does not set.
     set_target_properties(expat PROPERTIES POSITION_INDEPENDENT_CODE ON)
     # The functions of expat.h, each declared at the start of a line or after an XMLPARSEAPI(type),
-    # and the type XML_Parser points to, which C++ puts into the names of templates.
-    file(STRINGS ${expat_SOURCE_DIR}/lib/expat.h declarations
+    # and the type XML_Parser points to, which C++ puts into the names of templates. Not in
+    # expat_SOURCE_DIR, as expat's git repository, which a parent project may declare, has it deeper.
+    get_target_property(source expat SOURCE_DIR)
+    file(STRINGS ${source}/lib/expat.h declarations
       REGEX "^(XMLPARSEAPI\\([^)]*\\) )?XML_[A-Z][a-z][A-Za-z_]*\\(")
+    if(NOT declarations)
+      message(FATAL_ERROR "No function to rename is found in ${source}/lib/expat.h")
+    endif()
     target_compile_definitions(expat PUBLIC XML_ParserStruct=hydroid_res_XML_ParserStruct)
     foreach(declaration IN LISTS declarations)
       string(REGEX MATCH "(XML_[A-Z][a-z][A-Za-z_]*)\\(" name "${declaration}")
