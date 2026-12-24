@@ -207,10 +207,14 @@ From 1.0, and until 2.0:
   - Texts for people: errors (`hydroid_res_table_error`, `Diagnostic::message`), `dump`, `describe`,
     `operator<<` and what `hydroid-rc` prints.
   - What Android itself changes. The answers are those of the release that hydroid-res follows
-    (`kEmulatedSdkVersion`), its rules and its tables of languages and plurals included, and a minor
-    release may follow a later one. A device that gives no version (`sdk_version` 0) is of it too.
+    (`kEmulatedSdkVersion` and `kEmulatedMinorVersion`), its rules and its tables of languages and
+    plurals included, and a minor release may follow a later one: 1.0 follows Android 37.0, and 1.1
+    follows 37.2. A device that gives no version (`sdk_version` and `minor_version` both 0) is of it
+    too; one that gives 37 alone is of 37.0 in both.
 - **`.hrt` files** are of one format, which only a minor release changes. They are then compiled
-  again; a file of another format does not load, and says so.
+  again; a file of another format does not load, and says so. An app's is also compiled again when
+  the `framework.hrt` it was compiled with changes, as from 1.0 to 1.1: with another one it does not
+  load, and says so ([Compiled tables](#compiled-tables)).
 
 The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
 too. A DLL's name has none, so what uses one through the C++ API should compare
@@ -245,9 +249,9 @@ the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool
 
 ## Golden data
 
-All of it comes from one API level, `kEmulatedSdkVersion` in `include/hydroid/res/Version.h`
-(37): the emulator, the golden app's `compileSdk` and `targetSdk`, the build-tools and platform
-the aapt2 scripts pin, the AOSP release and commit `golden/aosp` lists the framework folders of,
+All of it comes from one API level, `kEmulatedSdkVersion` and `kEmulatedMinorVersion` in
+`include/hydroid/res/Version.h` (37.2): the emulator, the golden app's `compileSdk` and `targetSdk`
+(37, as it has no minor version), the build-tools and platform the aapt2 scripts pin, the AOSP release and commit `golden/aosp` lists the framework folders of,
 and the same release and commit `scripts/gen_locale_data.py` pins for the matching code, the
 locale tables, the table of the characters of resource names (`scripts/gen_xid_tables.py`) and
 `framework/`. `SdkBaseline` tests fail when one of them moves without the rest, or when the aapt2
@@ -298,7 +302,7 @@ value it leads to on the device:
 hydroid-rc pick golden/app/src/main/res ko-rKR-land-night-xhdpi --locales ko-KR com.itechnika.hydroid.golden --framework framework/res --resolve
 ```
 
-A device whose qualifiers name no version is of `kEmulatedSdkVersion`, not the one `parseConfig`
+A device whose qualifiers name no version is of 37.2, that of `Version.h`, not the one `parseConfig`
 raises them to (night is night-v8), and one whose qualifiers name a version is of that one, even
 below it (night-v4 is of API 4, where values-night/ is not picked).
 `HydroidRc.PicksWhatAndroidPicked` checks it against three conditions of `golden/data`, two of

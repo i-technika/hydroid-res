@@ -33,6 +33,21 @@ const std::string kRelease =
 // The name of any such branch, of a first release too.
 const std::string kAnyRelease = R"(android\d+(?:-qpr\d+)?-release)";
 
+// Wants each object in `json` that has an sdkInt, however deep, to be of the level, and returns how
+// many there are.
+int checkConditions(const nlohmann::json& json, const std::string& file) {
+  int conditions = 0;
+  if (json.is_object() && json.contains("sdkInt")) {
+    ++conditions;
+    EXPECT_EQ(json.at("sdkInt").get<int>(), kEmulatedSdkVersion) << file;
+    EXPECT_EQ(json.at("sdkIntFull").get<int>(), kSdkIntFull) << file;
+  }
+  if (json.is_structured()) {
+    for (const nlohmann::json& child : json) conditions += checkConditions(child, file);
+  }
+  return conditions;
+}
+
 TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
   int conditions = 0;
   forEachGoldenCondition([&](const std::string& condition, const nlohmann::json& golden) {
@@ -61,14 +76,18 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
     EXPECT_GT(steps, 0) << "no golden JSON in " << dir;
   }
 
-  // And the app of colors, fonts and plurals (#100).
-  for (const char* name : {"default.json", "night.json"}) {
-    std::ifstream in(std::filesystem::path(HYDROID_GOLDEN_TREES_DIR) / name);
-    ASSERT_TRUE(in) << name;
-    const nlohmann::json golden = nlohmann::json::parse(in);
-    const nlohmann::json& c = golden.at("condition");
-    EXPECT_EQ(c.at("sdkInt").get<int>(), kEmulatedSdkVersion) << name;
-    EXPECT_EQ(c.at("sdkIntFull").get<int>(), kSdkIntFull) << name;
+  // And every condition in the files of the app of styles (#99), and of that of colors, fonts and
+  // plurals (#100).
+  for (const char* dir : {HYDROID_GOLDEN_STYLES_DIR, HYDROID_GOLDEN_TREES_DIR}) {
+    int files = 0;
+    for (const auto& file : std::filesystem::directory_iterator(dir)) {
+      if (file.path().extension() != ".json") continue;
+      ++files;
+      std::ifstream in(file.path());
+      EXPECT_GT(checkConditions(nlohmann::json::parse(in), file.path().string()), 0)
+          << "no condition in " << file.path();
+    }
+    EXPECT_GT(files, 0) << "no golden JSON in " << dir;
   }
 }
 
@@ -278,19 +297,40 @@ TEST(SdkBaseline, PluralRulesComeFromScriptPins) {
   expectMadeFromScriptPins(HYDROID_PLURAL_TABLES, HYDROID_PLURAL_SCRIPT);
 }
 
+// README.md and the design say which emulator the dumps are of, as "API 37.2 emulator".
+TEST(SdkBaseline, DocsNameEmulatedLevel) {
+  const std::regex emulator(R"(API\s+(\d+(?:\.\d+)?)\s+emulator)");
+  for (const char* relative : {"README.md", "docs/design-and-roadmap.md"}) {
+    const std::string path = std::string(HYDROID_SOURCE_DIR) + "/" + relative;
+    std::ifstream in(path);
+    ASSERT_TRUE(in) << "cannot open " << path;
+    std::stringstream file;
+    file << in.rdbuf();
+    const std::string text = file.str();
+    int named = 0;
+    for (std::sregex_iterator m(text.begin(), text.end(), emulator), end; m != end; ++m) {
+      ++named;
+      EXPECT_EQ((*m)[1].str(), kLevel + "." + kMinor) << path << ": " << m->str();
+    }
+    EXPECT_NE(named, 0) << path << " does not name the emulator";
+  }
+}
+
 // The port itself is not read, only what each file says it was ported from: the code ported from
-// AOSP (ConfigMatch.cpp, LocaleData.h, ConfigParser.cpp, Xid.h) and the tests ported with it name
-// the release of BRANCH, as do README.md, that of framework/ and Version.h, and any other release
-// of AOSP they name is held to it too. Raising BRANCH without them fails here (#215), so that a new
-// release is not taken without looking at the code that says it follows the old one.
+// AOSP (ConfigMatch.cpp, LocaleData.h, ConfigParser.cpp, Xid.h, Cam16.cpp) and the tests ported
+// with it name the release of BRANCH, as do README.md, that of framework/, the script that makes
+// framework/, the design and Version.h, and any other release of AOSP they name is held to it too.
+// Raising BRANCH without them fails here (#215), so that a new release is not taken without looking
+// at the code that says it follows the old one.
 TEST(SdkBaseline, PortNamesScriptRelease) {
   std::string branch;
   ASSERT_NO_FATAL_FAILURE(readScriptPin(HYDROID_LOCALE_SCRIPT, "BRANCH", &branch));
   const std::regex release(kAnyRelease);
-  for (const char* relative :
-       {"src/core/ConfigMatch.cpp", "src/core/LocaleData.h", "src/core/ConfigParser.cpp",
-        "src/core/Xid.h", "tests/ConfigMatchTest.cpp", "tests/ConfigParserTest.cpp", "README.md",
-        "framework/README.md", "include/hydroid/res/Version.h"}) {
+  for (const char* relative : {"src/core/ConfigMatch.cpp", "src/core/LocaleData.h",
+                               "src/core/ConfigParser.cpp", "src/core/Xid.h", "src/core/Cam16.cpp",
+                               "tests/ConfigMatchTest.cpp", "tests/ConfigParserTest.cpp",
+                               "README.md", "framework/README.md", "scripts/get_framework.py",
+                               "docs/design-and-roadmap.md", "include/hydroid/res/Version.h"}) {
     const std::string path = std::string(HYDROID_SOURCE_DIR) + "/" + relative;
     std::ifstream in(path);
     ASSERT_TRUE(in) << "cannot open " << path;

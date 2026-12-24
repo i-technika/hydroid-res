@@ -7,10 +7,10 @@ scripts/gen_locale_data.py, the commit of android17-qpr2-release that golden/aos
 of and the matching code was ported from. Raise it with those, then run this again.
 
 Two files are not in it, but made here: values/colors_dynamic.xml and values-night/colors_dynamic.xml.
-AOSP had them until android17-release, and its build makes them since, with the
+AOSP had them until Android 37.0, and its build makes them since, with the
 monet_dynamiccolors_generator of frameworks/libs/systemui (core/res/Android.bp), which needs that
 build. Each color of them only names one of values/colors.xml, so its names give them all
-(dynamic_colors). For android17-release, that makes the colors of the two files it had, in their
+(dynamic_colors). For Android 37.0, that makes the colors of the two files it had, in their
 order. gen_aapt2_table.py checks them against android.jar.
 
 Usage: python scripts/get_framework.py
