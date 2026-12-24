@@ -14,8 +14,8 @@
  * name it finds the shared library by, the soname, has the minor version in it. In 1.x nothing that
  * is here changes:
  *   - no function goes, or changes what it takes and gives. But the text of
- *     hydroid_res_table_error may change, and so may an answer where Android itself changed it: they
- *     are those of the Android release that hydroid-res follows, kEmulatedSdkVersion
+ *     hydroid_res_table_error may change, and so may an answer where Android itself changed it:
+ *     the answers are those of the Android release that hydroid-res follows, kEmulatedSdkVersion
  *     (hydroid/res/Version.h), and a later 1.x may follow a later one. A device that gives no
  *     version, an sdk_version of 0, is of that release too.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
