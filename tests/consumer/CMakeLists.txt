@@ -38,6 +38,45 @@ if(CONSUMER_MODULE)
   target_link_libraries(consumer-module PRIVATE hydroid::res)
 endif()
 
+# Programs with a pugixml and an expat of their own, whose sources these two are, of other versions
+# than hydroid-res has inside and in modes that change their API: linked before hydroid::res, after
+# it, and with every object file of each static library (#434).
+set(CONSUMER_PUGIXML "" CACHE PATH "The source of the pugixml of the consumer-own-xml programs")
+set(CONSUMER_EXPAT "" CACHE PATH "The source of the expat of the consumer-own-xml programs")
+if(CONSUMER_PUGIXML AND CONSUMER_EXPAT)
+  add_library(own-pugixml STATIC ${CONSUMER_PUGIXML}/src/pugixml.cpp)
+  target_include_directories(own-pugixml PUBLIC ${CONSUMER_PUGIXML}/src)
+  target_compile_definitions(own-pugixml PUBLIC PUGIXML_WCHAR_MODE)
+  # Compiled here, as the checks of expat's own CMakeLists.txt take longer than its three files.
+  add_library(own-expat STATIC ${CONSUMER_EXPAT}/lib/xmlparse.c ${CONSUMER_EXPAT}/lib/xmlrole.c
+    ${CONSUMER_EXPAT}/lib/xmltok.c)
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/own-expat/expat_config.h "")
+  target_include_directories(own-expat
+    PUBLIC ${CONSUMER_EXPAT}/lib
+    PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/own-expat)
+  target_compile_definitions(own-expat
+    PUBLIC XML_STATIC XML_UNICODE
+    PRIVATE BYTEORDER=1234 XML_CONTEXT_BYTES=1024 XML_DTD XML_GE=1 XML_NS XML_POOR_ENTROPY)
+
+  set(own_xml_before own-pugixml own-expat hydroid::res)
+  set(own_xml_after hydroid::res own-pugixml own-expat)
+  set(own_xml_programs before after)
+  get_target_property(type hydroid::res TYPE)
+  if(type STREQUAL "STATIC_LIBRARY")
+    set(own_xml_whole "$<LINK_LIBRARY:WHOLE_ARCHIVE,own-pugixml,own-expat,hydroid::res>")
+    list(APPEND own_xml_programs whole)
+  endif()
+  foreach(order IN LISTS own_xml_programs)
+    set(program consumer-own-xml-${order})
+    add_executable(${program} own_xml.cpp)
+    target_compile_features(${program} PRIVATE cxx_std_17)
+    target_link_libraries(${program} PRIVATE ${own_xml_${order}})
+    add_test(NAME ${program} COMMAND ${program} ${CMAKE_CURRENT_SOURCE_DIR}/res)
+    set_tests_properties(${program} PROPERTIES
+      ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:hydroid::res>")
+  endforeach()
+endif()
+
 # Each header compiles by itself, in C++17 and C++20, and on Windows after a <windows.h> with its
 # min and max macros, as WinUI's own come.
 get_target_property(include_dir hydroid::res INTERFACE_INCLUDE_DIRECTORIES)

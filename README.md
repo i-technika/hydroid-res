@@ -57,7 +57,14 @@ is in [Compatibility](#compatibility). The commits of `main` before a release al
 version, and may differ in ABI, so build the library and what uses it from the same commit.
 
 `cmake --install build/<preset> --prefix <folder>` writes the library, its headers, `hydroid-rc`, a
-CMake package and the licenses, and nothing of pugixml or expat, which are inside the library.
+CMake package and the licenses, and nothing of pugixml or expat, which are inside the library. The
+two that hydroid-res fetches are compiled with `hydroid_res_` before their names, so a program can
+link a pugixml and an expat of its own too, in any order. In a project that adds the source of
+hydroid-res, what links the targets fetched for it, `pugixml::pugixml` and `expat::expat`, is
+compiled with those names as well. Targets of these names that the project made before are left as
+they are, and hydroid-res links them. Code of the project that uses the fetched pugixml or expat
+must link its target, also where it only declares a name (`namespace pugi { class xml_node; }`),
+unless the project makes its own target first, which keeps the usual names.
 [Using a package](#using-a-package) says how a project finds them. With
 `HYDROID_RES_USE_SYSTEM_DEPS`, a static library does not have them, and the CMake package looks for
 the installed ones. The test `Install.IsAllAConsumerNeeds` builds `tests/consumer/` with such a
@@ -101,7 +108,7 @@ source of hydroid-res, or pugixml or expat, which are inside the library.
 
 | File | For |
 | --- | --- |
-| `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static library |
+| `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static framework |
 | `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
 | `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
 | `hydroid-res-<version>-macos-universal.tar.gz` | macOS 11 and later: a CMake package |
@@ -137,10 +144,15 @@ one, or another compiler, C++ library or C runtime, install a build of your own
 `hydroid::res` too.
 
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
-`import CHydroidRes`, which is `hydroid_res.h`. Of the C++ API there is nothing in it. The library
-asks for the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs
-of file timestamps, so an app names a reason for `NSPrivacyAccessedAPICategoryFileTimestamp` in its
-privacy manifest: `C617.1`, for files in the app's own container.
+`import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
+`#import <CHydroidRes/hydroid_res.h>`. Of the C++ API there is nothing in it. The library asks for
+the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs of file
+timestamps. The framework's own privacy manifest gives the reason, `C617.1`, for files in the app's
+container, so the app need not. It is static: the code is in the app's executable, and what Xcode
+puts into the app's `Frameworks/` is the manifest, with an empty library beside it. An app that
+takes the XCFramework without the package sets it to "Embed & Sign", as the manifest is left out
+otherwise. It is left out too where only an app extension uses the package: add the package to the
+app's target as well.
 
 **Neither.** Put `include/` on the include path and link the library. On Linux that is
 `libhydroid-res.a -lstdc++ -lm`, in this order, and on macOS `libhydroid-res.a -lc++`. On Windows it
@@ -195,15 +207,26 @@ the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool
 
 ## Making a release
 
-1. Set the version in `project()` of `CMakeLists.txt` and in the URL of `Package.swift`
-   (`CMake.SwiftPackageVersion` fails where they differ).
+1. On a branch that has all of `main`, set the version in `project()` of `CMakeLists.txt` and in the
+   URL of `Package.swift` (`CMake.SwiftPackageVersion` fails where they differ).
 2. Run CI in its full scope on that commit, and download the artifacts `package-*` of the run.
 3. Put the SHA-256 of its `CHydroidRes.xcframework.zip` into `Package.swift`. That commit may change
    nothing else that the library is made of. Another run gives a file with another SHA-256, so keep
    this one.
-4. Merge, tag the merge `v<version>`, and give the release the files of step 2, that XCFramework
-   among them. Swift packages of that version work from then on, so upload before the tag is
-   announced.
+4. Merge, and check the merge before it has a tag:
+
+   ```sh
+   git diff --name-only <commit of step 2> HEAD
+   python3 scripts/package/check_release.py CHydroidRes.xcframework.zip
+   ```
+
+   The first names `Package.swift` alone. If it names more, `main` had moved, and the files are not
+   of this source: go on from step 2 with the merge. The second fails unless the file is the one in
+   `Package.swift`, and of its version. CI does not see either.
+5. Tag the merge `v<version>`, and give the release the files of step 2, that XCFramework among
+   them. Swift packages of that version work from then on, so upload before the tag is announced.
+   Never move the tag: SwiftPM remembers what a version was, and refuses another. What is wrong with
+   it is put right in the next patch version.
 
 ## Golden data
 

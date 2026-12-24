@@ -1,6 +1,6 @@
-# Fails if a consumer of hydroid::res would get the include path of pugixml (#10) or expat (#78).
-# CONSUMER_INCLUDES, PUGIXML_INCLUDES and EXPAT_INCLUDES are |-separated lists from
-# tests/CMakeLists.txt.
+# Fails if a consumer of hydroid::res would get the include path of pugixml (#10) or expat (#78), or
+# a definition that gives them other names (#434). CONSUMER_INCLUDES, PUGIXML_INCLUDES,
+# EXPAT_INCLUDES and CONSUMER_DEFINITIONS are |-separated lists from tests/CMakeLists.txt.
 
 string(REPLACE "|" ";" consumer "${CONSUMER_INCLUDES}")
 
@@ -19,4 +19,7 @@ foreach(dep IN ITEMS pugixml expat)
     endif()
   endforeach()
 endforeach()
-message(STATUS "hydroid::res consumers get: ${consumer}")
+if(CONSUMER_DEFINITIONS MATCHES "pugi|XML_")
+  message(FATAL_ERROR "hydroid::res leaks definitions to its consumers: ${CONSUMER_DEFINITIONS}")
+endif()
+message(STATUS "hydroid::res consumers get: ${consumer} and ${CONSUMER_DEFINITIONS}")

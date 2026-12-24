@@ -47,6 +47,19 @@ jobs:
         run: |
           rc=$(ls build/package-trial/hydroid-res-*/bin/hydroid-rc)
           scripts/package/test_swift.sh dist/CHydroidRes.xcframework.zip "$rc"
+      - name: Archive an app with the XCFramework
+        # By the newest Xcode there is as well, as each has its own way with a static framework.
+        run: |
+          python3 scripts/package/test_archive.py dist/CHydroidRes.xcframework.zip
+          newest=$(ls -d /Applications/Xcode_[0-9]*.app | grep -vi beta | sort -V | tail -1)
+          DEVELOPER_DIR=$newest python3 scripts/package/test_archive.py dist/CHydroidRes.xcframework.zip
+      - name: Check the XCFramework as before a release
+        # With its own checksum in Package.swift, which has that of a release only before its tag.
+        run: |
+          sum=$(swift package compute-checksum dist/CHydroidRes.xcframework.zip)
+          sed -i '' -E "s/checksum: \"[0-9a-f]+\"/checksum: \"$sum\"/" Package.swift
+          python3 scripts/package/check_release.py dist/CHydroidRes.xcframework.zip
+          git checkout Package.swift
       - uses: actions/upload-artifact@v5
         with:
           name: package-apple
