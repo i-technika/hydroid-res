@@ -3,8 +3,15 @@
 
 ResourceTable::addFramework loads framework/res as the package android. It is
 frameworks/base/core/res/res of AOSP as it is, every file of it, at the COMMIT of
-scripts/gen_locale_data.py, the commit of android17-release that golden/aosp lists the folders of
-and the matching code was ported from. Raise it with those, then run this again.
+scripts/gen_locale_data.py, the commit of android17-qpr2-release that golden/aosp lists the folders
+of and the matching code was ported from. Raise it with those, then run this again.
+
+Two files are not in it, but made here: values/colors_dynamic.xml and values-night/colors_dynamic.xml.
+AOSP had them until android17-release, and its build makes them since, with the
+monet_dynamiccolors_generator of frameworks/libs/systemui (core/res/Android.bp), which needs that
+build. Each color of them only names one of values/colors.xml, so its names give them all
+(dynamic_colors). For android17-release, that makes the colors of the two files it had, in their
+order. gen_aapt2_table.py checks them against android.jar.
 
 Usage: python scripts/get_framework.py
 It replaces framework/res and framework/NOTICE, at the end: where anything fails before, they stay
@@ -20,6 +27,7 @@ import re
 import shutil
 import tarfile
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from gen_locale_data import COMMIT, ROOT
@@ -60,6 +68,46 @@ def unpack(archive: bytes, res: Path) -> int:
     return files
 
 
+def dynamic_colors(res: Path) -> list:
+    """The colors AOSP's build makes, as (name, the color of values/colors.xml it is, without its
+    _light or _dark), in the order of those: one for each system_..._light with a _dark. That of a
+    tone, as system_accent1_500, has its name. Any other has materialColor or customColor and the
+    words of it, which values/symbols.xml tells apart: materialColorOnError is of system_on_error,
+    and customColorBrandA of system_brand_a."""
+    colors = [e.get("name") for e in ET.parse(res / "values" / "colors.xml").iter("color")]
+    symbols = {e.get("name") for e in ET.parse(res / "values" / "symbols.xml").iter("java-symbol")
+               if e.get("type") == "color"}
+    made = []
+    for light in colors:
+        base = light[:-len("_light")]
+        if not re.fullmatch(r"system_\w+_light", light) or f"{base}_dark" not in colors:
+            continue
+        if re.fullmatch(r"system_[a-z]+\d?_\d+", base):
+            names = [base]
+        else:
+            words = "".join(word[:1].upper() + word[1:] for word in base.split("_")[1:])
+            names = [name for name in (f"materialColor{words}", f"customColor{words}")
+                     if name in symbols]
+        if len(names) != 1:
+            raise SystemExit(f"{light} is of the colors {names} of symbols.xml, not of one")
+        made.append((names[0], base))
+    if not made:
+        raise SystemExit("no dynamic colors in values/colors.xml")
+    return made
+
+
+def write_dynamic_colors(res: Path) -> None:
+    colors = dynamic_colors(res)
+    for folder, theme in [("values", "light"), ("values-night", "dark")]:
+        lines = [f'    <color name="{name}">@color/{base}_{theme}</color>\n' for name, base in colors]
+        # "x" fails where AOSP has the file again.
+        with open(res / folder / "colors_dynamic.xml", "x", encoding="utf-8", newline="\n") as file:
+            file.write('<?xml version="1.0" encoding="utf-8"?>\n'
+                       "<!-- Not a file of AOSP, whose build makes it: scripts/get_framework.py made this\n"
+                       "     one, of the names in values/colors.xml and values/symbols.xml. -->\n"
+                       f"<resources>\n{''.join(lines)}</resources>\n")
+
+
 def main() -> None:
     res = OUT / "res"
     old = OUT / "res.old"
@@ -80,6 +128,7 @@ def main() -> None:
         archive = download(BASE.format("archive") + "res.tar.gz")
         notice = base64.b64decode(download(BASE.format("") + "NOTICE?format=TEXT"))
         files = unpack(archive, new / "res")
+        write_dynamic_colors(new / "res")
         (new / "NOTICE").write_bytes(notice)
         try:
             if res.exists():
@@ -96,7 +145,7 @@ def main() -> None:
             shutil.rmtree(old)
     finally:
         shutil.rmtree(new, ignore_errors=True)
-    print(f"wrote {files} files of {COMMIT} to {res.relative_to(ROOT)}")
+    print(f"wrote {files} files of {COMMIT}, and 2 made of them, to {res.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

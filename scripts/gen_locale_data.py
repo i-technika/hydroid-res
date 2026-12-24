@@ -31,8 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src" / "core" / "LocaleDataTables.inc"
-BRANCH = "android17-release"
-COMMIT = "94b4c163b7dfe5ce3607f7bb8456f9573f7de57d"
+BRANCH = "android17-qpr2-release"
+COMMIT = "008444ab4b0b846a884dcbe6de97d8d5cd4e7451"
 SOURCE = "libs/androidfw/LocaleDataLookup.cpp"
 URL = f"https://android.googlesource.com/platform/frameworks/base/+/{COMMIT}/{SOURCE}?format=TEXT"
 

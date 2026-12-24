@@ -89,7 +89,11 @@ bool ResourceTable::addFramework(const std::filesystem::path& res,
   options.minSdk = kEmulatedSdkVersion;  // that of the framework is its own version
   options.featureFlags = {
       {"android.app.api_notification_action_custom", true},
+      {"android.app.enable_incoming_call_light_colors", true},
       {"android.appwidget.flags.use_smaller_app_widget_system_radius", true},
+      {"android.companion.virtualdevice.flags.support_single_app_mirroring", true},
+      {"com.android.media.flags.enable_share_cast_in_media_chooser_dialog", false},
+      {"com.android.window.flags.enable_tv_splash_screen", false},
   };
   return load(res, "android", kFrameworkPackageId, options, false, errors);
 }

@@ -292,7 +292,7 @@ std::vector<std::string> aospFrameworkDirs() {
 
 TEST(AospFrameworkRes, EveryFolderParses) {
   const std::vector<std::string> dirs = aospFrameworkDirs();
-  EXPECT_EQ(dirs.size(), 2849u);
+  EXPECT_EQ(dirs.size(), 2850u);
   const std::set<std::string> kTypes = {"anim",         "animator",   "color",  "drawable",
                                         "interpolator", "layout",     "menu",   "mipmap",
                                         "raw",          "transition", "values", "xml"};
@@ -303,7 +303,7 @@ TEST(AospFrameworkRes, EveryFolderParses) {
     EXPECT_TRUE(kTypes.count(d->type)) << dir;
     types[d->type]++;
   }
-  EXPECT_EQ(types["values"], 2763);
+  EXPECT_EQ(types["values"], 2764);
   EXPECT_EQ(types["drawable"], 28);
 }
 

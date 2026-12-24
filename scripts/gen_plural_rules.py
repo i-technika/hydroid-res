@@ -25,7 +25,7 @@ from pathlib import Path
 from gen_locale_data import BRANCH, ROOT, rows
 
 OUT = ROOT / "src" / "core" / "PluralRulesTables.inc"
-COMMIT = "00c713278f65a4db343c388f0c4f8501f70387b9"
+COMMIT = "1e7e33d3e9d275174ee05ff172ad48c88b710106"
 SOURCES = "icu4c/source/data/misc"
 URL = f"https://android.googlesource.com/platform/external/icu/+/{COMMIT}/{SOURCES}/"
 QUANTITIES = ["zero", "one", "two", "few", "many"]
