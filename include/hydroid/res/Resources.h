@@ -152,7 +152,8 @@ class Resources {
   HYDROID_RES_API void setLocaleConfig(const LocaleConfig& config);
 
   // The configuration the values are picked for: the device's as setConfiguration made it, with
-  // the locale it chose, or the first of those it reads in.
+  // the locale it chose, or the first of those it reads in, and with a version where the device
+  // had none: to give it another, or none, set minorVersion as well as sdkVersion.
   HYDROID_RES_API Config configuration() const;
 
   // A number that changes whenever what `candidate` returns may: when setConfiguration changes

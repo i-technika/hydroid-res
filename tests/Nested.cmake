@@ -11,10 +11,12 @@ if(TOOLSET)
 endif()
 
 # For cmake --install and --build, which refuse an empty one: that of a build with no
-# CMAKE_BUILD_TYPE (#459).
+# CMAKE_BUILD_TYPE (#459). And for ctest, which refuses one in CMake 4.5 (#460).
 set(install_config "")
+set(test_config "")
 if(NOT "${CONFIG}" STREQUAL "")
   set(install_config --config ${CONFIG})
+  set(test_config -C ${CONFIG})
 endif()
 
 # Runs a command, which must succeed, and leaves what it printed in `output`.
