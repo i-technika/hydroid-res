@@ -143,7 +143,8 @@ add_test(NAME CMake.ParentKeepsItsLibraries
     "-DSOURCE=${PROJECT_SOURCE_DIR}"
     "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParent.cmake)
-# One that installs hydroid-res has the licenses of both (#439).
+# One that installs hydroid-res has the licenses of both (#439), and the package of a shared one
+# needs none of pugixml and expat (#440).
 add_test(NAME Install.FromAParent
   COMMAND ${CMAKE_COMMAND} ${nested}
     "-DSOURCE=${PROJECT_SOURCE_DIR}"

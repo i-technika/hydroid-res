@@ -30,10 +30,24 @@ include(CMakeFindDependencyMacro)
 
 include("${CMAKE_CURRENT_LIST_DIR}/hydroid-res-targets.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/hydroid-rc-targets.cmake" OPTIONAL)
+get_target_property(_hydroid_res_configs hydroid::res IMPORTED_CONFIGURATIONS)
+
+# A shared hydroid-res made with a shared pugixml or expat names their targets, which tell the linker
+# where they are. Without them it looks where the system does, so they need not be found (#440).
+foreach(_hydroid_res_config IN LISTS _hydroid_res_configs)
+  get_target_property(_hydroid_res_links hydroid::res
+    IMPORTED_LINK_DEPENDENT_LIBRARIES_${_hydroid_res_config})
+  foreach(_hydroid_res_dependency IN ITEMS pugixml expat)
+    if(_hydroid_res_links MATCHES "(^|;)${_hydroid_res_dependency}::")
+      find_package(${_hydroid_res_dependency} CONFIG QUIET)
+    endif()
+  endforeach()
+endforeach()
+unset(_hydroid_res_dependency)
+unset(_hydroid_res_links)
 
 # CMake gives a configuration that is not here whichever comes first. With MSVC that may be Debug,
 # which links with no other, so it is Release where there is one.
-get_target_property(_hydroid_res_configs hydroid::res IMPORTED_CONFIGURATIONS)
 if("RELEASE" IN_LIST _hydroid_res_configs)
   foreach(_hydroid_res_config IN ITEMS RELWITHDEBINFO MINSIZEREL)
     if(NOT _hydroid_res_config IN_LIST _hydroid_res_configs)
