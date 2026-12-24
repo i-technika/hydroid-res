@@ -66,5 +66,12 @@ install(FILES
   ${PROJECT_BINARY_DIR}/hydroid-res-config-version.cmake
   DESTINATION ${hydroid_res_package_dir} COMPONENT hydroid-res)
 
+# CMAKE_INSTALL_DOCDIR is named after the project that included GNUInstallDirs first. In a parent
+# project that may be the parent, whose LICENSE and this one would be the same file (#439).
+if(PROJECT_IS_TOP_LEVEL)
+  set(hydroid_res_doc_dir ${CMAKE_INSTALL_DOCDIR})
+else()
+  set(hydroid_res_doc_dir ${CMAKE_INSTALL_DATAROOTDIR}/doc/hydroid-res)
+endif()
 install(FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt
-  DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT hydroid-res)
+  DESTINATION ${hydroid_res_doc_dir} COMPONENT hydroid-res)

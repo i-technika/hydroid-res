@@ -143,6 +143,12 @@ add_test(NAME CMake.ParentKeepsItsLibraries
     "-DSOURCE=${PROJECT_SOURCE_DIR}"
     "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParent.cmake)
+# One that installs hydroid-res has the licenses of both (#439).
+add_test(NAME Install.FromAParent
+  COMMAND ${CMAKE_COMMAND} ${nested}
+    "-DSOURCE=${PROJECT_SOURCE_DIR}"
+    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent-install"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParentInstall.cmake)
 # A library to be installed links where that of the packages does, without an option (#438).
 add_test(NAME CMake.InstalledLibraryIsAsInThePackages
   COMMAND ${CMAKE_COMMAND} ${nested}
