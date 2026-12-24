@@ -7,7 +7,7 @@
  * text of a <plurals>, the fonts of a <font-family>; all as the C++ API has them
  * (hydroid/res/ResourceTable.h, Resources.h, Theme.h, XmlTree.h, ColorStateList.h, FontFamily.h).
  * What an attribute may hold (AttrDecl) is not reachable, nor are the items of a style but by a
- * theme or a view.
+ * theme or a view, nor is Resources::setLocaleConfig, which takes the LocaleConfig of an app.
  *
  * What 1.x keeps: a program compiled with this header need not be compiled again for a later 1.x.
  * With the DLL of one, on Windows, it runs as it is. On Linux and macOS it is linked again, as the
