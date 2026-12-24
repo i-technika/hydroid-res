@@ -2,6 +2,8 @@
 // such a folder or file as `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does,
 // or the values of it that a device picks.
 
+#include "core/FileOffsetBits.h"
+
 #include <cerrno>
 #include <charconv>
 #include <chrono>
@@ -499,6 +501,7 @@ bool isOneFile(const fs::path& a, const fs::path& b) {
   if (held < 0) return false;
   struct stat x = {};
   struct stat y = {};
+  static_assert(sizeof(x.st_ino) == 8, "FileOffsetBits.h is not the first include");
   const bool isOne = fstat(held, &x) == 0 && stat(b.c_str(), &y) == 0 && x.st_dev == y.st_dev &&
                      x.st_ino == y.st_ino;
   close(held);

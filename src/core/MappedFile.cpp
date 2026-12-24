@@ -1,3 +1,5 @@
+#include "core/FileOffsetBits.h"
+
 #include "core/MappedFile.h"
 
 #ifdef _WIN32
@@ -64,6 +66,7 @@ bool MappedFile::map(const std::filesystem::path& path) {
   const int file = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
   if (file < 0) return false;
   struct stat info;
+  static_assert(sizeof(info.st_ino) == 8, "FileOffsetBits.h is not the first include");
   bool mapped = ::fstat(file, &info) == 0 && S_ISREG(info.st_mode) &&
                 info.st_size <= std::numeric_limits<int32_t>::max();
   if (mapped && info.st_size > 0) {

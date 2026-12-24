@@ -1,3 +1,5 @@
+#include "core/FileOffsetBits.h"
+
 #include "core/ResScanner.h"
 
 #include <algorithm>
@@ -61,6 +63,7 @@ Listing forEachEntry(const fs::path& dir, F f) {
   for (;;) {
     errno = 0;
     const dirent* entry = readdir(d.get());
+    static_assert(sizeof(entry->d_ino) == 8, "FileOffsetBits.h is not the first include");
     if (!entry) return errno != 0 ? Listing::CannotRead : Listing::Read;
     const unsigned char type = entry->d_type;
     fs::path path = dir / entry->d_name;
