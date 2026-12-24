@@ -59,6 +59,11 @@ if(hydroid_res_no_fusing)
   set_source_files_properties(core/Cam16.cpp core/ColorStateList.cpp PROPERTIES
     COMPILE_OPTIONS ${hydroid_res_no_fusing})
 endif()
+# These include core/FileOffsetBits.h before all else, and a parent project may ask for a unity build
+# or a precompiled header, which would put others before it (#450).
+set_source_files_properties(core/MappedFile.cpp core/ResScanner.cpp PROPERTIES
+  SKIP_UNITY_BUILD_INCLUSION ON
+  SKIP_PRECOMPILE_HEADERS ON)
 
 # Static or shared as BUILD_SHARED_LIBS says (#12). Only what include/ marks HYDROID_RES_API is
 # exported: hidden visibility makes that so on Linux and macOS too, so a missing mark fails the

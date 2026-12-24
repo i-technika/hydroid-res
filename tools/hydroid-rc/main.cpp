@@ -2,11 +2,7 @@
 // such a folder or file as `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does,
 // or the values of it that a device picks.
 
-// For isOneFile: else stat fails in a 32-bit build for glibc where an inode number needs more than
-// 32 bits. Android's has them all, and with this lacks functions of <cstdio> before API 24.
-#if defined(__linux__) && !defined(__ANDROID__) && !defined(_FILE_OFFSET_BITS)
-#define _FILE_OFFSET_BITS 64
-#endif
+#include "core/FileOffsetBits.h"
 
 #include <cerrno>
 #include <charconv>
@@ -505,6 +501,7 @@ bool isOneFile(const fs::path& a, const fs::path& b) {
   if (held < 0) return false;
   struct stat x = {};
   struct stat y = {};
+  static_assert(sizeof(x.st_ino) == 8, "FileOffsetBits.h is not the first include");
   const bool isOne = fstat(held, &x) == 0 && stat(b.c_str(), &y) == 0 && x.st_dev == y.st_dev &&
                      x.st_ino == y.st_ino;
   close(held);

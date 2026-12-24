@@ -5,9 +5,12 @@ PointerAlignment: Left
 AllowShortCaseLabelsOnASingleLine: true
 # After a *, which is else taken for a multiplication (hydroid_res.h).
 AttributeMacros: [HYDROID_RES_NONNULL, HYDROID_RES_NULLABLE]
-# The file's own header, then third-party libraries, the standard library and hydroid.
+# The file's own header, then third-party libraries, the standard library and hydroid. Before them
+# all the one that counts only there.
 IncludeBlocks: Regroup
 IncludeCategories:
+  - Regex: '^"core/FileOffsetBits\.h"$'
+    Priority: -1
   - Regex: '^<.*\.(h|hpp)>$'
     Priority: 1
   - Regex: '^<'
