@@ -9,11 +9,13 @@ find_package(hydroid-res ${HYDROID_RES_VERSION} CONFIG REQUIRED COMPONENTS rc)
 
 enable_testing()
 
-# The res/ folder as a .hrt file, which the programs read.
+# The res/ folder as a .hrt file, which the programs read. It is made again when a file there changes,
+# and, by the list in res.txt, when one is added or removed.
 file(GLOB_RECURSE res CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/*)
+file(CONFIGURE OUTPUT res.txt CONTENT "${res}")
 add_custom_command(OUTPUT app.hrt
   COMMAND hydroid::rc compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt com.example
-  DEPENDS ${res} hydroid::rc
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt hydroid::rc
   VERBATIM)
 add_custom_target(app-hrt DEPENDS app.hrt)
 
