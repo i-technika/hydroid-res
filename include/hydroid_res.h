@@ -13,7 +13,10 @@
  * With the DLL of one, on Windows, it runs as it is. On Linux and macOS it is linked again, as the
  * name it finds the shared library by, the soname, has the minor version in it. In 1.x nothing that
  * is here changes:
- *   - no function goes, or changes what it takes and gives.
+ *   - no function goes, or changes what it takes and gives. But the text of
+ *     hydroid_res_table_error may change, and so may the version of a device that gives none, an
+ *     sdk_version of 0, and what is picked for it. It is kEmulatedSdkVersion
+ *     (hydroid/res/Version.h), the Android release that hydroid-res follows.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
  *     size and may have more of them. What needs more comes as a new function and a new struct.
  *   - an enum may have new values: a value that is none of those here is one of a later 1.x.

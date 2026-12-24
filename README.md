@@ -157,35 +157,35 @@ From 1.0, and until 2.0:
 - **The C API** (`hydroid_res.h`) keeps its ABI: a program that uses it alone need not be compiled
   again for a later 1.x. On Windows it runs with the DLL of one as it is. On Linux and macOS it is
   linked again, as the name it finds the shared library by has the minor version in it.
-  - No function goes, or changes what it takes and gives. A minor release may add some.
+  - No function goes, or changes what it takes and gives, but as said of both APIs below.
   - No struct changes its size or its fields, but `hydroid_res_load_options`, which says its own
-    size and may get more of them. Where another needs more, there is a new struct with new functions.
-  - An enum may get values: a `switch` has a `default`.
-- **The C++ API** (`hydroid/res/`) keeps its source, not its ABI. Build again for each minor
-  release, and with the same compiler, C++ library and settings as the library; a patch release
-  keeps the ABI. What builds with 1.0 builds with a later 1.x, but for what counts on this:
-  - A struct may get fields, anywhere in it, `Config` above all. Name the fields that are set, and
-    neither initialize one by position nor take it apart with a structured binding.
-  - An enum may get values: a `switch` has a `default`. Those of `ValueKind` only at the end. The
-    numbers of `ResType` are not fixed.
-  - A function may get overloads and default arguments: call it, and do not take its address.
-  - How a `Package` keeps what it holds is that of the `.hrt` format, and changes with it: the types
-    of its lists, the number `Value::index()` gives, `FileRef::xmlTree`, `Package::xmlTrees`, the
-    `nodes`, `namespaces` and `attributes` of `XmlTree`, `TypeTable::byName`, and the type `toHrt`
-    returns. `package.strings[value.index()]` stays the string of a value, and so for the other
-    kinds; an XML file is read with `XmlNode`.
-  - `Theme::Impl` is of the library alone.
-  - Texts are for people, and may change: `dump`, `describe`, `operator<<`, `Diagnostic::message`,
-    `hydroid_res_table_error` and what `hydroid-rc` prints.
-  - `kEmulatedSdkVersion` goes up with the Android release that hydroid-res follows, and answers
-    with it, as Android's do.
-- **`.hrt` files** are of one format, which only a minor release changes, not a patch. They are then
-  compiled again; a file of another format does not load, and says so.
+    size and may get more. Where another needs more, there is a new struct with new functions.
+- **The C++ API** (`hydroid/res/`) keeps its source, not its ABI; a patch release keeps both.
+  Build again for each minor release, with the settings of the library and a compiler and C++
+  library that go with it: for a package, those of [the table](#using-a-package), or later. What
+  builds with 1.0 builds with a later 1.x, but for what counts on this:
+  - A struct may get fields, anywhere in it: set them by name, and use no structured binding.
+  - A new `ValueKind` comes at the end. The numbers of `ResType` may change.
+  - `hydroid::res` may get names, and a function overloads and default arguments. Do not take in the
+    whole namespace with `using namespace`, or the address of a function.
+  - What follows the `.hrt` format may change: the types of `Packed.h`, the number `Value::index()`
+    gives, `FileRef::xmlTree`, `Package::xmlTrees`, the lists of `XmlTree`, `TypeTable::byName` and
+    the type `toHrt` returns. So may `Theme::Impl`. This stays:
+    - A list has `size()`, `[]` and range-based `for`.
+    - A text is read as a `std::string_view`, and `Candidate::config` as a `const Config&`.
+    - `package.strings[value.index()]` is the string of a value, and so for the other kinds. An XML
+      file is read with `XmlNode`.
+- **Both APIs** may get functions, types and enum values (a `switch` has a `default`), and change:
+  - Texts for people: errors (`hydroid_res_table_error`, `Diagnostic::message`), `dump`, `describe`,
+    `operator<<` and what `hydroid-rc` prints.
+  - The version of a device that gives none (`sdk_version` 0), and what is picked for it. It is
+    `kEmulatedSdkVersion`, the Android release that hydroid-res follows.
+- **`.hrt` files** are of one format, which only a minor release changes. They are then compiled
+  again; a file of another format does not load, and says so.
 
-The shared library's ABI version, its soname on Linux and macOS, is `major.minor`, as it has the C++
-API in it too. On Windows the DLL's name carries no version, so what uses a shared library through
-the C++ API should compare `hydroid_res_version()` with `HYDROID_RES_VERSION` when it starts: the
-major and minor are to be the same. Through the C API alone, the DLL may be newer.
+The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
+too. A DLL's name has none, so what uses one through the C++ API should compare
+`hydroid_res_version()` with `HYDROID_RES_VERSION` when it starts: major and minor must be the same.
 
 A program that includes X11's `Xlib.h`, which makes macros of `None`, `Bool` and `Status`, includes
 the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool`, it has
