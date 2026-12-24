@@ -1,13 +1,12 @@
 #include "hydroid/res/ColorStateList.h"
 
 #include <algorithm>
-#include <cmath>
-#include <limits>
 #include <map>
 #include <string_view>
 #include <utility>
 
 #include "core/Cam16.h"
+#include "core/JavaInt.h"
 
 namespace hydroid::res {
 namespace {
@@ -19,21 +18,13 @@ constexpr ResId kLStar = 0x01010647;
 
 constexpr uint32_t kMagenta = 0xffff00ffu;
 
-// Java's (int) of a float.
-int32_t toJavaInt(float x) {
-  if (std::isnan(x)) return 0;
-  if (x <= -2147483648.0f) return std::numeric_limits<int32_t>::min();
-  if (x >= 2147483648.0f) return std::numeric_limits<int32_t>::max();
-  return static_cast<int32_t>(x);
-}
-
 // ColorStateList.modulateColor.
 uint32_t modulate(uint32_t color, float alphaMod, float lStar) {
   const bool validLStar = lStar >= 0.0f && lStar <= 100.0f;
   if (alphaMod == 1.0f && !validLStar) return color;
   const float baseAlpha = static_cast<float>(color >> 24);
   const auto alpha =
-      static_cast<uint32_t>(std::clamp(toJavaInt(baseAlpha * alphaMod + 0.5f), 0, 255));
+      static_cast<uint32_t>(std::clamp(detail::toJavaInt(baseAlpha * alphaMod + 0.5f), 0, 255));
   if (validLStar) color = detail::withLStar(color, lStar);
   return (color & 0xffffff) | alpha << 24;
 }

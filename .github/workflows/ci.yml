@@ -86,7 +86,9 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo locale-gen de_DE.UTF-8
       - name: Configure
-        run: cmake --preset debug -DBUILD_SHARED_LIBS=ON -DHYDROID_RES_REQUIRE_LOCALE_TESTS=ON -DHYDROID_RES_REQUIRE_NDK_TESTS=ON
+        # A unity build, as a parent project may ask for, is not for the targets of hydroid-res
+        # (#454): with every .cpp file of one in one, they would not compile.
+        run: cmake --preset debug -DCMAKE_UNITY_BUILD=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=0 -DBUILD_SHARED_LIBS=ON -DHYDROID_RES_REQUIRE_LOCALE_TESTS=ON -DHYDROID_RES_REQUIRE_NDK_TESTS=ON
       - name: Build
         run: cmake --build --preset debug --parallel
       - name: Test
