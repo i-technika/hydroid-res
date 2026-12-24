@@ -3,9 +3,10 @@
 #include <array>
 
 // What Android knows of locales beyond their letters: a port of AOSP's LocaleData.cpp
-// (frameworks/base/libs/androidfw, android17-release) over the tables of its LocaleDataLookup.cpp,
-// which scripts/gen_locale_data.py writes to LocaleDataTables.inc. A language or region is the two
-// bytes ResTable_config keeps (LocalePack.h), and a script its four letters, all NULs for none.
+// (frameworks/base/libs/androidfw, android17-qpr2-release) over the tables of its
+// LocaleDataLookup.cpp, which scripts/gen_locale_data.py writes to LocaleDataTables.inc. A language
+// or region is the two bytes ResTable_config keeps (LocalePack.h), and a script its four letters,
+// all NULs for none.
 
 namespace hydroid::res::detail {
 

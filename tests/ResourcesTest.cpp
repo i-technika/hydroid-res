@@ -90,7 +90,7 @@ bool isOfTheTable(const Candidate* candidate, const ResourceTable& table, ResId 
 // The locale Resources chose, as a folder would name it.
 std::string chosen(const Resources& resources) {
   Config c = resources.configuration();
-  c.sdkVersion = 0;
+  c.sdkVersion = c.minorVersion = 0;
   return toString(c);
 }
 
@@ -100,6 +100,7 @@ TEST(Resources, DefaultConfigurationTakesTheDefaultValues) {
   addPackage(table, dir, {"ko", "night", "v21", "v38"});
   const Resources resources(table);
   EXPECT_EQ(resources.configuration().sdkVersion, kEmulatedSdkVersion);
+  EXPECT_EQ(resources.configuration().minorVersion, kEmulatedMinorVersion);
   EXPECT_EQ(resources.generation(), 0u);
   // Of the default and v21, which both match, the higher version.
   EXPECT_EQ(where(resources, table), "v21");
@@ -183,16 +184,23 @@ TEST(Resources, NoCandidateWhereNoValueMatches) {
 TEST(Resources, VersionOfTheDevice) {
   TempDir dir;
   ResourceTable table;
-  addPackage(table, dir, {"v21", "v37", "v38"});
+  addPackage(table, dir, {"v21", "v37", "v37.1", "v37.2", "v37.3", "v38"});
   Resources resources(table);
 
-  // A device that gives none is kEmulatedSdkVersion.
+  // A device that gives none is of 37.2, kEmulatedSdkVersion and kEmulatedMinorVersion.
   resources.setConfiguration(dev("port"));
   EXPECT_EQ(resources.configuration().sdkVersion, kEmulatedSdkVersion);
+  EXPECT_EQ(resources.configuration().minorVersion, kEmulatedMinorVersion);
+  EXPECT_EQ(where(resources, table), "v37.2");
+  // One that gives its own keeps it, the minor version of 0 too.
+  resources.setConfiguration(cfg("port-v37"));
+  EXPECT_EQ(resources.configuration().minorVersion, 0);
   EXPECT_EQ(where(resources, table), "v37");
-  // One that gives its own keeps it.
+  resources.setConfiguration(cfg("port-v37.1"));
+  EXPECT_EQ(where(resources, table), "v37.1");
   resources.setConfiguration(cfg("port-v30"));
   EXPECT_EQ(resources.configuration().sdkVersion, 30);
+  EXPECT_EQ(resources.configuration().minorVersion, 0);
   EXPECT_EQ(where(resources, table), "v21");
   resources.setConfiguration(cfg("v38"));
   EXPECT_EQ(where(resources, table), "v38");

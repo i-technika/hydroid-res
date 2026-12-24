@@ -8,7 +8,7 @@
 #include "core/QualifierNames.h"
 
 // A port of aapt2's ConfigDescription::Parse and LocaleValue::InitFromParts (frameworks/base
-// libs/androidfw, android17-release), with the deliberate rejects ConfigParser.h lists. Each
+// libs/androidfw, android17-qpr2-release), with the deliberate rejects ConfigParser.h lists. Each
 // qualifier has a parser that takes one part or none, and they run in folder order.
 
 namespace hydroid::res {

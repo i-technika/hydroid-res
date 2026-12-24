@@ -7,8 +7,8 @@
 #include "hydroid/res/Config.h"
 
 // A port of ResTable_config::match, isBetterThan and isLocaleBetterThan (frameworks/base
-// libs/androidfw/ResourceTypes.cpp, android17-release), field for field and in their order, which
-// is the precedence of the qualifiers.
+// libs/androidfw/ResourceTypes.cpp, android17-qpr2-release), field for field and in their order,
+// which is the precedence of the qualifiers.
 
 namespace hydroid::res {
 namespace {

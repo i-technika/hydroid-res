@@ -16,8 +16,9 @@
  *   - no function goes, or changes what it takes and gives. But the text of
  *     hydroid_res_table_error may change, and so may an answer where Android itself changed it:
  *     the answers are those of the Android release that hydroid-res follows, kEmulatedSdkVersion
- *     (hydroid/res/Version.h), and a later 1.x may follow a later one. A device that gives no
- *     version, an sdk_version of 0, is of that release too.
+ *     and kEmulatedMinorVersion (hydroid/res/Version.h), and a later 1.x may follow a later one:
+ *     1.0 followed 37.0, and 1.1 follows 37.2. A device that gives no version, an sdk_version and
+ *     a minor_version of 0, is of that release too.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
  *     size and may have more of them. What needs more comes as a new function and a new struct.
  *   - an enum may have new values: a value that is none of those here is one of a later 1.x.

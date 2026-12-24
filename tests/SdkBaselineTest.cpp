@@ -1,8 +1,8 @@
-// Every reference hydroid is checked against comes from the API level of kEmulatedSdkVersion
-// (#14): the golden dump's emulator, the golden app's compileSdk and targetSdk, the build-tools
-// and platform the aapt2 golden files were made with, the release the AOSP framework res/
-// folder list comes from, and the release and commit the matching code and locale tables come
-// from. Raising one without the rest fails here.
+// Every reference hydroid is checked against comes from the API level of kEmulatedSdkVersion and
+// kEmulatedMinorVersion (#14): the golden dump's emulator, the golden app's compileSdk and
+// targetSdk, the build-tools and platform the aapt2 golden files were made with, the release the
+// AOSP framework res/ folder list comes from, and the release and commit the matching code and
+// locale tables come from. Raising one without the rest fails here.
 
 #include <gtest/gtest.h>
 
@@ -23,8 +23,15 @@ namespace {
 using test::forEachGoldenCondition;
 
 const std::string kLevel = std::to_string(kEmulatedSdkVersion);
-// The AOSP branch of that level: API 37 is Android 17.
-const std::string kRelease = "android" + std::to_string(kEmulatedSdkVersion - 20) + "-release";
+const std::string kMinor = std::to_string(kEmulatedMinorVersion);
+// Build.VERSION.SDK_INT_FULL of that level: major * 100000 + minor.
+constexpr int kSdkIntFull = kEmulatedSdkVersion * 100000 + kEmulatedMinorVersion;
+// The AOSP branch of that level: API 37 is Android 17, and 37.2 its second quarterly release. Not
+// every minor version has the number of its release: 36.1 is that of android16-qpr2-release.
+const std::string kRelease =
+    "android" + std::to_string(kEmulatedSdkVersion - 20) + "-qpr" + kMinor + "-release";
+// The name of any such branch, of a first release too.
+const std::string kAnyRelease = R"(android\d+(?:-qpr\d+)?-release)";
 
 TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
   int conditions = 0;
@@ -32,9 +39,8 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
     ++conditions;
     const nlohmann::json& c = golden.at("condition");
     EXPECT_EQ(c.at("sdkInt").get<int>(), kEmulatedSdkVersion) << condition;
-    // Build.VERSION.SDK_INT_FULL is major * 100000 + minor: 37.0, not 37.1 or 37.2.
     ASSERT_TRUE(c.contains("sdkIntFull")) << condition;
-    EXPECT_EQ(c.at("sdkIntFull").get<int>(), kEmulatedSdkVersion * 100000) << condition;
+    EXPECT_EQ(c.at("sdkIntFull").get<int>(), kSdkIntFull) << condition;
   });
   EXPECT_GT(conditions, 0) << "no golden JSON in " << HYDROID_GOLDEN_DIR;
 
@@ -49,8 +55,7 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
         ++steps;
         const nlohmann::json& c = step.at("condition");
         EXPECT_EQ(c.at("sdkInt").get<int>(), kEmulatedSdkVersion) << file.path().filename();
-        EXPECT_EQ(c.at("sdkIntFull").get<int>(), kEmulatedSdkVersion * 100000)
-            << file.path().filename();
+        EXPECT_EQ(c.at("sdkIntFull").get<int>(), kSdkIntFull) << file.path().filename();
       }
     }
     EXPECT_GT(steps, 0) << "no golden JSON in " << dir;
@@ -63,7 +68,7 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
     const nlohmann::json golden = nlohmann::json::parse(in);
     const nlohmann::json& c = golden.at("condition");
     EXPECT_EQ(c.at("sdkInt").get<int>(), kEmulatedSdkVersion) << name;
-    EXPECT_EQ(c.at("sdkIntFull").get<int>(), kEmulatedSdkVersion * 100000) << name;
+    EXPECT_EQ(c.at("sdkIntFull").get<int>(), kSdkIntFull) << name;
   }
 }
 
@@ -75,13 +80,15 @@ TEST(SdkBaseline, GoldenAppBuildsForEmulatedLevel) {
     ASSERT_TRUE(in) << "cannot open " << file;
     std::stringstream gradle;
     gradle << in.rdbuf();
-    for (const char* key : {"compileSdk", "targetSdk"}) {
-      std::smatch m;
-      const std::string text = gradle.str();
-      ASSERT_TRUE(std::regex_search(text, m, std::regex(std::string(key) + R"(\s*=\s*(\d+))")))
-          << key << " not found in " << file;
-      EXPECT_EQ(m[1].str(), kLevel) << key;
-    }
+    const std::string text = gradle.str();
+    std::smatch m;
+    // targetSdk has no minor version.
+    ASSERT_TRUE(std::regex_search(text, m, std::regex(R"(targetSdk\s*=\s*(\d+))")));
+    EXPECT_EQ(m[1].str(), kLevel) << "targetSdk";
+    const std::regex compileSdk(
+        R"(compileSdk\s*\{\s*version\s*=\s*release\((\d+)\)\s*\{\s*minorApiLevel\s*=\s*(\d+))");
+    ASSERT_TRUE(std::regex_search(text, m, compileSdk));
+    EXPECT_EQ(m[1].str() + "." + m[2].str(), kLevel + "." + kMinor) << "compileSdk";
   }
 }
 
@@ -113,7 +120,8 @@ void readAapt2ScriptPin(const std::string& name, std::string* value) {
 }
 
 // gen_aapt2_values.py pins the build-tools, platform and OS of the aapt2 golden files (#64). The
-// platform must be <level>.0, not a minor release; any build-tools <level>.x will do.
+// platform must be of the minor version too; any build-tools <level>.x will do, as they have minor
+// releases of their own or none.
 TEST(SdkBaseline, Aapt2ScriptPinsEmulatedLevel) {
   std::string buildTools;
   std::string platform;
@@ -121,10 +129,10 @@ TEST(SdkBaseline, Aapt2ScriptPinsEmulatedLevel) {
   ASSERT_NO_FATAL_FAILURE(readAapt2ScriptPin("PLATFORM", &platform));
   EXPECT_TRUE(buildTools.rfind(kLevel + ".", 0) == 0)
       << "BUILD_TOOLS " << buildTools << " is not of level " << kLevel;
-  EXPECT_EQ(platform, "android-" + kLevel + ".0") << "PLATFORM";
+  EXPECT_EQ(platform, "android-" + kLevel + "." + kMinor) << "PLATFORM";
 }
 
-// The first line of each file names what made it: "... with build-tools 37.0.0 and android-37.0
+// The first line of each file names what made it: "... with build-tools 37.0.0 and android-37.2
 // on Windows (AMD64). ...", after "# " in a text file and in the "generated" field, first, of a
 // JSON one. All three must be what the script pins, so that changing a pin without
 // making the files again fails too (#64). The OS is GOLDEN_HOST (#62): on Linux or macOS, aapt2
@@ -190,8 +198,8 @@ TEST(SdkBaseline, DocsNameScriptPins) {
   }
 }
 
-// The branch and commit golden/aosp lists the folders of: "... in AOSP, android17-release at" and
-// "# <commit> (...)" on the next line.
+// The branch and commit golden/aosp lists the folders of: "... in AOSP, android17-qpr2-release at"
+// and "# <commit> (...)" on the next line.
 void readAospFolderListRelease(std::string* branch, std::string* commit) {
   std::ifstream in(HYDROID_AOSP_RES_DIRS);
   ASSERT_TRUE(in) << "cannot open " << HYDROID_AOSP_RES_DIRS;
@@ -200,7 +208,7 @@ void readAospFolderListRelease(std::string* branch, std::string* commit) {
   std::getline(in, first);
   std::getline(in, second);
   const std::string header = first + "\n" + second;
-  const std::regex release(R"((android\d+-release) at\n# ([0-9a-f]{40}) )");
+  const std::regex release("(" + kAnyRelease + R"() at\n# ([0-9a-f]{40}) )");
   std::smatch m;
   ASSERT_TRUE(std::regex_search(header, m, release)) << header;
   *branch = m[1].str();
@@ -214,10 +222,11 @@ TEST(SdkBaseline, AospFolderListIsOfEmulatedLevel) {
   EXPECT_EQ(branch, kRelease);
 }
 
-// gen_locale_data.py pins the android<N>-release that ConfigMatch.cpp and LocaleData.cpp were
-// ported from, and the commit of it that LocaleDataTables.inc is made from (#215). Both are the
-// release and commit golden/aosp lists the framework folders of, so that raising the level, or
-// moving golden/aosp to another commit, without raising BRANCH and COMMIT fails here.
+// gen_locale_data.py pins the release (android<N>-qpr<M>-release) that ConfigMatch.cpp and
+// LocaleData.cpp were ported from, and the commit of it that LocaleDataTables.inc is made from
+// (#215). Both are the release and commit golden/aosp lists the framework folders of, so that
+// raising the level, or moving golden/aosp to another commit, without raising BRANCH and COMMIT
+// fails here.
 TEST(SdkBaseline, LocaleScriptPinsEmulatedRelease) {
   std::string branch;
   std::string commit;
@@ -243,7 +252,7 @@ void expectMadeFromScriptPins(const char* path, const char* commitScript = HYDRO
   ASSERT_NO_FATAL_FAILURE(readScriptPin(commitScript, "COMMIT", &commit));
   std::ifstream in(path);
   ASSERT_TRUE(in) << "cannot open " << path;
-  const std::regex made(R"(// (android\d+-release) at ([0-9a-f]{40}),)");
+  const std::regex made("// (" + kAnyRelease + R"() at ([0-9a-f]{40}),)");
   int named = 0;
   for (std::string line; std::getline(in, line) && line.rfind("//", 0) == 0;) {
     std::smatch m;
@@ -271,13 +280,13 @@ TEST(SdkBaseline, PluralRulesComeFromScriptPins) {
 
 // The port itself is not read, only what each file says it was ported from: the code ported from
 // AOSP (ConfigMatch.cpp, LocaleData.h, ConfigParser.cpp, Xid.h) and the tests ported with it name
-// the release of BRANCH, as do README.md, that of framework/ and Version.h, and any other
-// android<N>-release they name is held to it too. Raising BRANCH without them fails here (#215), so
-// that a new release is not taken without looking at the code that says it follows the old one.
+// the release of BRANCH, as do README.md, that of framework/ and Version.h, and any other release
+// of AOSP they name is held to it too. Raising BRANCH without them fails here (#215), so that a new
+// release is not taken without looking at the code that says it follows the old one.
 TEST(SdkBaseline, PortNamesScriptRelease) {
   std::string branch;
   ASSERT_NO_FATAL_FAILURE(readScriptPin(HYDROID_LOCALE_SCRIPT, "BRANCH", &branch));
-  const std::regex release(R"(android\d+-release)");
+  const std::regex release(kAnyRelease);
   for (const char* relative :
        {"src/core/ConfigMatch.cpp", "src/core/LocaleData.h", "src/core/ConfigParser.cpp",
         "src/core/Xid.h", "tests/ConfigMatchTest.cpp", "tests/ConfigParserTest.cpp", "README.md",

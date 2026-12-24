@@ -80,9 +80,9 @@ struct ResolvedValue {
 class Resources {
  public:
   // For `table`, which must outlive this, and the default configuration, which takes the values
-  // without qualifiers, or with a version up to kEmulatedSdkVersion (Version.h), and those of a
-  // density, which never keeps a value from matching. It asks for no density, which is mdpi, as
-  // is a value of none: values-anydpi/ comes before all, then values-mdpi/, as good as values/
+  // without qualifiers, or with a version up to that of Version.h (kEmulatedSdkVersion), and those
+  // of a density, which never keeps a value from matching. It asks for no density, which is mdpi,
+  // as is a value of none: values-anydpi/ comes before all, then values-mdpi/, as good as values/
   // and after it in the table, then values/, then the other densities.
   HYDROID_RES_API explicit Resources(const ResourceTable& table);
   HYDROID_RES_API ~Resources();
@@ -130,8 +130,8 @@ class Resources {
   //   - A language that has an old code is given that code, which is the one Android's resources
   //     go by: he is iw, id is in, yi is ji. So values-iw/ is Hebrew, and values-he/ is not
   //     picked for it.
-  //   - A version of 0, with no minor version, is kEmulatedSdkVersion. A minor version alone is
-  //     kept as it is.
+  //   - A version of 0, with no minor version, is kEmulatedSdkVersion with kEmulatedMinorVersion.
+  //     Any other is kept as it is: 37 alone is 37.0, and so is a minor version alone.
   //   - The longer side of the screen in pixels is its width, so a phone held upright, of
   //     1080x2400, is 2400x1080 and takes values-2000x1000/, not values-800x480/.
   //   - navHidden is Any, as Android tells its resources nothing of it.
