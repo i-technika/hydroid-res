@@ -2836,8 +2836,9 @@ def by_framework_ids(text: str, newer: list) -> str:
     return re.sub(r"(?<=[@?*+ ])0x01[0-9a-f]{6}\b", lambda m: framework_id(m[0], newer), text)
 
 
-# The configuration a value starts with, as "      (sw600dp) ".
+# The configuration a value starts with, as "      (sw600dp) ", and the version one ends with.
 DUMP_CONFIG = re.compile(r"      \(([^)]*)\) ")
+DUMP_VERSION = re.compile(r"-?v\d+(?:\.\d+)?$")
 # One of a locale: a language, or b+ and a tag, after the mcc and mnc if any. (car) is a UI mode.
 DUMP_LOCALE = re.compile(r"(?:mcc\d+-?)?(?:mnc\d+-?)?(?:b\+|(?!car(?:-|$))[a-z]{2,3}(?:-|$))")
 
@@ -2846,14 +2847,16 @@ def kept_values(body: list) -> list:
     """What `body`, the lines of the values of a resource, says of the flags on them: the values,
     and of those for a locale only the configurations, as some translations came to the release
     after its android.jar was made. Not those for the pseudo-locales, which only android.jar has.
-    (night-v8) is (night), as in android.jar, whose minSdk has every version up to it left out."""
+    A configuration is without its version, (sw600dp-v13) as (sw600dp), as in android.jar, whose
+    minSdk has every version up to it left out."""
     kept, config = [], None
     for line in body:
         starts = DUMP_CONFIG.match(line)
         if starts:
-            config = starts[1]
+            config = DUMP_VERSION.sub("", starts[1])
+            line = f"      ({config}) {line[starts.end():]}"
         if not DUMP_LOCALE.match(config):
-            kept.append(line.replace("(night-v8)", "(night)"))
+            kept.append(line)
         elif starts and not config.startswith(("en-rXA", "ar-rXB")):
             kept.append(config)
     return kept

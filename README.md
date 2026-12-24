@@ -212,9 +212,9 @@ From 1.0, and until 2.0:
     follows 37.2. A device that gives no version (`sdk_version` and `minor_version` both 0) is of it
     too; one that gives 37 alone is of 37.0 in both.
 - **`.hrt` files** are of one format, which only a minor release changes. They are then compiled
-  again; a file of another format does not load, and says so. An app's is also compiled again when
-  the `framework.hrt` it was compiled with changes, as from 1.0 to 1.1: with another one it does not
-  load, and says so ([Compiled tables](#compiled-tables)).
+  again; a file of another format does not load, and says so. That of an app that names something of
+  `@android:` is also compiled again when the `framework.hrt` it was compiled with changes, as from
+  1.0 to 1.1: with another one it does not load, and says so ([Compiled tables](#compiled-tables)).
 
 The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
 too. A DLL's name has none, so what uses one through the C++ API should compare

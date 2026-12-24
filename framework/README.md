@@ -21,8 +21,8 @@ are one higher here. Eight resources more, none of them public, are in only one 
 
 AOSP's translations are newer in places too: 48 of them, of 36 strings, all private, are not those
 of `android.jar`. `scripts/golden/gen_aapt2_table.py` checks the names and the ids of all the
-resources against `android.jar`, and the values of those a feature flag or `get_framework.py`
-decides.
+resources against `android.jar`, and the values, but for translations, of those a feature flag or
+`get_framework.py` decides.
 
 It is under the Apache License 2.0: `NOTICE` is AOSP's own notice for it, with the license.
 What ships `res/`, or a part of it, ships `NOTICE` too.
