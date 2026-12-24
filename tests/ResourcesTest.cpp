@@ -268,8 +268,11 @@ TEST(Resources, GenerationChangesWithTheConfiguration) {
   // The same configuration again changes nothing, however it is given.
   resources.setConfiguration(dev("night"));
   EXPECT_EQ(resources.generation(), night);
-  resources.setConfiguration(cfg("night-v37"));
+  resources.setConfiguration(cfg("night-v37.2"));
   EXPECT_EQ(resources.generation(), night);
+  // A device of 37.0 is another.
+  resources.setConfiguration(cfg("night-v37"));
+  EXPECT_NE(resources.generation(), night);
 
   resources.setConfiguration(dev("notnight"));
   EXPECT_NE(resources.generation(), night);
