@@ -35,8 +35,10 @@ foreach(symbol IN LISTS symbols)
     continue()
   endif()
   set(name "${CMAKE_MATCH_1}")
-  if(CMAKE_NM AND CMAKE_HOST_APPLE)
-    string(REGEX REPLACE "^_" "" name "${name}")
+  # Every C name has an underscore before it there. Not string(REGEX REPLACE "^_"), which takes the
+  # second one of "__Z" away too before CMake 4.1.
+  if(CMAKE_NM AND CMAKE_HOST_APPLE AND name MATCHES "^_(.*)$")
+    set(name "${CMAKE_MATCH_1}")
   endif()
   if(name MATCHES "hydroid_res_version")
     math(EXPR count "${count} + 1")
