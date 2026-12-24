@@ -13,9 +13,9 @@ switches and writes the same data as sorted arrays, which src/core/LocaleData.cp
 
 Usage: python scripts/gen_locale_data.py [<LocaleDataLookup.cpp>]
 Without a file it downloads the one of COMMIT from android.googlesource.com. BRANCH is the
-android<N>-release the matching code in src/core/ConfigMatch.cpp and LocaleData.cpp was ported
+android<N>-qpr<M>-release the matching code in src/core/ConfigMatch.cpp and LocaleData.cpp was ported
 from, and COMMIT the commit of it golden/aosp/framework_res_dirs.txt lists. Raise both with
-kEmulatedSdkVersion (include/hydroid/res/Version.h), port the matching code again and make the
+kEmulatedSdkVersion and kEmulatedMinorVersion (include/hydroid/res/Version.h), port the matching code again and make the
 tables again, and with scripts/gen_xid_tables.py, which reads COMMIT from here, the table of the
 characters of resource names (src/core/XidTables.inc): SdkBaselineTest wants the headers of the
 tables, and the files that name the release they were ported from, to say these. The locale tables
@@ -31,8 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src" / "core" / "LocaleDataTables.inc"
-BRANCH = "android17-release"
-COMMIT = "94b4c163b7dfe5ce3607f7bb8456f9573f7de57d"
+BRANCH = "android17-qpr2-release"
+COMMIT = "008444ab4b0b846a884dcbe6de97d8d5cd4e7451"
 SOURCE = "libs/androidfw/LocaleDataLookup.cpp"
 URL = f"https://android.googlesource.com/platform/frameworks/base/+/{COMMIT}/{SOURCE}?format=TEXT"
 

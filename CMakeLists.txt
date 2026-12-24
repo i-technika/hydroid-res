@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(hydroid-res
-  VERSION 1.0.0
+  VERSION 1.1.0
   DESCRIPTION "Android resource system for Hydroid (UIKit, GTK4, WinUI 3)"
   LANGUAGES C CXX)
 
@@ -32,6 +32,11 @@ set(hydroid_res_shared_requested "${BUILD_SHARED_LIBS}")
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
 include(Dependencies)
+
+# No target below is made as a unity build, whatever a parent project asks for (#454): names that two
+# .cpp files have would clash in one. After the dependencies, which build as one, and of which some
+# may be the parent's.
+set(CMAKE_UNITY_BUILD OFF)
 
 add_subdirectory(src)
 

@@ -7,7 +7,7 @@
       "condition": {
         "requestedLocales": "ko-KR,it-IT",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "ko-KR,it-IT",
           "mcc": 310,
@@ -63,7 +63,7 @@
       "condition": {
         "requestedLocales": "ko-KR,it-IT",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "ko-KR,it-IT",
           "mcc": 310,

@@ -670,7 +670,7 @@
     "screenWidthDp": 320,
     "screenHeightDp": 568,
     "sdkInt": 37,
-    "sdkIntFull": 3700000,
+    "sdkIntFull": 3700002,
     "requestedLocales": "en-US",
     "configuration": {
      "locales": "en-US",
@@ -841,7 +841,7 @@
     "screenWidthDp": 320,
     "screenHeightDp": 568,
     "sdkInt": 37,
-    "sdkIntFull": 3700000,
+    "sdkIntFull": 3700002,
     "requestedLocales": "ko-KR",
     "configuration": {
      "locales": "ko-KR",
@@ -1012,7 +1012,7 @@
     "screenWidthDp": 320,
     "screenHeightDp": 568,
     "sdkInt": 37,
-    "sdkIntFull": 3700000,
+    "sdkIntFull": 3700002,
     "requestedLocales": "ar-EG",
     "configuration": {
      "locales": "ar-EG",
@@ -1183,7 +1183,7 @@
     "screenWidthDp": 320,
     "screenHeightDp": 568,
     "sdkInt": 37,
-    "sdkIntFull": 3700000,
+    "sdkIntFull": 3700002,
     "requestedLocales": "ru-RU",
     "configuration": {
      "locales": "ru-RU",
@@ -1354,7 +1354,7 @@
     "screenWidthDp": 320,
     "screenHeightDp": 568,
     "sdkInt": 37,
-    "sdkIntFull": 3700000,
+    "sdkIntFull": 3700002,
     "requestedLocales": "cy,ar",
     "configuration": {
      "locales": "ar,cy",

@@ -16,8 +16,9 @@
  *   - no function goes, or changes what it takes and gives. But the text of
  *     hydroid_res_table_error may change, and so may an answer where Android itself changed it:
  *     the answers are those of the Android release that hydroid-res follows, kEmulatedSdkVersion
- *     (hydroid/res/Version.h), and a later 1.x may follow a later one. A device that gives no
- *     version, an sdk_version of 0, is of that release too.
+ *     and kEmulatedMinorVersion (hydroid/res/Version.h), and a later 1.x may follow a later one:
+ *     1.0 followed 37.0, and 1.1 follows 37.2. A device that gives no version, an sdk_version and
+ *     a minor_version of 0, is of that release too.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
  *     size and may have more of them. What needs more comes as a new function and a new struct.
  *   - an enum may have new values: a value that is none of those here is one of a later 1.x.
@@ -345,9 +346,10 @@ HYDROID_RES_API int hydroid_res_resources_set_configuration(
     const char* HYDROID_RES_NONNULL const* HYDROID_RES_NULLABLE locales, size_t locale_count);
 
 /* The configuration the values are picked for, into `out`: the device's as
- * hydroid_res_resources_set_configuration made it, with the locale it chose. 1 if it did; -1 if
- * there was no memory to take in what the table has changed, which the first call after a change
- * does, and `out` is left as it was. */
+ * hydroid_res_resources_set_configuration made it, with the locale it chose, and with a version
+ * where that had none: to give it another, or none, set minor_version as well as sdk_version. 1 if
+ * it did; -1 if there was no memory to take in what the table has changed, which the first call
+ * after a change does, and `out` is left as it was. */
 HYDROID_RES_API int hydroid_res_resources_configuration(const hydroid_res_resources* resources,
                                                         hydroid_res_config* out);
 

@@ -7,7 +7,7 @@
       "condition": {
         "requestedLocales": "de-DE,fr-FR,es-ES",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "de-DE,fr-FR,es-ES",
           "mcc": 310,
@@ -63,7 +63,7 @@
       "condition": {
         "requestedLocales": "de-DE,fr-FR,es-ES",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "de-DE,fr-FR,es-ES",
           "mcc": 310,
@@ -119,7 +119,7 @@
       "condition": {
         "requestedLocales": "it-IT,de-DE",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "de-DE,it-IT",
           "mcc": 310,
@@ -175,7 +175,7 @@
       "condition": {
         "requestedLocales": "it-IT,de-DE",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "de-DE,it-IT",
           "mcc": 310,

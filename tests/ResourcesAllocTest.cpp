@@ -180,7 +180,7 @@ long addPackage(ResourceTable& table, const TempDir& dir, const std::vector<cons
 // The locale Resources chose, as a folder would name it.
 std::string chosen(const Resources& resources) {
   Config c = resources.configuration();
-  c.sdkVersion = 0;
+  c.sdkVersion = c.minorVersion = 0;
   return toString(c);
 }
 

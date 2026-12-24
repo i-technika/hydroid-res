@@ -300,14 +300,18 @@ if(HYDROID_RES_INSTALL AND TARGET hydroid-rc)
       list(APPEND own_xml "-DSTATIC_LIBRARY=$<TARGET_FILE_NAME:hydroid-res>")
     endif()
   endif()
-  # Only one who asks for no position-independent code gets none.
+  # A static library links into a shared one only where it has position-independent code: not where
+  # one asks for none, nor in a parent project that does not ask for it (#459).
   set(module ON)
-  if(DEFINED CMAKE_POSITION_INDEPENDENT_CODE AND NOT CMAKE_POSITION_INDEPENDENT_CODE)
+  get_target_property(type hydroid-res TYPE)
+  get_target_property(pic hydroid-res POSITION_INDEPENDENT_CODE)
+  if(type STREQUAL "STATIC_LIBRARY" AND NOT pic)
     set(module OFF)
   endif()
   add_test(NAME Install.IsAllAConsumerNeeds
     COMMAND ${CMAKE_COMMAND} ${nested}
       "-DBUILD=${PROJECT_BINARY_DIR}"
+      "-DTOP_BUILD=${CMAKE_BINARY_DIR}"
       "-DCONFIG=$<CONFIG>"
       "-DVERSION=${PROJECT_VERSION}"
       "-DMODULE=${module}"

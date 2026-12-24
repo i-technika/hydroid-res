@@ -7,7 +7,7 @@
       "condition": {
         "requestedLocales": "de-DE,es-ES,en-US",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "de-DE,es-ES,en-US",
           "mcc": 310,

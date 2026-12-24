@@ -215,6 +215,7 @@ Config effectiveConfig(const Config& device, const Config* locale) {
   config.lang = oldCode(config.lang);
   if (config.sdkVersion == 0 && config.minorVersion == 0) {
     config.sdkVersion = static_cast<uint16_t>(kEmulatedSdkVersion);
+    config.minorVersion = static_cast<uint16_t>(kEmulatedMinorVersion);
   }
   // ResourcesImpl.updateConfiguration gives the display its longer side as the width, however the
   // device is held, and AssetManager.setConfiguration takes no navigationHidden.

@@ -100,7 +100,7 @@ int usage() {
       "        for none), and whose languages, the most wanted first, are the BCP 47\n"
       "        tags of --locales (ko-KR,en-US): first the locale it reads them in, then\n"
       "        a line for each resource, with the configuration of its value. Without a\n"
-      "        version (v34) among the qualifiers, the device is of API %d; with one,\n"
+      "        version (v34) among the qualifiers, the device is of API %d.%d; with one,\n"
       "        of that one, even where a folder so named is of a later (night-v4)\n"
       "    --locale-config  the app's LocaleConfig (res/xml/locales_config.xml), which\n"
       "        the resources are given after the first device, as Android gives it, if\n"
@@ -129,7 +129,7 @@ int usage() {
       "        it names others: a language in its qualifiers, which drops the --locales\n"
       "        before, or --locales. pick prints the lines of each device in turn,\n"
       "        each starting with its locale\n",
-      res::kEmulatedSdkVersion);
+      res::kEmulatedSdkVersion, res::kEmulatedMinorVersion);
   return 2;
 }
 
@@ -711,7 +711,8 @@ std::string_view versionPart(std::string_view qualifiers) {
 
 // The device of `qualifiers`, as parseConfig reads a folder name, but for the version that it
 // raises to the first that knows a qualifier (night is night-v8, and night-v4 too): a device is
-// of the version it says, and of kEmulatedSdkVersion, through setConfiguration, if it says none.
+// of the version it says (v37 is 37.0), and of that of Version.h, through setConfiguration, if it
+// says none.
 // nullopt, said on stderr, for what is no folder name, and for a version no device has, which a
 // folder may name only as it is raised: anydpi-v4.1 is anydpi-v21, but a minor version needs v36
 // or later.

@@ -7,7 +7,7 @@
       "condition": {
         "requestedLocales": "ja-JP,ko-KR",
         "sdkInt": 37,
-        "sdkIntFull": 3700000,
+        "sdkIntFull": 3700002,
         "configuration": {
           "locales": "ja-JP,ko-KR",
           "mcc": 310,

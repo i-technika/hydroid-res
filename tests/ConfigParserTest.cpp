@@ -456,7 +456,7 @@ TEST(ParseLanguageTag, LeavesOutExtensions) {
   EXPECT_EQ(localeOfTag("ko-K"), "ko");
 }
 
-// What ResTable_config::setBcp47Locale (android17-release) gives: each variant is written over
+// What ResTable_config::setBcp47Locale (android17-qpr2-release) gives: each variant is written over
 // the front of the one before.
 TEST(ParseLanguageTag, LaterVariantIsWrittenOverTheEarlier) {
   EXPECT_EQ(localeOfTag("sl-rozaj-biske"), "b+sl+biske");

@@ -8,7 +8,7 @@
     "screenWidthDp": 320,
     "screenHeightDp": 568,
     "sdkInt": 37,
-    "sdkIntFull": 3700000,
+    "sdkIntFull": 3700002,
     "requestedLocales": "sr-ME",
     "configuration": {
       "locales": "sr-ME",
@@ -49,13 +49,13 @@
     "string\/density_bucket": {
       "id": "0x7f080001",
       "type": 3,
-      "data": 77,
+      "data": 79,
       "string": "xhdpi"
     },
     "string\/fw_cancel": {
       "id": "0x7f080002",
       "type": 3,
-      "data": 104672,
+      "data": 109151,
       "string": "Otkaži"
     },
     "string\/greeting": {
@@ -79,25 +79,25 @@
     "string\/pick_density": {
       "id": "0x7f080006",
       "type": 3,
-      "data": 77,
+      "data": 79,
       "string": "xhdpi"
     },
     "string\/pick_density_any": {
       "id": "0x7f080007",
       "type": 3,
-      "data": 81,
+      "data": 83,
       "string": "anydpi"
     },
     "string\/pick_density_none": {
       "id": "0x7f080008",
       "type": 3,
-      "data": 82,
+      "data": 84,
       "string": "nodpi"
     },
     "string\/pick_density_sparse": {
       "id": "0x7f080009",
       "type": 3,
-      "data": 77,
+      "data": 79,
       "string": "xhdpi"
     },
     "string\/pick_en": {
@@ -199,19 +199,19 @@
     "string\/pick_keyboard": {
       "id": "0x7f08001a",
       "type": 3,
-      "data": 57,
+      "data": 59,
       "string": "qwerty"
     },
     "string\/pick_keys_exposed": {
       "id": "0x7f08001b",
       "type": 3,
-      "data": 63,
+      "data": 65,
       "string": "keysexposed"
     },
     "string\/pick_keys_hidden": {
       "id": "0x7f08001c",
       "type": 3,
-      "data": 63,
+      "data": 65,
       "string": "keysexposed"
     },
     "string\/pick_layout_dir": {
@@ -235,14 +235,14 @@
     "string\/pick_mcc": {
       "id": "0x7f080020",
       "type": 3,
-      "data": 128,
+      "data": 130,
       "string": "mcc310-mnc260"
     },
     "string\/pick_minor_version": {
       "id": "0x7f080021",
       "type": 3,
-      "data": 49,
-      "string": "v36.1"
+      "data": 52,
+      "string": "v37.2"
     },
     "string\/pick_nav_hidden": {
       "id": "0x7f080022",
@@ -253,7 +253,7 @@
     "string\/pick_navigation": {
       "id": "0x7f080023",
       "type": 3,
-      "data": 59,
+      "data": 61,
       "string": "nonav"
     },
     "string\/pick_night": {
@@ -265,19 +265,19 @@
     "string\/pick_orientation": {
       "id": "0x7f080025",
       "type": 3,
-      "data": 68,
+      "data": 70,
       "string": "port"
     },
     "string\/pick_pixels": {
       "id": "0x7f080026",
       "type": 3,
-      "data": 54,
+      "data": 56,
       "string": "1920x1080"
     },
     "string\/pick_precedence": {
       "id": "0x7f080027",
       "type": 3,
-      "data": 77,
+      "data": 79,
       "string": "xhdpi"
     },
     "string\/pick_pt": {
@@ -313,7 +313,7 @@
     "string\/pick_sr": {
       "id": "0x7f08002d",
       "type": 3,
-      "data": 97,
+      "data": 99,
       "string": "b+sr+Latn"
     },
     "string\/pick_sw": {
@@ -337,7 +337,7 @@
     "string\/pick_touch": {
       "id": "0x7f080031",
       "type": 3,
-      "data": 72,
+      "data": 74,
       "string": "finger"
     },
     "string\/pick_ui_mode": {
@@ -445,7 +445,7 @@
     "color\/fw_state_list": {
       "id": "0x7f03000a",
       "type": 3,
-      "data": 3308,
+      "data": 3439,
       "string": "res\/color\/primary_text_dark.xml"
     },
     "color\/fw_white": {
@@ -643,13 +643,13 @@
     "drawable\/fw_density": {
       "id": "0x7f050000",
       "type": 3,
-      "data": 7471,
+      "data": 7602,
       "string": "res\/drawable-xhdpi-v4\/btn_star_big_on.png"
     },
     "drawable\/fw_density_reference": {
       "id": "0x7f050001",
       "type": 3,
-      "data": 8320,
+      "data": 8451,
       "string": "res\/drawable-xhdpi-v4\/popup_full_dark.9.png"
     }
   },

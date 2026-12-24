@@ -1,8 +1,8 @@
-# The directories under frameworks/base/core/res/res in AOSP, android17-release at
-# 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d (2026-05-21), one per line. android16-release at
+# The directories under frameworks/base/core/res/res in AOSP, android17-qpr2-release at
+# 008444ab4b0b846a884dcbe6de97d8d5cd4e7451 (2026-11-02), one per line. android16-release at
 # 99b01a65cc4c104933788b3143285ab6bae65827 (2025-05-07) has 2838 of them and none of its own.
 # Listed with:
-#   curl -s 'https://android.googlesource.com/platform/frameworks/base/+/94b4c163b7dfe5ce3607f7bb8456f9573f7de57d/core/res/res/?format=JSON' \
+#   curl -s 'https://android.googlesource.com/platform/frameworks/base/+/008444ab4b0b846a884dcbe6de97d8d5cd4e7451/core/res/res/?format=JSON' \
 #     | python3 -c 'import json, sys; sys.stdin.readline(); print(*sorted(e["name"] for e in json.load(sys.stdin)["entries"] if e["type"] == "tree"), sep="\n")'
 anim
 anim-ldrtl
@@ -2807,6 +2807,7 @@ values-vi
 values-vi-rVN
 values-vi-television
 values-vi-watch
+values-w1000dp
 values-w170dp-notround-watch
 values-w180dp-notround-watch
 values-w192dp

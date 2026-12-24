@@ -1,8 +1,8 @@
 // matches and isBetterThan, which pick a resource's value for a device as Android's
 // ResTable_config::match and isBetterThan do. The cases marked AOSP are those of AOSP's own
 // tests of them (frameworks/base libs/androidfw/tests/Config_test.cpp and ConfigLocale_test.cpp,
-// android17-release), with their comments; GoldenMatchTest checks the same functions against what
-// an emulator picked.
+// android17-qpr2-release), with their comments; GoldenMatchTest checks the same functions against
+// what an emulator picked.
 
 #include <gtest/gtest.h>
 
@@ -789,7 +789,7 @@ TEST(BestCandidate, FollowsTheOrderOfTheTable) {
 }
 
 // A device whose language tag has two variants keeps the last, as setBcp47Locale does. What
-// AOSP's match and isBetterThan (android17-release) pick from the same candidates.
+// AOSP's match and isBetterThan (android17-qpr2-release) pick from the same candidates.
 TEST(BestCandidate, DeviceTagWithTwoVariants) {
   const auto bestForTag = [](const std::vector<const char*>& qualifiers, const char* tag) {
     const Held held = entryOf(qualifiers);
