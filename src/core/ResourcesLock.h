@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include "hydroid/res/Resources.h"
@@ -40,6 +41,10 @@ class ResourcesLock {
   // it, where the generation, which each counts from 0, may be the same.
   uint64_t serial() const;
   uint32_t generation() const;
+
+  // AssetManager2::GetResource: the value of `id`, with a reference as it is. A bag is a reference
+  // to itself, and `candidate` has what it is.
+  std::optional<ResolvedValue> get(ResId id) const;
 
   // AssetManager2::GetBag: nullptr if there is no value of `id` for the configuration, if it is no
   // bag, or if a parent has none. It goes when the generation, or the serial, changes.
