@@ -42,6 +42,8 @@ int main(int argc, char** argv) {
   hydroid_res_font_family* family = NULL;
   hydroid_res_font font;
   hydroid_res_locale_config* languages;
+  hydroid_res_span span;
+  hydroid_res_span_attribute of_tag;
 
   if (argc != 2) {
     fprintf(stderr, "usage: %s <table/res>\n", argv[0]);
@@ -77,6 +79,25 @@ int main(int argc, char** argv) {
   check(names[2] != NULL && strcmp(names[2], "config_order") == 0, "the entry of a name");
   check(hydroid_res_table_name(table, 0, &names[0], &names[1], &names[2]) == 0, "no name");
   check(!names[0] && !names[1] && !names[2], "no parts of a name");
+
+  /* The tags of a text, of which the last is <font color="#ff0000" size="3">. */
+  id = hydroid_res_table_find(table, "@string/styled", package);
+  check(hydroid_res_value_span_count(&value) == 0, "no tags of a string");
+  check(hydroid_res_resources_value(resources, id, &value, NULL) == 1, "value of a styled string");
+  check(value.kind == HYDROID_RES_VALUE_STYLED_STRING, "kind of a styled string");
+  check(hydroid_res_value_span_count(&value) == 4, "span_count");
+  check(hydroid_res_value_span(&value, 3, &span) == 1, "span");
+  check(span.name_length == 4 && strncmp(span.name, "font", 4) == 0, "the name of a tag");
+  check(strcmp(span.tag, "font;color=#ff0000;size=3") == 0, "a tag");
+  check(span.utf8_end - span.utf8_start == 3, "the length of a tag");
+  check(strncmp(value.string + span.utf8_start, "red", 3) == 0, "the text of a tag");
+  check(span.attribute_count == 2, "attribute_count");
+  check(hydroid_res_value_span_attribute(&value, 3, 1, &of_tag) == 1, "span_attribute");
+  check(of_tag.name_length == 4 && strncmp(of_tag.name, "size", 4) == 0, "the name of one");
+  check(of_tag.value_length == 1 && of_tag.value[0] == '3', "the value of one");
+  check(hydroid_res_value_span_attribute(&value, 3, 2, &of_tag) == 0 && !of_tag.name,
+        "no attribute");
+  check(hydroid_res_value_span(&value, 4, &span) == 0 && !span.tag, "no tag");
 
   /* 5dp and 50%, as `data` has them. */
   check(hydroid_res_complex_to_dimension(0x501, &metrics) == 7.5f, "complex_to_dimension");
