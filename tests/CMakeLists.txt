@@ -60,6 +60,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_GOLDEN_STYLES_DIR="${PROJECT_SOURCE_DIR}/golden/styles/data"
   HYDROID_GOLDEN_TREES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/data"
   HYDROID_GOLDEN_TREES_GRADLE="${PROJECT_SOURCE_DIR}/golden/trees/build.gradle.kts"
+  HYDROID_HRT_DIR="${PROJECT_SOURCE_DIR}/tests/hrt"
   HYDROID_LOCALE_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_locale_data.py"
   HYDROID_LOCALE_TABLES="${PROJECT_SOURCE_DIR}/src/core/LocaleDataTables.inc"
   HYDROID_LOCALECONFIG_RES_DIR="${PROJECT_SOURCE_DIR}/golden/localeconfig/src/main/res"

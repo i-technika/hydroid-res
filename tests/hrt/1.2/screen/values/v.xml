@@ -1,0 +1,31 @@
+<resources>
+  <string name="text">text</string>
+  <string name="empty"></string>
+  <string name="styled">a <b>bold <i>both</i></b> end</string>
+  <string name="unicode">한글 &#x1F600;</string>
+  <string name="title">@com.app:string/title</string>
+  <string name="hidden">@*com.app:string/hidden</string>
+  <string name="none">@null</string>
+  <string name="nothing">@empty</string>
+  <color name="c8">#80123456</color><color name="c4">#8123</color><color name="c3">#123</color>
+  <color name="accent">@com.app:color/accent</color>
+  <color name="tint">?com.app:attr/tint</color>
+  <dimen name="d">16.5dp</dimen><dimen name="px">-1px</dimen><dimen name="sp">12sp</dimen>
+  <item name="f" type="dimen" format="float">1.5</item>
+  <item name="p" type="fraction">50%p</item><item name="q" type="fraction">25%</item>
+  <bool name="yes">true</bool><bool name="no">false</bool>
+  <integer name="i">-7</integer><integer name="hex">0x10</integer>
+  <item name="made" type="id"/>
+  <attr name="kind"><enum name="first" value="1"/><enum name="last" value="9"/></attr>
+  <attr name="count" format="integer" min="1" max="9"/>
+  <declare-styleable name="View">
+    <attr name="com.app:tint"/><attr name="kind"/><attr name="com.app:mode"/>
+  </declare-styleable>
+  <style name="Base" parent="com.app:Theme">
+    <item name="com.app:mode">on</item><item name="com.app:edge">top|left</item>
+    <item name="com.app:size">2dp</item><item name="kind">last</item><item name="count">3</item>
+  </style>
+  <style name="Base.Child"><item name="com.app:tint">?com.app:attr/tint</item></style>
+  <array name="a"><item>@com.app:string/title</item><item>3</item><item>text</item></array>
+  <plurals name="n"><item quantity="one">1</item><item quantity="other">more</item></plurals>
+</resources>

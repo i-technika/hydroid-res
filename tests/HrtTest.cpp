@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -313,8 +315,54 @@ TEST(Hrt, TheSameOnEveryPlatform) {
   EXPECT_TRUE(toHrt(all.app()) == toHrt(again.app()));
   const std::string_view bytes = toHrt(all.app());
   const uint64_t hash = detail::xxh64(bytes.data(), bytes.size());
-  EXPECT_EQ(hash, 0x0u) << "0x" << std::hex << hash;
+  EXPECT_EQ(hash, 0xb9877cb025424babu) << "0x" << std::hex << hash;
   EXPECT_EQ(detail::kHrtVersion, 2u);
+}
+
+// Every 1.x reads the files of each one before it, from 1.2 on (README.md, "Compatibility").
+// tests/hrt/ has those that the hydroid-rc of a version made of the folders beside them, which no
+// later one makes again: a version that changes what a file has adds a folder of its own.
+//   hydroid-rc compile app -o app.hrt com.app
+//   hydroid-rc compile screen -o screen.hrt --package-id 0x80 -I app.hrt com.screen
+TEST(Hrt, ReadsTheFilesOfEveryVersion) {
+  for (const char* version : {"1.2"}) {
+    SCOPED_TRACE(version);
+    const std::filesystem::path dir = std::filesystem::path(HYDROID_HRT_DIR) / version;
+    std::vector<Diagnostic> errors;
+    ResourceTable folders;
+    ASSERT_TRUE(folders.addPackage(dir / "app", "com.app", kAppPackageId, &errors))
+        << errorsOf(errors);
+    ASSERT_TRUE(folders.addPackage(dir / "screen", "com.screen", 0x80, &errors))
+        << errorsOf(errors);
+    ResourceTable files;
+    ASSERT_EQ(whyNot(files, dir / "app.hrt"), "");
+    ASSERT_EQ(whyNot(files, dir / "screen.hrt"), "");
+    // The app with another id, so that the screen is linked again.
+    ResourceTable another;
+    ASSERT_TRUE(another.addPackage(dir / "app", "com.app", 0x7e));
+    ResourceTable relinked = another;
+    ASSERT_TRUE(another.addPackage(dir / "screen", "com.screen", 0x80));
+    HrtOptions options;
+    options.relink = true;
+    ASSERT_TRUE(relinked.addHrt(dir / "screen.hrt", options, &errors)) << errorsOf(errors);
+
+    for (const auto& [direct, read] :
+         {std::pair{&folders, &files}, std::pair{&another, &relinked}}) {
+      Resources ofDirect(*direct);
+      Resources ofRead(*read);
+      for (const char* name : {"com.app", "com.screen"}) {
+        SCOPED_TRACE(name);
+        const Package& a = *direct->package(name);
+        const Package& b = *read->package(name);
+        EXPECT_EQ(textOf(a), textOf(b));
+        for (const char* device : {"", "ko-land-hdpi"}) {
+          ofDirect.setConfiguration(parseConfig(device).value());
+          ofRead.setConfiguration(parseConfig(device).value());
+          EXPECT_EQ(picksOf(ofDirect, a), picksOf(ofRead, b));
+        }
+      }
+    }
+  }
 }
 
 TEST(Hrt, HashIsXxh64) {
@@ -906,6 +954,65 @@ TEST(Hrt, ColorsAndFontsReadBackTheSame) {
 }
 
 #ifdef HYDROID_RC
+std::string quoted(const std::filesystem::path& path) { return "\"" + path.string() + "\""; }
+
+// What `hydroid-rc compile` of `res` to `out`, with `with` after that, exits with.
+int runCompile(const std::filesystem::path& res, const std::filesystem::path& out,
+               const std::string& with) {
+  std::string command =
+      quoted(HYDROID_RC) + " compile " + quoted(res) + " -o " + quoted(out) + " " + with;
+#ifdef _WIN32
+  command = "\"" + command + "\"";  // cmd takes the first and the last quote off
+#endif
+  return std::system(command.c_str());
+}
+
+// The files of two screens that an app downloads, each to a folder of its own: where one is does
+// not say which screen it is of, but the package that the value is of does (README.md).
+TEST(Hrt, TheImagesOfAScreenAreInTheFolderOfItsPackage) {
+  const TempDir dir;
+  const auto in = [&](const std::string& name) { return dir.path() / name; };
+  dir.write("app/values/v.xml", "<resources><public type='drawable' name='icon'/></resources>");
+  dir.write("app/drawable-hdpi/icon.png", "app");
+  for (const std::string name : {"one", "two"}) {
+    dir.write(name + "/drawable-hdpi/icon.png", name);
+    dir.write(name + "/font/f.ttf", "font of " + name);
+    dir.write(name + "/values/v.xml",
+              "<resources><drawable name='own'>@drawable/icon</drawable>"
+              "<drawable name='app'>@com.app:drawable/icon</drawable></resources>");
+  }
+  ASSERT_EQ(runCompile(in("app"), in("app.hrt"), "--files " + quoted(in("app-files")) + " com.app"),
+            0);
+  for (const std::string name : {"one", "two"}) {
+    ASSERT_EQ(runCompile(in(name), in(name + ".hrt"),
+                         "--package-id 0x80 -I " + quoted(in("app.hrt")) + " --files " +
+                             quoted(in(name + "-files")) + " com." + name),
+              0);
+  }
+  ResourceTable table;
+  HrtOptions options;
+  options.relink = true;
+  for (const char* file : {"app.hrt", "one.hrt", "two.hrt"}) {
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(table.addHrt(in(file), options, &errors)) << errorsOf(errors);
+  }
+  const Resources resources(table);
+  const auto read = [&](const char* name) -> std::string {
+    const std::optional<ResolvedValue> v = resources.getValue(table.find(name).value());
+    if (!v || v->value.kind() != ValueKind::File) return "no file";
+    const std::string folder = std::string(v->package->name).substr(4) + "-files";
+    const FileRef& file = v->package->files[v->value.index()];
+    std::ifstream bytes(in(folder) / std::string(file.path), std::ios::binary);
+    return {std::istreambuf_iterator<char>(bytes), std::istreambuf_iterator<char>()};
+  };
+  EXPECT_EQ(read("com.one:drawable/own"), "one");
+  EXPECT_EQ(read("com.two:drawable/own"), "two");
+  EXPECT_EQ(read("com.one:drawable/app"), "app");
+  EXPECT_EQ(read("com.two:drawable/app"), "app");
+  EXPECT_EQ(read("com.one:font/f"), "font of one");
+  EXPECT_EQ(read("com.two:font/f"), "font of two");
+}
+
 // The framework, a library with an id of its own and an app that names what is in both, made by
 // hydroid-rc and nothing else, are the packages that addFramework and addPackage make of the
 // folders, whole (#428).
@@ -928,17 +1035,9 @@ TEST(Hrt, MadeByHydroidRcAloneIsTheSame) {
             "<V xmlns:android='http://schemas.android.com/apk/res/android' "
             "xmlns:lib='http://schemas.android.com/apk/res/com.lib' android:text='@string/a' "
             "lib:tint='?com.lib:attr/tint'/>");
-  const auto quoted = [](const std::filesystem::path& path) { return "\"" + path.string() + "\""; };
   const auto in = [&](const char* name) { return dir.path() / name; };
   const auto compile = [&](const std::filesystem::path& res, const char* to,
-                           const std::string& with) {
-    std::string command =
-        quoted(HYDROID_RC) + " compile " + quoted(res) + " -o " + quoted(in(to)) + " " + with;
-#ifdef _WIN32
-    command = "\"" + command + "\"";  // cmd takes the first and the last quote off
-#endif
-    return std::system(command.c_str());
-  };
+                           const std::string& with) { return runCompile(res, in(to), with); };
   const std::string framework = "-I " + quoted(in("framework.hrt"));
   ASSERT_EQ(compile(HYDROID_FRAMEWORK_RES_DIR, "framework.hrt", "android"), 0);
   ASSERT_EQ(compile(in("lib"), "lib.hrt", "--package-id 0x80 " + framework + " com.lib"), 0);
