@@ -195,6 +195,10 @@ c++ -std=c++17 -DHYDROID_RES_SHARED -I<folder>/include main.cpp -L<folder>/lib -
 cl /std:c++17 /EHsc /MD /DHYDROID_RES_SHARED /I<folder>\include main.cpp /Fe:app.exe /link /LIBPATH:<folder>\lib hydroid-res.lib
 ```
 
+With MSVC a program links and runs without `HYDROID_RES_SHARED` too, and nothing warns of it, but
+then no check stops it from running with the DLL of another version
+([Compatibility](#compatibility)). The CMake package defines it by itself.
+
 Beside the program goes, on Linux, `lib/libhydroid-res.so.<major>.<minor>`, the name it is looked
 for by, and on Windows `bin\hydroid-res.dll`. A program of `/MDd` that uses the C++ API takes
 `hydroid-resd.lib` and `hydroid-resd.dll` in their place, as the C++ API is only for a program with
@@ -280,9 +284,13 @@ too, so a program does not start with that of another minor version. A DLL's nam
 | The program uses | A later patch release | A later minor release | An earlier minor release |
 | --- | --- | --- | --- |
 | The C API alone (`hydroid_res.h`), C# too | Runs | Runs | Runs if the DLL has all it calls |
-| The C++ API (any header of `hydroid/res/`) | Runs | Does not start | Does not start |
+| The C++ API (`hydroid/res/`, but for `ResId.h`) | Runs | Does not start | Does not start |
 
-A program or DLL compiled with a header of the C++ API needs the function
+`ResId.h` only takes ids apart and puts them together, so a program of the C API may use it too. The
+program runs, but a `.hrt` file that 1.0 or 1.1 made does not load with a DLL of 1.2 or later:
+compile it again.
+
+A program or DLL compiled with `HYDROID_RES_SHARED` and a header of the C++ API needs the function
 `hydroid_res_cpp_abi_<major>_<minor>` of its own version, which only a DLL of that version has
 (`hydroid/res/AbiGuard.h`). With another, Windows ends the program as it starts, with the error
 `0xC0000139`, and names this function. So an app and the DLLs it has, a library of views for one,
@@ -290,9 +298,10 @@ are all made with the same minor version where they use the C++ API.
 
 This is so from 1.2 on. A program that uses the C++ API and was made with a DLL of 1.0 or 1.1, which
 no release had but a build of one's own may have made, has no such check: with a later DLL it may
-start, and read wrong memory, so make it again. Nor is there one for a DLL that is loaded late
-(`/DELAYLOAD`) or made with MinGW. Compare `hydroid_res_version()` with `HYDROID_RES_VERSION` there:
-major and minor must be the same.
+start, and read wrong memory, so make it again. Nor is there a check in a program that was compiled
+without `HYDROID_RES_SHARED`, that loads the DLL late (`/DELAYLOAD`), or that was made with MinGW.
+Define `HYDROID_RES_SHARED` in the first; in the others compare `hydroid_res_version()` with
+`HYDROID_RES_VERSION`: major and minor must be the same.
 
 A program that includes X11's `Xlib.h`, which makes macros of `None`, `Bool` and `Status`, includes
 the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool`, it has

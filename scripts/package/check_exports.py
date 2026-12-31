@@ -7,7 +7,7 @@
 <include> the folder of the installed headers. Names are compared, and how many functions have each,
 not what they take. scripts/package/package.py runs it on the shared packages.
 
-It also fails if a header of the C++ API does not include AbiGuard.h, or if hydroid_res.h does.
+It also fails if a header of the C++ API does not include AbiGuard.h, or if one of UNGUARDED does.
 """
 
 import collections
@@ -18,8 +18,9 @@ import subprocess
 import sys
 
 GUARD = "hydroid/res/AbiGuard.h"
-# Those that hydroid_res.h includes.
-C_HEADERS = {"hydroid_res.h", "hydroid/res/Export.h", "hydroid/res/VersionNumber.h"}
+# hydroid_res.h and those it includes, and ResId.h, which needs nothing of the library.
+UNGUARDED = {"hydroid_res.h", "hydroid/res/Export.h", "hydroid/res/ResId.h",
+             "hydroid/res/VersionNumber.h"}
 COMMENT_OR_DIRECTIVE = re.compile(
     r"/\*.*?\*/|//[^\n]*|^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", re.DOTALL | re.MULTILINE)
 MARKED = re.compile(r"(\bfriend\s+)?\bHYDROID_RES_API\b([^;{]*)")
@@ -104,7 +105,7 @@ def problems(library, build, include):
     for path in sorted(include.rglob("*.h")):
         header = path.relative_to(include).as_posix()
         guarded = GUARD in included(header, include)
-        if header != GUARD and guarded == (header in C_HEADERS):
+        if header != GUARD and guarded == (header in UNGUARDED):
             yield f"{header} {'includes' if guarded else 'does not include'} {GUARD}"
 
 

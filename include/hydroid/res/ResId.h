@@ -2,8 +2,6 @@
 
 #include <cstdint>
 
-#include "hydroid/res/AbiGuard.h"
-
 namespace hydroid::res {
 
 using ResId = uint32_t;  // 0xPPTTEEEE, same layout as Android
