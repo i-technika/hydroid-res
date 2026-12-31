@@ -14,6 +14,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -319,49 +320,114 @@ TEST(Hrt, TheSameOnEveryPlatform) {
   EXPECT_EQ(detail::kHrtVersion, 2u);
 }
 
+// What textOf leaves out of `package`, as numbers: each that a file has, but for places in it.
+std::string numbersOf(const Package& package) {
+  std::ostringstream out;
+  const auto value = [&](const Value& v) {
+    out << ' ' << static_cast<int>(v.kind());
+    if (v.kind() == ValueKind::Color) out << ':' << static_cast<int>(v.colorFormat());
+    if (v.kind() == ValueKind::Int) out << ':' << static_cast<int>(v.intFormat());
+    if (v.kind() == ValueKind::Dimension || v.kind() == ValueKind::Fraction) {
+      out << ':' << v.complexData();
+    }
+  };
+  for (const TypeTable& type : package.types) {
+    out << static_cast<int>(type.type) << '\n';
+    for (const Entry& entry : type.entries) {
+      out << ' ' << entry.name << ' ' << entry.stagedId << ' ' << entry.isStaged;
+      for (const Candidate& c : entry.candidates) value(c.value);
+      out << '\n';
+    }
+  }
+  for (const Style& style : package.styles) {
+    out << "style";
+    for (const Style::Item& item : style.items) value(item.value);
+    out << '\n';
+  }
+  for (const Array& array : package.arrays) {
+    out << "array";
+    for (const Value& v : array.items) value(v);
+    out << '\n';
+  }
+  for (const AttrDecl& attr : package.attrs) {
+    out << "attr " << attr.formats << ' ' << attr.min << ' ' << attr.max;
+    for (const AttrDecl::Symbol& s : attr.symbols) out << ' ' << static_cast<int>(s.format);
+    out << '\n';
+  }
+  for (const XmlTree& tree : package.xmlTrees) {
+    out << "xml";
+    for (const XmlTree::Attribute& a : tree.attributes) value(a.value);
+    out << '\n';
+  }
+  return out.str();
+}
+
 // Every 1.x reads the files of each one before it, from 1.2 on (README.md, "Compatibility").
 // tests/hrt/ has those that the hydroid-rc of a version made of the folders beside them, which no
-// later one makes again: a version that changes what a file has adds a folder of its own.
+// later one makes again, and what is in each as text: a version that changes what a file has adds
+// a folder of its own. app2 is a later version of app. In tests/hrt/1.2:
+//   hydroid-rc compile android -o android.hrt android
 //   hydroid-rc compile app -o app.hrt com.app
-//   hydroid-rc compile screen -o screen.hrt --package-id 0x80 -I app.hrt com.screen
+//   hydroid-rc compile app2 -o app2.hrt com.app
+//   hydroid-rc compile screen -o screen.hrt --package-id 0x80 -I android.hrt -I app.hrt com.screen
+//   hydroid-rc compile all -o all.hrt --package-id 0x81 com.all
+//   hydroid-rc compile alone -o alone.hrt com.alone
 TEST(Hrt, ReadsTheFilesOfEveryVersion) {
-  for (const char* version : {"1.2"}) {
-    SCOPED_TRACE(version);
-    const std::filesystem::path dir = std::filesystem::path(HYDROID_HRT_DIR) / version;
-    std::vector<Diagnostic> errors;
-    ResourceTable folders;
-    ASSERT_TRUE(folders.addPackage(dir / "app", "com.app", kAppPackageId, &errors))
-        << errorsOf(errors);
-    ASSERT_TRUE(folders.addPackage(dir / "screen", "com.screen", 0x80, &errors))
-        << errorsOf(errors);
-    ResourceTable files;
-    ASSERT_EQ(whyNot(files, dir / "app.hrt"), "");
-    ASSERT_EQ(whyNot(files, dir / "screen.hrt"), "");
-    // The app with another id, so that the screen is linked again.
-    ResourceTable another;
-    ASSERT_TRUE(another.addPackage(dir / "app", "com.app", 0x7e));
-    ResourceTable relinked = another;
-    ASSERT_TRUE(another.addPackage(dir / "screen", "com.screen", 0x80));
-    HrtOptions options;
-    options.relink = true;
-    ASSERT_TRUE(relinked.addHrt(dir / "screen.hrt", options, &errors)) << errorsOf(errors);
-
-    for (const auto& [direct, read] :
-         {std::pair{&folders, &files}, std::pair{&another, &relinked}}) {
-      Resources ofDirect(*direct);
-      Resources ofRead(*read);
-      for (const char* name : {"com.app", "com.screen"}) {
-        SCOPED_TRACE(name);
-        const Package& a = *direct->package(name);
-        const Package& b = *read->package(name);
-        EXPECT_EQ(textOf(a), textOf(b));
-        for (const char* device : {"", "ko-land-hdpi"}) {
-          ofDirect.setConfiguration(parseConfig(device).value());
-          ofRead.setConfiguration(parseConfig(device).value());
-          EXPECT_EQ(picksOf(ofDirect, a), picksOf(ofRead, b));
+  const std::filesystem::path all = HYDROID_HRT_DIR;
+  for (const std::string made : {"1.2"}) {
+    const std::filesystem::path dir = all / made;
+    // Until the version is another, the files are to be those that this one makes: a format that no
+    // release has may still change, and the files with it.
+    const bool now = std::string(version()) == made + ".0";
+    std::set<ResType> types;
+    std::set<ValueKind> kinds;
+    const auto check = [&](const ResourceTable& table, const char* name) {
+      const Package& package = table.packages().back();
+      std::ifstream in(dir / (std::string(name) + ".txt"), std::ios::binary);
+      const std::string expected{std::istreambuf_iterator<char>(in),
+                                 std::istreambuf_iterator<char>()};
+      const std::string text = textOf(package) + numbersOf(package);
+      EXPECT_TRUE(text == expected) << name << ".txt should be:\n" << text << "(end)";
+      for (const TypeTable& type : package.types) {
+        types.insert(type.type);
+        for (const Entry& entry : type.entries) {
+          for (const Candidate& c : entry.candidates) kinds.insert(c.value.kind());
         }
       }
+    };
+    const auto compiled = [&](ResourceTable table, const Package& read, const char* folder) {
+      if (!now) return;
+      std::vector<Diagnostic> errors;
+      ASSERT_TRUE(table.addPackage(dir / folder, read.name, read.id, &errors)) << errorsOf(errors);
+      EXPECT_TRUE(toHrt(table.packages().back()) == toHrt(read)) << folder;
+    };
+    const auto add = [&](ResourceTable& table, const char* name) {
+      SCOPED_TRACE(name);
+      const ResourceTable before = table;
+      ASSERT_EQ(whyNot(table, dir / (std::string(name) + ".hrt")), "");
+      check(table, name);
+      compiled(before, table.packages().back(), name);
+    };
+    ResourceTable table;
+    for (const char* name : {"android", "app", "screen", "all"}) {
+      add(table, name);
+      if (HasFatalFailure()) return;
     }
+    EXPECT_EQ(types.size(), static_cast<size_t>(ResType::Xml) + 1);
+    EXPECT_EQ(kinds.size(), static_cast<size_t>(ValueKind::StyleableDecl) + 1);
+    ResourceTable without;
+    add(without, "alone");
+
+    ResourceTable later;
+    add(later, "android");
+    add(later, "app2");
+    const ResourceTable before = later;
+    HrtOptions options;
+    options.relink = true;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(later.addHrt(dir / "screen.hrt", options, &errors)) << errorsOf(errors);
+    check(later, "screen-with-app2");
+    compiled(before, later.packages().back(), "screen");
   }
 }
 
@@ -489,8 +555,7 @@ TEST(Hrt, ReadsWhatALaterVersionAddsUnlessItMustKnowIt) {
     std::memcpy(&offset, bytes.data() + offsetof(ImageHeader, configs), sizeof offset);
     return static_cast<uint32_t>(offset) + static_cast<uint32_t>(offsetof(ImageHeader, configs));
   }();
-  for (const size_t room : {offsetof(ImageHeader, room), sizeof(ImageHeader) - 1,
-                            configs + offsetof(detail::ConfigSlot, room)}) {
+  for (const size_t room : {offsetof(ImageHeader, room), sizeof(ImageHeader) - 1}) {
     SCOPED_TRACE(room);
     EXPECT_EQ(bytes.at(room), '\0');
     std::string more = bytes;
@@ -500,12 +565,22 @@ TEST(Hrt, ReadsWhatALaterVersionAddsUnlessItMustKnowIt) {
     EXPECT_EQ(whyNot(table, all.file(more)), "");
     EXPECT_TRUE(textOf(*table.package("com.example")) == textOf(all.app()));
   }
-  for (const uint32_t flag : {2u, 0x80000000u}) {
+  for (const uint32_t flag : {2u, 0x8000u, 0x80010002u}) {
+    SCOPED_TRACE(flag);
     std::string must = bytes;
     put(must, offsetof(ImageHeader, flags), flag);
     rehash(must);
     ResourceTable table = all.lib;
     EXPECT_EQ(whyNot(table, all.file(must)), kOfALaterVersion);
+  }
+  // A qualifier that this version does not know, whether the file says so or not: the value is not
+  // one for every device.
+  for (const size_t more : {size_t{0}, sizeof(detail::ConfigSlot::room) - 1}) {
+    std::string qualified = bytes;
+    qualified.at(configs + offsetof(detail::ConfigSlot, room) + more) = 1;
+    rehash(qualified);
+    ResourceTable table = all.lib;
+    EXPECT_EQ(whyNot(table, all.file(qualified)), kOfALaterVersion);
   }
 }
 
@@ -1448,6 +1523,163 @@ TEST(Hrt, CompiledWithoutTheFrameworkIsNotLinkedAgain) {
                   "name something in that: compile it again with it"});
 }
 
+// A text that is given an <attr> of any text is a number once the <attr> has an <enum> or <flag> of
+// that name.
+TEST(Hrt, LinkedAgainSaysWhichTextsAreNamesNow) {
+  const TempDir dir;
+  const auto app = [&](const std::string& mode, const std::string& edge) {
+    dir.write("app/values/v.xml",
+              "<resources><attr name='mode' format='string'><enum name='on' value='1'/>" + mode +
+                  "</attr><attr name='edge' format='string'><flag name='left' value='1'/>" + edge +
+                  "</attr><attr name='text' format='string'/><public type='attr' name='mode'/>"
+                  "<public type='attr' name='edge'/><public type='attr' name='text'/></resources>");
+    ResourceTable table;
+    EXPECT_TRUE(table.addPackage(dir.path() / "app", "com.app", kAppPackageId));
+    return table;
+  };
+  dir.write("screen/values/v.xml", R"(<resources>
+  <style name="A"><item name="com.app:mode">auto</item><item name="com.app:edge">left | top</item>
+    <item name="com.app:text">auto</item></style>
+  <style name="B"><item name="com.app:mode">auto</item><item name="com.app:edge">top|other</item>
+  </style>
+</resources>)");
+  dir.write("screen/layout/main.xml",
+            "<V xmlns:app='http://schemas.android.com/apk/res/com.app' app:mode=' later ' "
+            "app:edge='top' app:text='top' plain='auto'/>");
+  ResourceTable one = app("", "");
+  ASSERT_TRUE(one.addPackage(dir.path() / "screen", "com.screen", kScreenId));
+  const std::filesystem::path file = dir.path() / "screen.hrt";
+  writeBytes(file, toHrt(*one.package("com.screen")));
+
+  ResourceTable two = app("<enum name='auto' value='2'/><enum name='later' value='3'/>",
+                          "<flag name='top' value='2'/>");
+  const std::string in = " in the package com.app that is loaded";
+  const auto is = [&](const std::string& text, const std::string& attr) {
+    return "the text \"" + text + "\", which it gives com.app:attr/" + attr +
+           ", is the name of a value of that" + in;
+  };
+  Texts found = unlinked(two, file);
+  std::sort(found.begin(), found.end());
+  ASSERT_EQ(found.size(), 4u);
+  EXPECT_EQ(found[0], is(" later ", "mode"));
+  EXPECT_EQ(found[1], is("auto", "mode"));
+  EXPECT_EQ(found[2], is("left | top", "edge"));
+  EXPECT_EQ(found[3], is("top", "edge"));
+
+  // Of other names, it is as it is compiled again.
+  two = app("<enum name='a' value='2'/>", "<flag name='b' value='2'/>");
+  ResourceTable direct = app("<enum name='a' value='2'/>", "<flag name='b' value='2'/>");
+  ASSERT_TRUE(direct.addPackage(dir.path() / "screen", "com.screen", kScreenId));
+  ASSERT_EQ(unlinked(two, file), Texts());
+  expectSame(direct, two, {""});
+}
+
+// A file that a later version made to have something that is to be linked again with the rest: it
+// is read with the packages it was compiled with, and with no others.
+TEST(Hrt, LinkedAgainMustKnowAllThatIsToBeLinked) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  for (const uint32_t flag : {0x00010000u, 0x80000000u}) {
+    SCOPED_TRACE(flag);
+    std::string bytes(toHrt(*one.package("com.screen")));
+    put(bytes, offsetof(ImageHeader, flags), flag);
+    rehash(bytes);
+    const std::filesystem::path file = versions.dir.path() / "later.hrt";
+    writeBytes(file, bytes);
+    ResourceTable same = versions.app("1");
+    EXPECT_EQ(whyNot(same, file), "");
+    ResourceTable linked = versions.app("1");
+    EXPECT_EQ(unlinked(linked, file), Texts());
+    ResourceTable two = versions.app("2");
+    EXPECT_EQ(unlinked(two, file),
+              Texts{std::string("a .hrt file of a later hydroid-res, which has what hydroid-res ") +
+                    version() +
+                    " cannot link again: compile it again with the packages that are loaded, or "
+                    "load it with a later hydroid-res"});
+  }
+}
+
+// Where `field`, of the image of `package`, is in its bytes.
+size_t placeOf(const Package& package, const void* field) {
+  return static_cast<size_t>(static_cast<const char*>(field) -
+                             reinterpret_cast<const char*>(&detail::headerOf(package)));
+}
+
+// Makes the list, or the text, at `field` of `bytes` one that starts at `to`.
+void pointTo(std::string& bytes, size_t field, size_t to) {
+  put(bytes, field,
+      static_cast<int32_t>(static_cast<ptrdiff_t>(to) - static_cast<ptrdiff_t>(field)));
+}
+
+// Made so, as no compiler does: with a list where another thing is, to write an id to one is to
+// change the other. It is read, but not linked again.
+TEST(Hrt, LinkedAgainHasEachListInAPlaceOfItsOwn) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  const Package& package = *one.package("com.screen");
+  const auto place = [&](const void* field) { return placeOf(package, field); };
+  const size_t attrs = place(&package.styleables[0].attrs);
+  const std::pair<size_t, size_t> made[] = {
+      {attrs, place(&package.id)},                        // the header
+      {attrs, place(package.styles[0].items.data())},     // another list
+      {attrs, place(package.strings[0].data()) / 4 * 4},  // a string
+      {place(&package.styles[1].items), place(package.styles[0].items.data())},
+  };
+  for (const auto& [field, to] : made) {
+    SCOPED_TRACE(std::to_string(field) + " to " + std::to_string(to));
+    std::string bytes(toHrt(package));
+    pointTo(bytes, field, to);
+    rehash(bytes);
+    const std::filesystem::path file = versions.dir.path() / "made.hrt";
+    writeBytes(file, bytes);
+    ResourceTable same = versions.app("1");
+    EXPECT_EQ(whyNot(same, file), "");
+    ResourceTable two = versions.app("2");
+    EXPECT_EQ(
+        unlinked(two, file),
+        Texts{"the .hrt file is damaged: a string or a list that is of another too is wrong"});
+  }
+}
+
+// What a file names is there once, in order, so that none is looked for again and again.
+TEST(Hrt, NamesEachThingOnceInOrder) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  const Package& package = *one.package("com.screen");
+  const ImageHeader& header = detail::headerOf(package);
+  ASSERT_EQ(header.dependencies.size(), 2u);
+  const detail::Dependency& android = header.dependencies[0];
+  const detail::Dependency& app = header.dependencies[1];
+  const detail::Needed& edge = app.needs[0];
+  ASSERT_EQ(std::string(edge.name), "edge");
+  ASSERT_EQ(edge.symbols.size(), 2u);
+  const auto place = [&](const void* field) { return placeOf(package, field); };
+  const auto with = [&](size_t at, auto number) {
+    std::string bytes(toHrt(package));
+    put(bytes, at, number);
+    rehash(bytes);
+    const std::filesystem::path file = versions.dir.path() / "made.hrt";
+    writeBytes(file, bytes);
+    ResourceTable table = versions.app("1");
+    return whyNot(table, file);
+  };
+  const auto wrong = [](const std::string& what) {
+    return "the .hrt file is damaged: " + what + " is wrong";
+  };
+  EXPECT_EQ(with(place(android.name.data()), 'z'), wrong("the order of the packages it names"));
+  EXPECT_EQ(with(place(&app.id), kFrameworkPackageId), wrong("the id of a package it names"));
+  EXPECT_EQ(with(place(&app.id), kScreenId), wrong("the id of a package it names"));
+  EXPECT_EQ(with(place(edge.name.data()), 'z'), wrong("the order of the resources it names"));
+  EXPECT_EQ(with(place(&edge.type), ResType::Xml), wrong("the order of the resources it names"));
+  EXPECT_EQ(with(place(&edge.id), android.needs[0].id), wrong("the id of a resource it names"));
+  // "left" of "left" and "top".
+  EXPECT_EQ(with(place(edge.symbols[0].name.data()), 'x'),
+            wrong("the order of the enums it names"));
+}
+
 // Made so, as no compiler does: the file names something that it does not say the name of.
 TEST(Hrt, LinkedAgainSaysAllThatItNames) {
   const Versions versions;
@@ -1455,10 +1687,8 @@ TEST(Hrt, LinkedAgainSaysAllThatItNames) {
   versions.add(one, "screen", "com.screen", kScreenId);
   std::string bytes(toHrt(*one.package("com.screen")));
   const ImageHeader& header = detail::headerOf(*one.package("com.screen"));
-  const detail::Needed& needed = header.dependencies[1].needs[0];
-  const auto at = static_cast<size_t>(reinterpret_cast<const char*>(&needed.id) -
-                                      reinterpret_cast<const char*>(&header));
-  put(bytes, at, ResId{0x7f7f7f7f});
+  put(bytes, placeOf(*one.package("com.screen"), &header.dependencies[1].needs[0].id),
+      ResId{0x7f7f7f7f});
   rehash(bytes);
   const std::filesystem::path file = versions.dir.path() / "made.hrt";
   writeBytes(file, bytes);
@@ -1489,8 +1719,15 @@ TEST_P(HrtBytes, NoneBreaksLinkingAgain) {
       return;
     }
     accepted++;
-    ASSERT_EQ(toHrt(table.packages().back()).size(), changed.size());
+    const Package& linked = table.packages().back();
+    ASSERT_EQ(toHrt(linked).size(), changed.size());
+    for (size_t i = 0; i < 2; i++) ASSERT_NE(table.packages()[i].id, linked.id);
+    ASSERT_EQ(table.package(linked.id), &linked);
     read += readAll(table);
+    // It is a file as good as any, compiled with those of version 2.
+    writeBytes(file, toHrt(linked));
+    ResourceTable again = two;
+    ASSERT_TRUE(again.addHrt(file, &errors)) << errorsOf(errors);
   });
   EXPECT_GT(rejected, 100u);
   EXPECT_GT(accepted, 100u);

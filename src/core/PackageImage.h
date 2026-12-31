@@ -17,6 +17,7 @@
 #include "core/PackageData.h"
 #include "hydroid/res/Packed.h"
 #include "hydroid/res/ResourceTable.h"
+#include "hydroid/res/ValueParser.h"
 
 namespace hydroid::res::detail {
 
@@ -25,12 +26,20 @@ namespace hydroid::res::detail {
 // structs of ResourceTable.h, Config and Value included, and the numbers of their enums:
 //   - What a package gets more of is a List, or a number, at the start of ImageHeader::room, which
 //     is 0 in a file of before, and so is empty there. What a Config gets more of is at the start
-//     of ConfigSlot::room, and 0 where it says nothing.
-//   - A library passes over what is in a room, as it does not know it. A file with something that
-//     must be known to be read right has a flag for it, and a library refuses a file with a flag
-//     that it does not know. What has the id of a resource always must, as relink would not
-//     change it.
+//     of ConfigSlot::room, and 0 where it says nothing. So Package and Config may get fields at
+//     their end, and take them from the room. What another struct gets more of is a list of its own
+//     in ImageHeader::room, by the place of what it is of.
 //   - A new number of an enum comes after those there are, also where aapt2 has its own order.
+// A library passes over what is in ImageHeader::room and it does not know. A file that has more
+// than that there says so in a flag, of one of two kinds:
+//   - kFlagsToRead, for what must be known to read the file right. A library refuses a file with
+//     one that it does not know. Each new number of an enum, and each Config with something in its
+//     room, has one: without it, a value would be taken for one of another device. That of a Config
+//     is also refused with no flag.
+//   - kFlagsToRelink, for what relink() must change with the rest: what has the id of a resource,
+//     and what goes by the places of the items of a style or of the attributes of an XML element,
+//     which relink() puts in another order. A library that does not know it reads the file with the
+//     packages it was compiled with, and does not link it again.
 // The test Hrt.ReadsTheFilesOfEveryVersion holds each version to this.
 constexpr uint32_t kHrtVersion = 2;
 
@@ -80,7 +89,10 @@ struct ImageHeader {
   char room[64];
 };
 
-// ImageHeader::flags: PackageData::leftAndroidAlone.
+// ImageHeader::flags, of two kinds (kHrtVersion).
+constexpr uint32_t kFlagsToRead = 0x0000ffff;
+constexpr uint32_t kFlagsToRelink = 0xffff0000;
+// PackageData::leftAndroidAlone.
 constexpr uint32_t kLeftAndroidAlone = 1;
 // All that this library knows.
 constexpr uint32_t kKnownFlags = kLeftAndroidAlone;
@@ -125,9 +137,26 @@ constexpr size_t kConfigPadding = 47;
 static_assert(offsetof(Config, navigation) + 1 == kConfigPadding &&
               offsetof(Config, screenWidth) == kConfigPadding + 1);
 
-// The last of the enums that a file has numbers of, in the order that 1.2 has them.
-static_assert(static_cast<int>(ResType::Xml) == 24 && static_cast<int>(FileType::Png) == 2 &&
-              static_cast<int>(ValueKind::StyleableDecl) == 18);
+// The last of each enum that a file has numbers of, as 1.2 has them. A new one goes after it, and a
+// line for it here: those here stay.
+template <typename E>
+constexpr bool isNumber(E value, int number) {
+  return static_cast<int>(value) == number;
+}
+static_assert(isNumber(ResType::Xml, 24) && isNumber(FileType::Png, 2) &&
+              isNumber(XmlTree::Kind::Text, 1) && isNumber(Quantity::Other, 5));
+static_assert(isNumber(ValueKind::StyleableDecl, 18) && isNumber(DimUnit::Mm, 5) &&
+              isNumber(ColorFormat::Rgb4, 31) && isNumber(IntFormat::Hex, 17));
+static_assert(kFormatFraction == 1u << 7 && kFormatAny == 0xffff && kFormatEnum == 1u << 16 &&
+              kFormatFlags == 1u << 17);
+static_assert(isNumber(GrammaticalGender::Masculine, 3) && isNumber(LayoutDir::Rtl, 2) &&
+              isNumber(ScreenSize::XLarge, 4) && isNumber(ScreenLong::Yes, 2) &&
+              isNumber(ScreenRound::Yes, 2) && isNumber(WideColorGamut::Yes, 2) &&
+              isNumber(Hdr::Yes, 2) && isNumber(Orientation::Square, 3) &&
+              isNumber(UiModeType::VrHeadset, 7) && isNumber(UiModeNight::Yes, 2) &&
+              isNumber(Touchscreen::Finger, 3) && isNumber(KeysHidden::Soft, 3) &&
+              isNumber(Keyboard::TwelveKey, 3) && isNumber(NavHidden::Yes, 2) &&
+              isNumber(Navigation::Wheel, 4));
 
 // The header a package of a table is in.
 inline const ImageHeader& headerOf(const Package& package) {
@@ -157,8 +186,8 @@ std::string unmetDependency(const Package& package, const ResourceTable& table);
 // Makes `package`, which is in no table yet and in memory that may be written to, what it would be
 // if it were compiled, with the package id `id`, with those of `table`: finds what it names of them
 // by name, gives it the ids that has there, and puts what is in the order of ids in that of the new
-// ones. The result is none, or why it cannot, each reason by itself, and then the package is not to
-// be used. Only the bytes that differ are written, so that of a mapped file no page is copied but
+// ones. The result is none, or why it cannot, each reason by itself, and then the package is as it
+// was. Only the bytes that differ are written, so that of a mapped file no page is copied but
 // those.
 std::vector<std::string> relink(const Package& package, const ResourceTable& table, uint8_t id);
 

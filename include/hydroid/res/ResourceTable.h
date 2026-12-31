@@ -122,7 +122,10 @@
 namespace hydroid::res {
 
 // The resource types, in aapt2's order, which the type ids follow. AttrPrivate, "^attr-private",
-// holds the attrs of the framework that are not <public>.
+// holds the attrs of the framework that are not <public>. One that a later version adds goes last
+// here, wherever aapt2 has it, as a .hrt file has these numbers; those of FileType, XmlTree::Kind
+// and Quantity stay too, as do the fields of the structs from Span to Package, which may get more
+// at the end of Package alone (README.md, "Compatibility").
 // clang-format off
 enum class ResType : uint8_t {
   Anim, Animator, Array, Attr, AttrPrivate, Bool, Color, Dimen, Drawable, Font, Fraction, Id,
@@ -426,11 +429,13 @@ struct HrtOptions {
   // downloads and that was compiled with another version of the app, is linked again: each resource
   // of them that it names is found by its name, as if the file were compiled again with those
   // loaded. It then is what that would make of the same res/ folder, but where that folder would
-  // not compile, or its text would be read as another value, as where an enum has a new name that
-  // was a text before.
+  // not compile for what this does not look at, as the min and max of an <attr>.
   //   - A resource that is not there is an error, as is one of the same name and another type. So
   //     is an <attr> that takes other formats, and an <enum> or <flag> that a value is written by
   //     and that is no more, or has another value. Each is an error of its own in `errors`.
+  //   - So is a text that is the name of an <enum> or <flag> now, of an <attr> that takes any text:
+  //     compiled again, it would be the number of that. The file does not say how the text was
+  //     written, so this is also of one in quotes, or with an escape, which would stay a text.
   //   - One that is not public any more is none: Android does not ask as an app runs, either.
   //   - Where another package has its package id, it takes the lowest that is left from 0x80 on, or
   //     else from 0x02 to 0x7e, so what it holds is to be found by name. The framework, 0x01, has

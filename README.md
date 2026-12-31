@@ -191,8 +191,11 @@ From 1.0, and until 2.0:
   Build again for each minor release, with the settings of the library and a compiler and C++
   library that go with it: for a package, those of [the table](#using-a-package), or later. What
   builds with 1.0 builds with a later 1.x, but for what counts on this:
-  - A struct may get fields, anywhere in it: set them by name, and use no structured binding.
-  - A new `ValueKind` comes at the end. The numbers of `ResType` may change.
+  - A struct may get fields, anywhere in it: set them by name, and use no structured binding. Those
+    that a `.hrt` file holds keep what they have: `Config` and `Package` may get fields at their
+    end, and `Value` and the structs of `ResourceTable.h` that are in a `Package` none.
+  - An enum may get values, but no value gets another number: a new `ResType` or `ValueKind` comes
+    at the end.
   - `hydroid::res` may get names, and a function overloads and default arguments. Do not take in the
     whole namespace with `using namespace`, or the address of a function.
   - What follows the `.hrt` format may change: the types of `Packed.h`, the number `Value::index()`
@@ -216,10 +219,11 @@ From 1.0, and until 2.0:
     set both.
 - **`.hrt` files** that 1.2 or a later 1.x makes are read by every 1.x after it, so an app and what
   it downloads need not be updated together. An older 1.x reads a newer file too, unless that has
-  something the older one must know, and then says so. The files of 1.0 and 1.1 are of a format of
-  their own: 1.2 does not read them, and says that they are to be compiled again. A file that names
-  something of another one, as an app does of `framework.hrt`, still loads only with the one it was
-  compiled with, or linked again by name ([Compiled tables](#compiled-tables)).
+  something the older one must know to read it, or to link it again, and then says so. The files of
+  1.0 and 1.1 are of a format of their own: 1.2 does not read them, and says that they are to be
+  compiled again. A file that names something of another one, as an app does of `framework.hrt`,
+  still loads only with the one it was compiled with, or linked again by name
+  ([Compiled tables](#compiled-tables)).
 
 The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
 too. A DLL's name has none, so what uses one through the C++ API should compare
@@ -614,6 +618,12 @@ compiled with, it loads as without the option.
   names, of the same type. An `<attr>` must take the same formats, and an `<enum>` or `<flag>` that
   the screen uses must have the same value. If not, `errors` has each one, and the table stays as it
   was. What the app no longer makes `<public>` is still found, as on Android.
+- **A text that has become a name**: where an `<attr>` takes any text beside its enums or flags, and
+  the app has a new one named as a text that the screen gives it, compiling the screen again would
+  make a number of that text. That is an error too. So is such a text in quotes, which would stay a
+  text: the file does not say how it was written.
+- **The minimum and maximum** of an `<attr>` are not looked at: a number that the app no longer
+  allows is kept.
 - **Its package id** may be that of another screen: it then gets another one, the lowest free from
   `0x80` on. So find its resources by name (`table.find("com.example.home:layout/main")`), and keep
   no id of them. Its package name must be its own.

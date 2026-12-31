@@ -1,8 +1,9 @@
-<View xmlns:app="http://schemas.android.com/apk/res/com.app"
+<View xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res/com.app"
     xmlns:own="http://schemas.android.com/apk/res-auto"
     xmlns:aapt="http://schemas.android.com/aapt"
     id="@+id/root" plain="x" own:kind="first" app:size="1dp" app:edge="left" app:mode="off"
-    app:tint="@com.app:color/accent">
+    app:tint="@com.app:color/accent" android:text="x" android:color="#fff">
   text
   <Child app:mode="on"/>
   <Child><aapt:attr name="app:tint"><selector><item own:count="2"/></selector></aapt:attr></Child>

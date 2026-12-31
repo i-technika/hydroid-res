@@ -5,6 +5,7 @@
   <string name="unicode">한글 &#x1F600;</string>
   <string name="title">@com.app:string/title</string>
   <string name="hidden">@*com.app:string/hidden</string>
+  <string name="ok">@android:string/ok</string>
   <string name="none">@null</string>
   <string name="nothing">@empty</string>
   <color name="c8">#80123456</color><color name="c4">#8123</color><color name="c3">#123</color>
@@ -23,6 +24,8 @@
   </declare-styleable>
   <style name="Base" parent="com.app:Theme">
     <item name="com.app:mode">on</item><item name="com.app:edge">top|left</item>
+    <item name="android:color">?com.app:attr/tint</item><item name="*android:secret">7</item>
+    <item name="android:staged">1</item><item name="android:final">2</item>
     <item name="com.app:size">2dp</item><item name="kind">last</item><item name="count">3</item>
   </style>
   <style name="Base.Child"><item name="com.app:tint">?com.app:attr/tint</item></style>

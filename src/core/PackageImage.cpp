@@ -20,6 +20,7 @@
 #include "core/Hash.h"
 #include "core/MappedFile.h"
 #include "core/Parsed.h"
+#include "core/Whitespace.h"
 #include "hydroid/res/Version.h"
 
 namespace hydroid::res {
@@ -122,17 +123,19 @@ const AttrDecl* attrOf(const Package& package, const Entry& entry) {
   return nullptr;
 }
 
-// The <enum> or <flag> `name` of `attr`, of a package of `table`, or nullptr. Of more than one,
-// that with the lowest id, as the linker takes it.
-const AttrDecl::Symbol* symbolOf(const ResourceTable& table, const AttrDecl& attr,
-                                 std::string_view name) {
-  const AttrDecl::Symbol* found = nullptr;
+using Symbols = std::unordered_map<std::string_view, const AttrDecl::Symbol*>;
+
+// The <enum>s and <flag>s of `attr`, of a package of `table`, by their names. Of more than one of a
+// name, that with the lowest id, as the linker takes it.
+Symbols symbolsOf(const ResourceTable& table, const AttrDecl& attr) {
+  Symbols out;
   for (const AttrDecl::Symbol& s : attr.symbols) {
-    if (found && found->id <= s.id) continue;
     const Entry* const named = table.entry(s.id);
-    if (named && named->name == name) found = &s;
+    if (!named) continue;
+    const auto [it, added] = out.emplace(named->name.view(), &s);
+    if (!added && s.id < it->second->id) it->second = &s;
   }
-  return found;
+  return out;
 }
 
 // Lays a package out from its header on, each list followed by what its elements hold. All it
@@ -326,10 +329,9 @@ class Packer {
     std::vector<std::pair<std::string_view, const AttrDecl::Symbol*>> symbols;
     if (const auto used = from_.symbolsUsed.find(named.id);
         attr && used != from_.symbolsUsed.end()) {
+      const Symbols all = symbolsOf(deps_, *attr);
       for (const std::string& name : used->second) {
-        if (const AttrDecl::Symbol* const s = symbolOf(deps_, *attr, name)) {
-          symbols.emplace_back(name, s);
-        }
+        if (const auto s = all.find(name); s != all.end()) symbols.emplace_back(name, s->second);
       }
     }
     list<NeededSymbol>(at + offsetof(Needed, symbols), symbols, [&](size_t to, const auto& symbol) {
@@ -491,6 +493,21 @@ void require(bool sound, const char* what) {
   if (!sound) throw Damage{what};
 }
 
+std::string damaged(const char* what) {
+  return std::string("the .hrt file is damaged: ") + what + " is wrong";
+}
+
+constexpr const char* kShared = "a string or a list that is of another too";
+
+// What a file has of a later version that this one must know.
+struct Later {};
+
+// The bytes of a string, of a list or of the header.
+struct Piece {
+  size_t at;
+  size_t size;
+};
+
 template <typename E>
 bool upTo(E value, E last) {
   return static_cast<unsigned>(value) <= static_cast<unsigned>(last);
@@ -502,60 +519,92 @@ bool upTo(E value, E last) {
 // written that reads as something, as an empty list of candidates.
 class Checker {
  public:
-  Checker(const char* data, size_t size) : data_(data), size_(size), left_(size) {}
+  // Each piece of the image goes to `pieces`, if it is given.
+  Checker(const char* data, size_t size, std::vector<Piece>* pieces = nullptr)
+      : data_(data), size_(size), left_(size), pieces_(pieces) {}
 
-  // Throws Damage.
+  // Throws Damage, or Later.
   void check() {
     const auto& header = *static_cast<const ImageHeader*>(static_cast<const void*>(data_));
     package_ = &header.package;
-    take(sizeof header);
-    for (const ConfigSlot& c : list(header.configs)) config(c.config);
-    configs_ = &header.configs;
-    for (const Dependency& d : list(header.dependencies)) {
-      text(d.name);
-      for (const Needed& n : list(d.needs)) needed(n);
+    take(0, sizeof header);
+    for (const ConfigSlot& c : list(header.configs)) {
+      config(c.config);
+      for (const char more : c.room) {
+        if (more != 0) throw Later{};
+      }
     }
+    configs_ = &header.configs;
+    dependencies(header.dependencies);
     package(*package_);
   }
 
  private:
-  // Every byte is of one string or list alone, so that what there is to check is no more than the
-  // file: one made to have many of them share a long one would take very long.
-  void take(size_t size) {
-    require(size <= left_, "a string or a list that is of another too");
+  // All of them together are no larger than the file, so that what there is to check is not: one
+  // made to have many share a long one would take very long. That no two are of one byte is for
+  // relink() to look at (apart).
+  void take(size_t at, size_t size) {
+    require(size <= left_, kShared);
     left_ -= size;
+    if (pieces_ && size > 0) pieces_->push_back({at, size});
   }
 
-  // Whether `size` bytes from `offset` past `from` are in the image, aligned to `align`.
-  void inside(const void* from, int32_t offset, size_t size, size_t align) const {
+  // The `size` bytes from `offset` past `from`, which must be in the image, aligned to `align`.
+  void take(const void* from, int32_t offset, size_t size, size_t align) {
     const ptrdiff_t at = static_cast<const char*>(from) - data_ + offset;
     require(at >= 0 && static_cast<size_t>(at) <= size_ && size <= size_ - static_cast<size_t>(at),
             "a string or a list past the end");
     require(static_cast<size_t>(at) % align == 0, "a list that is not aligned");
+    take(static_cast<size_t>(at), size);
   }
 
   template <typename T>
   const List<T>& list(const List<T>& l) {
     require(l.size() <= size_ / sizeof(T), "a list past the end");
-    inside(&l, PackedAccess::offset(l), l.size() * sizeof(T), alignof(T));
-    take(l.size() * sizeof(T));
+    take(&l, PackedAccess::offset(l), l.size() * sizeof(T), alignof(T));
     return l;
   }
 
   void text(const Text& t) {
     require(t.size() < size_, "a string past the end");
-    inside(&t, PackedAccess::offset(t), t.size() + 1, 1);
-    take(t.size() + 1);
+    take(&t, PackedAccess::offset(t), t.size() + 1, 1);
     require(t.data()[t.size()] == '\0', "a string with no end");
   }
 
-  void needed(const Needed& n) {
-    text(n.name);
-    require(upTo(n.type, ResType::Xml), "a type");
-    boolean(&n.isPublic);
-    for (const NeededSymbol& s : list(n.symbols)) {
-      text(s.name);
-      require(s.format == IntFormat::Dec || s.format == IntFormat::Hex, "the value of an enum");
+  // Each package, each resource of one and each symbol of an attr is there once, in order, so that
+  // relink() looks for none twice.
+  void dependencies(const List<Dependency>& all) {
+    std::array<bool, 256> ids{};
+    ids[package_->id] = true;
+    const Dependency* before = nullptr;
+    for (const Dependency& d : list(all)) {
+      text(d.name);
+      require(!before || before->name.view() < d.name.view(), "the order of the packages it names");
+      require(!ids[d.id], "the id of a package it names");
+      ids[d.id] = true;
+      needs(d);
+      before = &d;
+    }
+  }
+
+  void needs(const Dependency& d) {
+    const Needed* before = nullptr;
+    for (const Needed& n : list(d.needs)) {
+      text(n.name);
+      require(upTo(n.type, ResType::Xml), "a type");
+      require(!before || before->type < n.type ||
+                  (before->type == n.type && before->name.view() < n.name.view()),
+              "the order of the resources it names");
+      require(packageId(n.id) == d.id, "the id of a resource it names");
+      boolean(&n.isPublic);
+      const NeededSymbol* last = nullptr;
+      for (const NeededSymbol& s : list(n.symbols)) {
+        text(s.name);
+        require(!last || last->name.view() < s.name.view(), "the order of the enums it names");
+        require(s.format == IntFormat::Dec || s.format == IntFormat::Hex, "the value of an enum");
+        last = &s;
+      }
+      before = &n;
     }
   }
 
@@ -761,6 +810,7 @@ class Checker {
   const char* data_;
   size_t size_;
   size_t left_;  // of the bytes, those that nothing is in yet
+  std::vector<Piece>* pieces_;
   const Package* package_ = nullptr;
   const List<ConfigSlot>* configs_ = nullptr;
   std::vector<uint32_t> open_;  // the elements a node is in
@@ -773,6 +823,18 @@ constexpr const char* kLeftAlone =
 
 std::string notLoaded(const Dependency& needed) {
   return "it was compiled with the package " + needed.name + ", which must be loaded before it";
+}
+
+// Whether no two of `pieces` have a byte that is of both.
+bool apart(std::vector<Piece> pieces) {
+  std::sort(pieces.begin(), pieces.end(),
+            [](const Piece& a, const Piece& b) { return a.at < b.at; });
+  size_t end = 0;
+  for (const Piece& p : pieces) {
+    if (p.at < end) return false;
+    end = p.at + p.size;
+  }
+  return true;
 }
 
 // The number of an <enum> or <flag> as it is written.
@@ -806,16 +868,18 @@ std::string unreadable(const char* data, size_t size) {
   try {
     require(size == header.size && size >= sizeof(ImageHeader), "its size");
     require(xxh64(data + kHashedFrom, size - kHashedFrom) == header.hash, "its hash");
-    if ((header.flags & ~kKnownFlags) != 0) return later();
+    if ((header.flags & kFlagsToRead & ~kKnownFlags) != 0) return later();
     Checker(data, size).check();
   } catch (const Damage& damage) {
-    return std::string("the .hrt file is damaged: ") + damage.what + " is wrong";
+    return damaged(damage.what);
+  } catch (const Later&) {
+    return later();
   }
   return "";
 }
 
-// Finds all first, by the image as it was opened, and writes after that: one made to have a list
-// where another thing is would else be read as it changes.
+// Finds all first, by the image as it was opened, and writes after that, only to lists that nothing
+// else is in: what it writes is an id for an id, so the image stays one that unreadable() takes.
 class Relinker {
  public:
   Relinker(const Package& package, const ResourceTable& table, uint8_t id)
@@ -823,12 +887,24 @@ class Relinker {
 
   std::vector<std::string> relink() {
     const ImageHeader& header = headerOf(package_);
+    if ((header.flags & kFlagsToRelink & ~kKnownFlags) != 0) {
+      return {std::string("a .hrt file of a later hydroid-res, which has what hydroid-res ") +
+              version() +
+              " cannot link again: compile it again with the packages that are loaded, or load it "
+              "with a later hydroid-res"};
+    }
     if ((header.flags & kLeftAndroidAlone) != 0 && table_.package("android")) {
       problems_.emplace_back(kLeftAlone);
     }
     for (const Dependency& d : header.dependencies) find(d);
+    findTexts();
     if (!problems_.empty()) return std::move(problems_);
 
+    const size_t size = header.size;
+    const char* const data = reinterpret_cast<const char*>(&header);
+    std::vector<Piece> pieces;
+    Checker(data, size, &pieces).check();
+    if (!apart(std::move(pieces))) return {damaged(kShared)};
     // Only a file made so names what it has no Needed of.
     if (!namesAreKnown()) {
       return {"the .hrt file is damaged: it does not say what a resource that it names is"};
@@ -837,14 +913,11 @@ class Relinker {
     for (const Dependency& d : header.dependencies) change(d);
     change(&package_.id, id_);
 
-    const size_t size = header.size;
-    const char* const data = reinterpret_cast<const char*>(&header);
     for (const Change& c : changes_) {
       std::memcpy(const_cast<void*>(c.at), changed_.data() + c.from, c.size);
     }
     const uint64_t hash = xxh64(data + kHashedFrom, size - kHashedFrom);
     std::memcpy(const_cast<char*>(data) + offsetof(ImageHeader, hash), &hash, sizeof hash);
-    if (std::string why = unreadable(data, size); !why.empty()) return {std::move(why)};
     return {};
   }
 
@@ -854,6 +927,14 @@ class Relinker {
     const void* at;
     size_t from;
     size_t size;
+  };
+
+  // An <attr> with <enum>s or <flag>s, as it is now.
+  struct Attr {
+    std::string name;
+    std::string in;  // where that is, for an error
+    uint32_t formats;
+    Symbols symbols;
   };
 
   // Not one to what is there, so as not to copy its page for nothing.
@@ -899,8 +980,10 @@ class Relinker {
       if (const uint32_t formats = attr ? attr->formats : 0; formats != n.formats) {
         problems_.push_back(name + ", which it names, takes " + taken(formats) + in +
                             ", and took " + taken(n.formats) + " in the one it was compiled with");
-      } else if (attr) {
-        for (const NeededSymbol& s : n.symbols) find(s, *attr, name, in);
+      } else if ((formats & (kFormatEnum | kFormatFlags)) != 0) {
+        const Attr& linked =
+            attrs_.emplace(n.id, Attr{name, in, formats, symbolsOf(table_, *attr)}).first->second;
+        for (const NeededSymbol& s : n.symbols) find(s, linked);
       }
     }
   }
@@ -910,16 +993,49 @@ class Relinker {
   }
 
   // A value of flags is written as a hexadecimal number whatever each of them is.
-  void find(const NeededSymbol& s, const AttrDecl& attr, const std::string& of,
-            const std::string& in) {
-    const AttrDecl::Symbol* const found = symbolOf(table_, attr, s.name);
-    const std::string name = "\"" + s.name + "\" of " + of + ", which it names, is ";
+  void find(const NeededSymbol& s, const Attr& attr) {
+    const auto it = attr.symbols.find(s.name);
+    const AttrDecl::Symbol* const found = it == attr.symbols.end() ? nullptr : it->second;
+    const std::string name = "\"" + s.name + "\" of " + attr.name + ", which it names, is ";
     if (!found) {
-      problems_.push_back(name + "not" + in);
+      problems_.push_back(name + "not" + attr.in);
     } else if (found->value != s.value ||
                ((attr.formats & kFormatEnum) != 0 && found->format != s.format)) {
-      problems_.push_back(name + written(found->value, found->format) + in + ", and was " +
+      problems_.push_back(name + written(found->value, found->format) + attr.in + ", and was " +
                           written(s.value, s.format) + " in the one it was compiled with");
+    }
+  }
+
+  // Finds the texts that would be numbers now, as an <attr> that takes any text has a new <enum> or
+  // <flag> of that name. The file does not say how a text was written, so one in quotes, which
+  // would stay a text, is found too.
+  void findTexts() {
+    std::set<std::pair<ResId, uint32_t>> seen;
+    const auto nothing = [](const auto&) {};
+    each(nothing, nothing, [&](const auto* items, size_t count) {
+      for (size_t i = 0; i < count; i++) {
+        const Value& v = items[i].value;
+        if (v.kind() != ValueKind::String) continue;
+        const auto attr = attrs_.find(items[i].attr);
+        if (attr == attrs_.end() || !seen.emplace(items[i].attr, v.index()).second) continue;
+        const std::string_view text = package_.strings[v.index()];
+        if (!isSymbol(text, attr->second)) continue;
+        problems_.push_back("the text \"" + std::string(text) + "\", which it gives " +
+                            attr->second.name + ", is the name of a value of that" +
+                            attr->second.in);
+      }
+    });
+  }
+
+  // As TableBuilder's parseForAttr and flagsOf read one.
+  static bool isSymbol(std::string_view text, const Attr& attr) {
+    if ((attr.formats & kFormatEnum) != 0 && attr.symbols.count(trim(text)) > 0) return true;
+    if ((attr.formats & kFormatFlags) == 0) return false;
+    while (true) {
+      const size_t bar = text.find('|');
+      if (attr.symbols.count(trim(text.substr(0, bar))) == 0) return false;
+      if (bar == std::string_view::npos) return true;
+      text.remove_prefix(bar + 1);
     }
   }
 
@@ -1019,12 +1135,11 @@ class Relinker {
       const Entry* const entry = loaded.entry(id);
       if (!entry) continue;
       change(&n.isPublic, entry->isPublic);
-      const AttrDecl* const attr = attrOf(loaded, *entry);
-      if (!attr) continue;
+      const auto attr = attrs_.find(n.id);
+      if (attr == attrs_.end()) continue;  // the package is the one it was
       for (const NeededSymbol& s : n.symbols) {
-        if (const AttrDecl::Symbol* const found = symbolOf(table_, *attr, s.name)) {
-          change(&s.format, found->format);
-        }
+        const auto found = attr->second.symbols.find(s.name);
+        if (found != attr->second.symbols.end()) change(&s.format, found->second->format);
       }
     }
     change(&d.hash, headerOf(loaded).hash);
@@ -1034,7 +1149,9 @@ class Relinker {
   const Package& package_;
   const ResourceTable& table_;
   uint8_t id_;
-  std::unordered_map<ResId, ResId> ids_;  // of the other packages, by those they had
+  // Of the other packages, by the ids they had.
+  std::unordered_map<ResId, ResId> ids_;
+  std::unordered_map<ResId, Attr> attrs_;  // of those that are not the ones they were
   std::vector<std::string> problems_;
   std::vector<Change> changes_;
   std::vector<char> changed_;
