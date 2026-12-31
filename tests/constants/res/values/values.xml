@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Names that the constants of a language cannot have as they are, or that look so. None is a
+     keyword of Java, which aapt2 makes no R of (scripts/golden/gen_aapt2_r.py): ConstantsTest.cpp
+     has those. -->
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <string name="title">Title</string>
+    <string name="with.dot">x</string>
+    <string name="with-dash">x</string>
+    <string name="_">x</string>
+    <string name="한글">x</string>
+    <!-- Keywords: of Swift, of C++ and of C#. -->
+    <string name="func">x</string>
+    <string name="nil">x</string>
+    <string name="Any">x</string>
+    <string name="template">x</string>
+    <string name="delete">x</string>
+    <string name="and">x</string>
+    <string name="uint">x</string>
+    <string name="string">x</string>
+    <string name="object">x</string>
+    <!-- What R.string.name would be something else for in Swift. -->
+    <string name="self">x</string>
+    <string name="Self">x</string>
+    <string name="Type">x</string>
+    <string name="Protocol">x</string>
+    <string name="init">x</string>
+    <!-- What the files name themselves. -->
+    <string name="R">x</string>
+    <string name="std">x</string>
+    <string name="uint32_t">x</string>
+    <string name="Swift">x</string>
+    <string name="Int">x</string>
+    <string name="UInt32">x</string>
+    <!-- The class it is in, in C#, and what every class has there. -->
+    <string name="String">x</string>
+    <string name="Equals">x</string>
+    <!-- Macros, those of <windows.h> among them, and one that takes arguments. -->
+    <string name="ERROR">x</string>
+    <string name="TRUE">x</string>
+    <string name="NULL">x</string>
+    <string name="small">x</string>
+    <string name="errno">x</string>
+    <string name="max">x</string>
+
+    <bool name="on">true</bool>
+    <style name="Theme.App" parent="">
+        <item name="own">one</item>
+        <item name="android:text">of the theme</item>
+    </style>
+
+    <!-- Not in the order of their ids, which the constants have them in. -->
+    <attr name="own" format="string"/>
+    <attr name="a.dotted" format="string"/>
+    <attr name="Styleable" format="string"/>
+    <declare-styleable name="MyView">
+        <attr name="own"/>
+        <attr name="android:text"/>
+        <attr name="a.dotted"/>
+        <attr name="*android:lockPatternStyle"/>
+        <attr name="android:textColor"/>
+    </declare-styleable>
+    <declare-styleable name="My.Dotted">
+        <attr name="own"/>
+    </declare-styleable>
+    <declare-styleable name="Styleable">
+        <attr name="Styleable"/>
+    </declare-styleable>
+    <declare-styleable name="R"/>
+    <declare-styleable name="std">
+        <attr name="own"/>
+    </declare-styleable>
+</resources>

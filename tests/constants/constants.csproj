@@ -1,0 +1,11 @@
+<!-- Program.cs with the constants, for CheckConstantsCSharp.cmake, which gives the TargetFramework
+     of the .NET SDK there is. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Warns of what is public and has no comment. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>
