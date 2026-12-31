@@ -732,6 +732,30 @@ resource have what Android makes of them, too:
 The C API has them from `hydroid_res_resources_xml`, `hydroid_res_theme_color`,
 `hydroid_res_resources_font_family` and `hydroid_res_resources_quantity_text` on.
 
+A string with tags in it, as `<b>` or `<font color="#f00">`, is a `StyledString`, whose `spans` have
+the name of each tag with its attributes, `font;color=#f00`, and the first and the last UTF-16 unit
+of the text it is on. The C API gives them of any `hydroid_res_value` that is a
+`HYDROID_RES_VALUE_STYLED_STRING`, wherever it is from, with the attributes apart and the places both
+in UTF-16 units, as `NSAttributedString` takes them, and in bytes. The end is the place after the
+last one, so that a tag with nothing in it ends where it starts:
+
+```c
+for (size_t i = 0; i < hydroid_res_value_span_count(&value); i++) {
+  hydroid_res_span span;
+  hydroid_res_value_span(&value, i, &span);
+  printf("%.*s: %.*s\n", (int)span.name_length, span.name,
+         (int)(span.utf8_end - span.utf8_start), value.string + span.utf8_start);
+  for (size_t j = 0; j < span.attribute_count; j++) {
+    hydroid_res_span_attribute attribute;
+    hydroid_res_value_span_attribute(&value, i, j, &attribute);
+    printf("  %.*s = %.*s\n", (int)attribute.name_length, attribute.name,
+           (int)attribute.value_length, attribute.value);
+  }
+}
+```
+
+What each tag looks like is left to the caller, as `hydroid_res.h` says.
+
 An app whose `minSdkVersion` is 30 or higher gives it as `LoadOptions::minSdk`. For a lower one, or
 none, aapt2 writes `android:angle="0"` into a `<gradient>` that has no angle, and so does hydroid.
 The framework is loaded with one of its own, so `hydroid-rc xmltree` takes no `--min-sdk` for the
