@@ -20,6 +20,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
 | `golden/styles/data/` | What Android's themes and `obtainStyledAttributes` gave views, dumped by the same app |
+| `golden/fontscale/data/` | What Android made of sizes in sp under font scales, dumped by the same app |
 | `golden/localeconfig/` | A second app, with a LocaleConfig and a default locale, and `data/`, what Android picked for it ([Golden data](#golden-data)) |
 | `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
 | `golden/trees/` | A fourth app, of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
@@ -206,6 +207,10 @@ From 1.0, and until 2.0:
 - **Both APIs** may get functions, types and enum values (a `switch` has a `default`), and change:
   - Texts for people: errors (`hydroid_res_table_error`, `Diagnostic::message`), `dump`, `describe`,
     `operator<<` and what `hydroid-rc` prints.
+  - What did not match Android. From 1.2, `DisplayMetrics::forDensity` with a font scale of
+    1.03 or more scales sp by the curve of Android 14 and later, and so do `getDimension` and the
+    like with it: 30sp at 2.0 is 38dp, and was 60dp. Metrics that a program fills in itself scale
+    every size alike, by `scaledDensity`, as they did ([Themes and views](#themes-and-views)).
   - What Android itself changes. The answers are those of the release that hydroid-res follows
     (`kEmulatedSdkVersion` and `kEmulatedMinorVersion`), its rules and its tables of languages and
     plurals included, and a minor release may follow a later one: 1.0 follows Android 37.0, and 1.1
@@ -280,26 +285,24 @@ Open `golden/` in Android Studio, or build it with `golden/gradlew`. Then:
 python scripts/golden/pull_golden.py
 ```
 
-This runs `StyleDumpTest` ([Themes and styles](#themes-and-styles)) and `GoldenDumpTest`, which
-goes over 380 conditions and writes `golden/data/*.json`: a matrix of 252
-(7 densities × 3 languages × night × orientation × 3 smallest widths), 125 more that each
-change one thing the matrix leaves alone, such as a locale of another region or script, a list
-of languages, the screen's size or shape, the UI mode, the input devices or the mcc, and one for
-each grammatical gender. The SDK sets that only for a whole app, with
-`GrammaticalInflectionManager`, so the test sets it for the golden app, dumps, and sets it back
-to none. aapt2 makes the gender folders `-v34`, so against `values/` the version alone would pick
-them; `pick_gender` is in `values-ldltr/` too, of the qualifier that comes after the gender,
-which only the gender beats. Each file
-records the `Configuration` the resources were resolved for and the value of every resource.
-`GoldenMatchTest` builds the same device from it and checks that hydroid picks the same values.
-To see by hand what hydroid picks for one device,
-`hydroid-rc pick <res> <qualifiers> [--locales <tag,...>] [<package>]` takes the device as the
-qualifiers of a folder name and its languages as BCP 47 tags, and prints the locale it chose and
-the value of each resource, with the configuration it comes from (an app's LocaleConfig and the
-devices after the first it takes too, as below). `--framework framework/res` loads the framework
-first, for a folder that names what is in it, `--feature-flags` gives the
-[feature flags](#feature-flags) the folder names, and `--resolve` prints after each reference the
-value it leads to on the device:
+This runs `StyleDumpTest` ([Themes and styles](#themes-and-styles)), `FontScaleDumpTest` ([Font
+scales](#font-scales)) and `GoldenDumpTest`, which goes over 380 conditions and writes
+`golden/data/*.json`: a matrix of 252 (7 densities × 3 languages × night × orientation × 3 smallest
+widths), 125 more that each change one thing the matrix leaves alone, such as a locale of another
+region or script, a list of languages, the screen's size or shape, the UI mode, the input devices or
+the mcc, and one for each grammatical gender. The SDK sets that only for a whole app, with
+`GrammaticalInflectionManager`, so the test sets it for the golden app, dumps, and sets it back to
+none. aapt2 makes the gender folders `-v34`, so against `values/` the version alone would pick them;
+`pick_gender` is in `values-ldltr/` too, of the qualifier that comes after the gender, which only
+the gender beats. Each file records the `Configuration` the resources were resolved for and the
+value of every resource. `GoldenMatchTest` builds the same device from it and checks that hydroid
+picks the same values. To see by hand what hydroid picks for one device, `hydroid-rc pick <res>
+<qualifiers> [--locales <tag,...>] [<package>]` takes the device as the qualifiers of a folder name
+and its languages as BCP 47 tags, and prints the locale it chose and the value of each resource,
+with the configuration it comes from (an app's LocaleConfig and the devices after the first it takes
+too, as below). `--framework framework/res` loads the framework first, for a folder that names what
+is in it, `--feature-flags` gives the [feature flags](#feature-flags) the folder names, and
+`--resolve` prints after each reference the value it leads to on the device:
 
 ```sh
 hydroid-rc pick golden/app/src/main/res ko-rKR-land-night-xhdpi --locales ko-KR com.itechnika.hydroid.golden --framework framework/res --resolve
@@ -374,6 +377,15 @@ where it was applied last, so the other comes to be before it and its values win
   wallpaper. Where Android gives the value of one, hydroid must give what AOSP has for it.
 - One thing is not compared: the text `getString` makes of a value that is none, "16.0dip", which
   hydroid does not.
+
+### Font scales
+
+`FontScaleDumpTest` dumps into `golden/fontscale/data/*.json`, for three densities and 30 font
+scales, what `TypedValue.applyDimension` makes of 54 sizes in sp, what `TypedValue.deriveDimension`
+makes of as many pixels, and what `Resources` gives for two of the app's dimensions. Each scale is
+taken as the first the app is given: Android keeps the curves it makes, and makes later ones of
+those next to them, so the test sets them back before each. `GoldenFontScaleTest` wants every
+number to be the same to the last bit.
 
 ### The other golden apps
 
@@ -608,6 +620,13 @@ const hydroid::res::TypedArray a =
 const auto metrics = hydroid::res::DisplayMetrics::forDensity(320);
 const int height = a.getDimensionPixelSize(0, metrics).value_or(0);  // 96: 48dp in Material
 ```
+
+`forDensity` also takes the user's font scale, `Configuration.fontScale`. From 1.03 up, sp follows
+the curve of Android 14 and later, which makes large text less larger: at 2.0, 14sp is 26dp and
+100sp is 100dp. It is in `DisplayMetrics::fontScaleConverter`, as in Android. Metrics filled in
+field by field have none, and scale every size by `scaledDensity`; `FontScaleConverter::forScale`
+makes one to set there. `deriveDimension` turns pixels back into sp, or another unit, for which
+dividing by `scaledDensity` will not do where there is a curve.
 
 The attributes of an element are given as an `AttributeSet`, a list of ids and values, which
 `attributeSet` makes of an element of an XML file ([XML files](#xml-files)). A theme follows its `Resources`: after `setConfiguration` it has
