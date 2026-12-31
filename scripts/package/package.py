@@ -90,8 +90,9 @@ def make(prefix, build, shared):
         options += [
             "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW",
             "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=ProgramDatabase",
-            "-DCMAKE_SHARED_LINKER_FLAGS=/PDBALTPATH:%_PDB%",
-            "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO"
+            "-DCMAKE_SHARED_LINKER_FLAGS_DEBUG=/DEBUG /INCREMENTAL:NO /PDBALTPATH:hydroid-resd.pdb",
+            "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF "
+            "/PDBALTPATH:hydroid-res.pdb"
         ]
     elif windows:
         # With its debug information in the library, not in a .pdb.
@@ -113,8 +114,12 @@ def make(prefix, build, shared):
         if len(libraries) != (2 if windows else 1):
             sys.exit(f"The shared libraries in {prefix} are {libraries}")
         for library in libraries:
-            if windows and not library.with_suffix(".pdb").exists():
-                sys.exit(f"{library} has no .pdb")
+            if windows:
+                # Where a debugger looks: "RSDS", 20 bytes that say which build it is, and the name.
+                named = re.search(rb"RSDS.{20}([^\0]+)\0", library.read_bytes(), re.DOTALL)
+                pdb = library.with_suffix(".pdb")
+                if not pdb.exists() or not named or named[1] != pdb.name.encode():
+                    sys.exit(f"{library} is to have {pdb.name}, and names {named and named[1]}")
             problems = list(check_exports.problems(library, build, prefix / "include"))
             if problems:
                 sys.exit("\n".join(problems))
