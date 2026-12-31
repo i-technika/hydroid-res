@@ -652,8 +652,8 @@ attribute of another package has the package in its name, `MyView_android_text`.
 - A `.`, a `-` and what else an identifier cannot have is `_`: `Theme.App` is `R.style.Theme_App`. A
   file `raw/1st.txt`, which aapt2 takes too, is `_1st`.
 - A keyword is `` `default` `` in Swift, where `self`, `Self`, `Type`, `Protocol`, `init` and `_` are
-  `self_` and so on, `default_` in C++ and `@default` in C#. The type
-  `bool` is one in C++ too: `R::bool_::on`.
+  `self_` and so on, `default_` in C++ and `@default` in C#. The type `bool` is one in C++ too:
+  `R::bool_::on`.
 - In C++ a name that is a macro of `<windows.h>` or of the C headers has an underscore too, on every
   platform: `ERROR_`, `TRUE_`, `NULL_`, `small_`, `errno_`. `tools/hydroid-rc/Constants.cpp` has the
   list. For another macro, `#undef` it before the file.
