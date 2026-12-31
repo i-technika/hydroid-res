@@ -211,7 +211,7 @@ def copy_fields(source, target, status=None):
         )["node"]["field"]
         option = next((o["id"] for o in choices["options"] if o["name"] == status), None)
         if option is None:
-            sys.exit(f"Status has no option {status!r}: {[o['name'] for o in fields['options']]}")
+            sys.exit(f"Status has no option {status!r}: {[o['name'] for o in choices['options']]}")
         set_option(project, dst["id"], choices["id"], option)
         copied["Status"] = status
     emit({"target": target, "project": PROJECT_TITLE, "fields": copied})
