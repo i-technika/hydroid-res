@@ -285,24 +285,27 @@ Open `golden/` in Android Studio, or build it with `golden/gradlew`. Then:
 python scripts/golden/pull_golden.py
 ```
 
-This runs `StyleDumpTest` ([Themes and styles](#themes-and-styles)), `FontScaleDumpTest` ([Font
-scales](#font-scales)) and `GoldenDumpTest`, which goes over 380 conditions and writes
-`golden/data/*.json`: a matrix of 252 (7 densities × 3 languages × night × orientation × 3 smallest
-widths), 125 more that each change one thing the matrix leaves alone, such as a locale of another
-region or script, a list of languages, the screen's size or shape, the UI mode, the input devices or
-the mcc, and one for each grammatical gender. The SDK sets that only for a whole app, with
-`GrammaticalInflectionManager`, so the test sets it for the golden app, dumps, and sets it back to
-none. aapt2 makes the gender folders `-v34`, so against `values/` the version alone would pick them;
-`pick_gender` is in `values-ldltr/` too, of the qualifier that comes after the gender, which only
-the gender beats. Each file records the `Configuration` the resources were resolved for and the
-value of every resource. `GoldenMatchTest` builds the same device from it and checks that hydroid
-picks the same values. To see by hand what hydroid picks for one device, `hydroid-rc pick <res>
-<qualifiers> [--locales <tag,...>] [<package>]` takes the device as the qualifiers of a folder name
-and its languages as BCP 47 tags, and prints the locale it chose and the value of each resource,
-with the configuration it comes from (an app's LocaleConfig and the devices after the first it takes
-too, as below). `--framework framework/res` loads the framework first, for a folder that names what
-is in it, `--feature-flags` gives the [feature flags](#feature-flags) the folder names, and
-`--resolve` prints after each reference the value it leads to on the device:
+This runs `StyleDumpTest` ([Themes and styles](#themes-and-styles)), `FontScaleDumpTest`
+([Font scales](#font-scales)) and `GoldenDumpTest`, which goes over 380 conditions and writes
+`golden/data/*.json`: a matrix of 252
+(7 densities × 3 languages × night × orientation × 3 smallest widths), 125 more that each
+change one thing the matrix leaves alone, such as a locale of another region or script, a list
+of languages, the screen's size or shape, the UI mode, the input devices or the mcc, and one for
+each grammatical gender. The SDK sets that only for a whole app, with
+`GrammaticalInflectionManager`, so the test sets it for the golden app, dumps, and sets it back
+to none. aapt2 makes the gender folders `-v34`, so against `values/` the version alone would pick
+them; `pick_gender` is in `values-ldltr/` too, of the qualifier that comes after the gender,
+which only the gender beats. Each file
+records the `Configuration` the resources were resolved for and the value of every resource.
+`GoldenMatchTest` builds the same device from it and checks that hydroid picks the same values.
+To see by hand what hydroid picks for one device,
+`hydroid-rc pick <res> <qualifiers> [--locales <tag,...>] [<package>]` takes the device as the
+qualifiers of a folder name and its languages as BCP 47 tags, and prints the locale it chose and
+the value of each resource, with the configuration it comes from (an app's LocaleConfig and the
+devices after the first it takes too, as below). `--framework framework/res` loads the framework
+first, for a folder that names what is in it, `--feature-flags` gives the
+[feature flags](#feature-flags) the folder names, and `--resolve` prints after each reference the
+value it leads to on the device:
 
 ```sh
 hydroid-rc pick golden/app/src/main/res ko-rKR-land-night-xhdpi --locales ko-KR com.itechnika.hydroid.golden --framework framework/res --resolve
