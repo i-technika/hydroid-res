@@ -577,7 +577,19 @@ class CReader {
     for (size_t i = 0; i < v.inlined_count; i++) read_ += v.inlined[i];
   }
 
-  // Whatever a file says of them, they are within the text, and between its characters.
+  // The UTF-16 units of the first `size` bytes of `s`, which may be no UTF-8: a character is a byte
+  // and those after it that go on with one.
+  static size_t unitsOf(const char* s, size_t size) {
+    size_t units = 0;
+    for (size_t i = 0; i < size; i++) {
+      const auto c = static_cast<unsigned char>(s[i]);
+      if (i == 0 || (c & 0xc0) != 0x80) units += c >= 0xf0 ? 2 : 1;
+    }
+    return units;
+  }
+
+  // Whatever a file says of them, they are within the text, and between its characters, at the same
+  // place in both units.
   void spans(const hydroid_res_value& v) {
     for (size_t i = 0; i < hydroid_res_value_span_count(&v); i++) {
       hydroid_res_span span{};
@@ -587,6 +599,10 @@ class CReader {
       EXPECT_LE(span.utf8_end, v.string_length);
       for (const size_t at : {span.utf8_start, span.utf8_end}) {
         EXPECT_TRUE(at == 0 || (static_cast<unsigned char>(v.string[at]) & 0xc0) != 0x80) << at;
+      }
+      if (span.utf8_end <= v.string_length) {
+        EXPECT_EQ(span.utf16_start, unitsOf(v.string, span.utf8_start));
+        EXPECT_EQ(span.utf16_end, unitsOf(v.string, span.utf8_end));
       }
       text(span.name, span.name_length);
       text(span.tag, span.tag_length);
@@ -727,6 +743,47 @@ class CReader {
   std::vector<std::vector<ResId>> styleables_;
   size_t read_ = 0;
 };
+
+// A tag that starts and ends between the two UTF-16 units of an emoji, as aapt2 makes none: in the
+// C API it does at the start of each.
+TEST(Hrt, NoTagIsWithinACharacter) {
+  const TempDir dir;
+  dir.write("res/values/v.xml", "<resources><string name='s'>한😀<b>글😀</b></string></resources>");
+  ResourceTable table;
+  ASSERT_TRUE(table.addPackage(dir.path() / "res", "com.example", kAppPackageId));
+  const Package& package = *table.package("com.example");
+  ASSERT_EQ(package.styledStrings.size(), 1u);
+  ASSERT_EQ(package.styledStrings[0].spans.size(), 1u);
+  const Span& bold = package.styledStrings[0].spans[0];
+  ASSERT_EQ(bold.firstChar, 3u);
+  ASSERT_EQ(bold.lastChar, 5u);
+
+  std::string bytes(toHrt(package));
+  const auto at = [&](const uint32_t& number) {
+    return static_cast<size_t>(reinterpret_cast<const char*>(&number) - toHrt(package).data());
+  };
+  put(bytes, at(bold.firstChar), uint32_t{2});
+  put(bytes, at(bold.lastChar), uint32_t{4});
+  rehash(bytes);
+  const std::filesystem::path file = dir.path() / "app.hrt";
+  writeBytes(file, bytes);
+
+  const Handle<hydroid_res_table> read(hydroid_res_table_create(), hydroid_res_table_destroy);
+  ASSERT_EQ(hydroid_res_table_add_hrt(read.get(), file.u8string().c_str()), 1)
+      << hydroid_res_table_error(read.get());
+  const Handle<hydroid_res_resources> resources(hydroid_res_resources_create(read.get()),
+                                                hydroid_res_resources_destroy);
+  hydroid_res_value value{};
+  ASSERT_EQ(hydroid_res_resources_value(resources.get(), *table.find("com.example:string/s"),
+                                        &value, nullptr),
+            1);
+  hydroid_res_span span{};
+  ASSERT_EQ(hydroid_res_value_span(&value, 0, &span), 1);
+  EXPECT_EQ(span.utf16_start, 1u);
+  EXPECT_EQ(span.utf16_end, 4u);
+  EXPECT_EQ(span.utf8_start, 3u);
+  EXPECT_EQ(span.utf8_end, 10u);
+}
 
 // Files made to be wrong, their hash right: with each byte changed in turn, in ways that make a
 // number a little off, very large, and none, each is an error or reads as something. The sanitizers

@@ -265,7 +265,7 @@ typedef enum hydroid_res_value_kind {
  *   - STRING, STYLED_STRING: `string` is the text, `string_length` bytes long, which can hold a
  *     NUL before the one that ends it. All after the first NUL is NUL then, as in the APK, and is
  *     in `string_length`; read as a C string it ends where Android's own String does. The tags of
- *     a styled string are given by hydroid_res_value_span.
+ *     a styled string are given by hydroid_res_value_span, which needs the whole struct.
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", `string_length` bytes
  *     long, which is not where it is in the res/ folder, and `format` what aapt2 makes of it: 0
  *     kept as it is, 1 compiled XML, 2 a PNG. `source` is its file in the res/ folder that a
@@ -304,7 +304,16 @@ typedef struct hydroid_res_value {
  * hydroid_res_typed_array. They take the value as that function gave it, or a copy of it, for as
  * long as its `string` is good, and need nothing else: a STYLED_STRING is the table's always, so
  * that of a hydroid_res_typed_array too stays once the array is gone. They may be called from any
- * thread at any time, but not while the table changes. */
+ * thread at any time, but not while the table changes.
+ *
+ * Where the tags are is in fields that mean nothing for a STYLED_STRING above. So copy the whole
+ * struct, not the fields one by one, and give these functions no value that you filled in yourself:
+ * they would find no tags, or read memory that is not the table's.
+ *
+ * Nothing is kept from one call to the next: hydroid_res_value_span counts through the text from
+ * its start each time, and hydroid_res_value_span_attribute through the tag. To read all the tags
+ * of a text takes as long as the text is, times how many there are, so read them once and keep
+ * them, and not each time the text is drawn. */
 
 /* A tag in the text, <b> or <font color="#f00">, and what of the text is in it: from `_start` up to
  * and not with `_end`, in UTF-16 units, as NSString and Java's String count them, and in bytes of
@@ -359,7 +368,7 @@ HYDROID_RES_API int hydroid_res_value_span(const hydroid_res_value* value, size_
  * An APK has the attributes only in the `tag`, and they are read out of it as Android does it, so
  * that a value ends at its first ';', and what follows may be taken for one more attribute: of
  * <a href="x?a=1;b=2"> the href is "x?a=1", and there is a b, "2". Of two with one name Android
- * takes the first. */
+ * takes the first, but of an <annotation> it takes each, as an Annotation of its own. */
 HYDROID_RES_API int hydroid_res_value_span_attribute(const hydroid_res_value* value, size_t span,
                                                      size_t index, hydroid_res_span_attribute* out);
 
