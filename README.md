@@ -214,10 +214,12 @@ From 1.0, and until 2.0:
     (`hydroid_res_resources_configuration`, `Resources::configuration`), the configuration of a
     device that gave none has both numbers, 37 and 2 in 1.1: to give it another version, or none,
     set both.
-- **`.hrt` files** are of one format, which only a minor release changes. They are then compiled
-  again; a file of another format does not load, and says so. That of an app that names something of
-  `@android:` is also compiled again when the `framework.hrt` it was compiled with changes, as from
-  1.0 to 1.1: with another one it does not load, and says so ([Compiled tables](#compiled-tables)).
+- **`.hrt` files** that 1.2 or a later 1.x makes are read by every 1.x after it, so an app and what
+  it downloads need not be updated together. An older 1.x reads a newer file too, unless that has
+  something the older one must know, and then says so. The files of 1.0 and 1.1 are of a format of
+  their own: 1.2 does not read them, and says that they are to be compiled again. A file that names
+  something of another one, as an app does of `framework.hrt`, still loads only with the one it was
+  compiled with, or linked again by name ([Compiled tables](#compiled-tables)).
 
 The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
 too. A DLL's name has none, so what uses one through the C++ API should compare
@@ -571,7 +573,7 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
   `xmltree` take both options too.
 - **The packages it names** something of, as the framework, are loaded before it, and are the ones
   it was compiled with: with another, or a changed one, it does not load, and is to be compiled
-  again. From a folder or from a `.hrt` file is the same. Nor does one compiled without the
+  again, or [linked again](#a-screen-that-an-app-downloads). From a folder or from a `.hrt` file is the same. Nor does one compiled without the
   framework, whose XML files name something in `android`, load into a table that has `android`:
   `compile` warns of that, and of a folder with no resources, but does not fail.
 - **Images, fonts and raw files are not in it**, only where they are. `--files <folder>` copies them
@@ -587,8 +589,42 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
 - **Several runs may write the same file at once**: it is then that of one of them, whole. One that
   is killed can leave a file `hydroid-rc-*.tmp` beside what it was writing, in the folder of
   `--files` too. That file can be deleted.
-- **One version of hydroid-res reads it**, that of the `hydroid-rc` that made it, or another of the
-  same format. A file of another format, or one that is damaged, is an error that says so.
+- **Every later 1.x reads it**, from the files of 1.2 on ([Compatibility](#compatibility)). A file
+  that this version cannot read, or one that is damaged, is an error that says so.
+
+### A screen that an app downloads
+
+A screen that names resources of the app is compiled with one version of the app, and may be loaded
+into another. `HrtOptions::relink` then finds each resource it names by its name, and gives it the
+id it has in the app that is there:
+
+```cpp
+hydroid::res::HrtOptions options;
+options.relink = true;
+if (!table.addHrt("home.hrt", options, &errors)) {
+  for (const hydroid::res::Diagnostic& e : errors) std::cerr << e << '\n';
+}
+```
+
+The package is then what compiling the screen again with that app would make. With the app it was
+compiled with, it loads as without the option.
+
+- **What must still be there**: every resource of the app and of the framework that the screen
+  names, of the same type. An `<attr>` must take the same formats, and an `<enum>` or `<flag>` that
+  the screen uses must have the same value. If not, `errors` has each one, and the table stays as it
+  was. What the app no longer makes `<public>` is still found, as on Android.
+- **Its package id** may be that of another screen: it then gets another one, the lowest free from
+  `0x80` on. So find its resources by name (`table.find("com.example.home:layout/main")`), and keep
+  no id of them. Its package name must be its own.
+- **Its images and fonts** are in the folder that `--files` made, which is downloaded with it. Keep
+  one folder for each screen, as two may have a file of the same path. `ResolvedValue::package`
+  says which package a file is of, also where the screen names an image of the app:
+
+  ```cpp
+  const auto v = resources.getValue(id);  // of the kind ValueKind::File
+  const std::string file = folderOf[std::string(v->package->name)] + "/" +
+                           v->package->files[v->value.index()].path;
+  ```
 
 ## Themes and views
 

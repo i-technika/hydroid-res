@@ -420,6 +420,26 @@ struct LoadOptions {
 HYDROID_RES_API bool parseFeatureFlags(std::string_view text, std::map<std::string, bool>& flags,
                                        std::string* error = nullptr);
 
+// How addHrt takes a file.
+struct HrtOptions {
+  // Whether a file that was compiled with other packages than those loaded, as one that an app
+  // downloads and that was compiled with another version of the app, is linked again: each resource
+  // of them that it names is found by its name, as if the file were compiled again with those
+  // loaded. It then is what that would make of the same res/ folder, but where that folder would
+  // not compile, or its text would be read as another value, as where an enum has a new name that
+  // was a text before.
+  //   - A resource that is not there is an error, as is one of the same name and another type. So
+  //     is an <attr> that takes other formats, and an <enum> or <flag> that a value is written by
+  //     and that is no more, or has another value. Each is an error of its own in `errors`.
+  //   - One that is not public any more is none: Android does not ask as an app runs, either.
+  //   - Where another package has its package id, it takes the lowest that is left from 0x80 on, or
+  //     else from 0x02 to 0x7e, so what it holds is to be found by name. The framework, 0x01, has
+  //     none but its own.
+  // It costs nothing where the packages are those the file was compiled with, and else memory for
+  // the pages of the file with an id that changes.
+  bool relink = false;
+};
+
 // The packages of a table, in the order they were added. Of a const std::vector<Package> it has the
 // functions below, and no others, and its iterators only go forward, one at a time.
 class PackageList {
@@ -510,15 +530,19 @@ class ResourceTable {
   // as hydroid-rc does, which Windows may refuse while it is mapped.
   // The packages it was compiled with, whose resources it names, must be loaded before it, and be
   // the same: compiled from the same folder, with the same options, by a hydroid-res that makes the
-  // same of it, whether from a .hrt file or not. One compiled without the package android, whose
-  // XML files name something in that, which was left alone, does not load into a table that has an
-  // android: it is to be compiled again with it. On failure the table is left as it was, as it is
-  // by a std::bad_alloc, and why is added to `errors` if it is not null: also of a file that is of
-  // the format of another version of hydroid-res, which reads only its own, or that is damaged,
-  // which is looked for in all of it first. A file that loads adds nothing: the strings too large
-  // for an APK are STRING_TOO_LARGE in it, and are told of only as the folder is loaded to be
-  // compiled (Diagnostic).
+  // same of it, whether from a .hrt file or not. HrtOptions::relink takes others of their names.
+  // One compiled without the package android, whose XML files name something in that, which was
+  // left alone, does not load into a table that has an android, with relink either: it is to be
+  // compiled again with it. The file may be of any hydroid-res 1.x from 1.2 on, up to this one. One
+  // of 1.0 or 1.1 is to be compiled again, and one of a later version is read if it has nothing
+  // that this one must know. On failure the table is left as it was, as it is by a std::bad_alloc,
+  // and why is added to `errors` if it is not null: also of a file that is damaged, which is looked
+  // for in all of it first. A file that loads adds nothing: the strings too large for an APK are
+  // STRING_TOO_LARGE in it, and are told of only as the folder is loaded to be compiled
+  // (Diagnostic).
   HYDROID_RES_API bool addHrt(const std::filesystem::path& file,
+                              std::vector<Diagnostic>* errors = nullptr);
+  HYDROID_RES_API bool addHrt(const std::filesystem::path& file, const HrtOptions& options,
                               std::vector<Diagnostic>* errors = nullptr);
 
   const PackageList& packages() const { return packages_; }
@@ -600,7 +624,7 @@ HYDROID_RES_API std::string describe(const Package& package, ResType type, const
 
 // The .hrt file of a package of a table, whole, to be written as it is: what
 // ResourceTable::addHrt reads. The same folder, options and packages before it make the same bytes
-// on every platform. They are good for as long as `package` is.
+// on every platform, by one version of hydroid-res. They are good for as long as `package` is.
 HYDROID_RES_API std::string_view toHrt(const Package& package);
 
 }  // namespace hydroid::res

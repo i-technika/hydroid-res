@@ -313,8 +313,8 @@ TEST(Hrt, TheSameOnEveryPlatform) {
   EXPECT_TRUE(toHrt(all.app()) == toHrt(again.app()));
   const std::string_view bytes = toHrt(all.app());
   const uint64_t hash = detail::xxh64(bytes.data(), bytes.size());
-  EXPECT_EQ(hash, 0x5f3f7d2aa9e1eef4u) << "0x" << std::hex << hash;
-  EXPECT_EQ(detail::kHrtVersion, 1u);
+  EXPECT_EQ(hash, 0x0u) << "0x" << std::hex << hash;
+  EXPECT_EQ(detail::kHrtVersion, 2u);
 }
 
 TEST(Hrt, HashIsXxh64) {
@@ -410,16 +410,54 @@ void put(std::string& bytes, size_t at, T number) {
   std::memcpy(bytes.data() + at, &number, sizeof number);
 }
 
+const std::string kOfALaterVersion =
+    std::string("a .hrt file of a later hydroid-res, which has what hydroid-res ") + version() +
+    " does not know: compile it again with the hydroid-rc of this version, or load it with a later "
+    "one";
+
 TEST(Hrt, RejectsAnotherVersion) {
   const Everything all;
   std::string bytes(toHrt(all.app()));
-  for (const uint32_t other : {0u, detail::kHrtVersion + 1}) {
-    put(bytes, offsetof(ImageHeader, version), other);
-    ResourceTable table = all.lib;
+  ResourceTable table = all.lib;
+  // 1 is that of hydroid-res 1.0 and 1.1.
+  for (const uint32_t before : {0u, 1u}) {
+    put(bytes, offsetof(ImageHeader, version), before);
     EXPECT_EQ(whyNot(table, all.file(bytes)),
-              "a .hrt file of the format " + std::to_string(other) + ", where hydroid-res " +
-                  version() +
-                  " reads the format 1: compile it again with the hydroid-rc of this version");
+              "a .hrt file of the format " + std::to_string(before) +
+                  ", from before hydroid-res 1.2, where hydroid-res " + version() +
+                  " reads the format 2: compile it again with the hydroid-rc of this version");
+  }
+  put(bytes, offsetof(ImageHeader, version), 3u);
+  EXPECT_EQ(whyNot(table, all.file(bytes)), kOfALaterVersion);
+}
+
+// What a later 1.x may put in a file of the same format: something that this version can do without
+// it passes over, and it refuses a file with something that it must know (PackageImage.h).
+TEST(Hrt, ReadsWhatALaterVersionAddsUnlessItMustKnowIt) {
+  const Everything all;
+  const std::string bytes(toHrt(all.app()));
+  const uint32_t configs = [&] {
+    int32_t offset = 0;
+    std::memcpy(&offset, bytes.data() + offsetof(ImageHeader, configs), sizeof offset);
+    return static_cast<uint32_t>(offset) + static_cast<uint32_t>(offsetof(ImageHeader, configs));
+  }();
+  for (const size_t room : {offsetof(ImageHeader, room), sizeof(ImageHeader) - 1,
+                            configs + offsetof(detail::ConfigSlot, room)}) {
+    SCOPED_TRACE(room);
+    EXPECT_EQ(bytes.at(room), '\0');
+    std::string more = bytes;
+    more[room] = 1;
+    rehash(more);
+    ResourceTable table = all.lib;
+    EXPECT_EQ(whyNot(table, all.file(more)), "");
+    EXPECT_TRUE(textOf(*table.package("com.example")) == textOf(all.app()));
+  }
+  for (const uint32_t flag : {2u, 0x80000000u}) {
+    std::string must = bytes;
+    put(must, offsetof(ImageHeader, flags), flag);
+    rehash(must);
+    ResourceTable table = all.lib;
+    EXPECT_EQ(whyNot(table, all.file(must)), kOfALaterVersion);
   }
 }
 
@@ -957,6 +995,406 @@ TEST_P(HrtBytes, NoneBreaksWhatIsCompiledWithIt) {
   EXPECT_GT(accepted, 50u);
   EXPECT_GT(compiled, 50u);
   EXPECT_LT(compiled, accepted);
+  EXPECT_GT(read, 0u);
+}
+
+// Two versions of an app, com.app, with the framework of each, and screens that name what is in
+// them, which are compiled with one version and loaded into the other, as an app downloads them. In
+// version 2 every id is another, and the attrs are in another order by them.
+struct Versions {
+  Versions() {
+    dir.write("android1/values/v.xml", R"(<resources>
+  <attr name="color" format="color"/><public type="attr" name="color" id="0x010101a5"/>
+  <attr name="text" format="string"/><public type="attr" name="text" id="0x010101a6"/>
+  <attr name="secret" format="integer"/><attr name="hidden" format="integer"/>
+  <string name="ok">OK</string><public type="string" name="ok" id="0x01040000"/>
+</resources>)");
+    dir.write("android2/values/v.xml", R"(<resources>
+  <attr name="color" format="color"/><public type="attr" name="color" id="0x010101b5"/>
+  <attr name="text" format="string"/><public type="attr" name="text" id="0x010101a6"/>
+  <attr name="secret" format="integer"/><attr name="a" format="integer"/><attr name="b"/>
+  <string name="ok">OK</string><public type="string" name="ok" id="0x01050003"/>
+</resources>)");
+    dir.write("app1/values/v.xml", R"(<resources>
+  <attr name="edge"><flag name="left" value="2"/><flag name="top" value="1"/></attr>
+  <attr name="mode"><enum name="off" value="0"/><enum name="on" value="1"/></attr>
+  <attr name="size" format="dimension"/><attr name="tint" format="color|reference"/>
+  <color name="c">#123456</color><color name="d">#111</color>
+  <string name="s">one</string><string name="hidden">h</string>
+  <style name="Theme"><item name="tint">#fff</item></style>
+</resources>)");
+    dir.write("app1/values/z.xml", kPublic);
+    dir.write("app2/values/v.xml", R"(<resources>
+  <public type="attr" name="tint" id="0x7f030000"/><public type="attr" name="size" id="0x7f030001"/>
+  <public type="attr" name="mode" id="0x7f030002"/><public type="attr" name="edge" id="0x7f030003"/>
+  <attr name="edge"><flag name="left" value="0x2"/><flag name="right" value="4"/>
+    <flag name="top" value="0x1"/></attr>
+  <attr name="mode"><enum name="auto" value="2"/><enum name="off" value="0"/>
+    <enum name="on" value="1"/></attr>
+  <attr name="size" format="dimension"/><attr name="tint" format="color|reference"/>
+  <bool name="more">true</bool><color name="b">#222</color>
+  <color name="c">#654321</color><color name="d">#111</color>
+  <string name="a">new</string><string name="s">two</string><string name="hidden">h2</string>
+  <style name="Base"/><style name="Theme" parent="Base"><item name="tint">#000</item></style>
+</resources>)");
+    // Read last, so that the ids above stay.
+    dir.write("app2/values/z.xml", kPublic);
+    dir.write("screen/values/v.xml", R"(<resources>
+  <attr name="own" format="reference|string"/>
+  <attr name="which"><enum name="first" value="1"/><enum name="last" value="9"/></attr>
+  <string name="alias">@com.app:string/s</string><string name="mine">@string/alias</string>
+  <string name="private">@*com.app:string/hidden</string><string name="ok">@android:string/ok</string>
+  <color name="c">@com.app:color/c</color><color name="of">?com.app:attr/tint</color>
+  <array name="all"><item>@com.app:color/d</item><item>@color/c</item><item>3</item></array>
+  <plurals name="n"><item quantity="one">@com.app:string/s</item><item quantity="other">x</item>
+  </plurals>
+  <style name="S" parent="com.app:Theme">
+    <item name="com.app:tint">@com.app:color/c</item><item name="own">a</item>
+    <item name="com.app:edge">top|left</item><item name="com.app:mode">on</item>
+    <item name="com.app:size">2dp</item><item name="which">last</item>
+    <item name="android:color">?com.app:attr/tint</item><item name="*android:secret">7</item>
+  </style>
+  <style name="S.Child"><item name="own">@com.app:string/s</item></style>
+  <declare-styleable name="V"><attr name="com.app:tint"/><attr name="own"/>
+    <attr name="com.app:edge"/><attr name="android:color"/></declare-styleable>
+</resources>)");
+    dir.write("screen/values-ko/v.xml",
+              "<resources><string name='alias'>ko</string><color name='c'>@com.app:color/d</color>"
+              "</resources>");
+    dir.write("screen/layout/main.xml", R"(<V plain="x" id="@+id/root"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res/com.app"
+    xmlns:own="http://schemas.android.com/apk/res-auto"
+    app:size="1dp" app:edge="left" app:mode="off" app:tint="@com.app:color/c"
+    android:text="@string/alias" android:color="#fff" own:own="t" another="y">
+  text <W app:tint="?com.app:attr/tint" own:which="first" app:mode="on"/> <X/>
+</V>)");
+    // Which names a screen too.
+    dir.write("part/values/v.xml", R"(<resources>
+  <string name="p">@*com.screen:string/alias</string><color name="q">@com.app:color/d</color>
+  <style name="P" parent="*com.screen:S"><item name="*com.screen:which">first</item>
+    <item name="com.app:mode">off</item></style>
+</resources>)");
+  }
+
+  static constexpr const char* kPublic = R"(<resources>
+  <public type="attr" name="tint"/><public type="attr" name="size"/>
+  <public type="attr" name="mode"/><public type="attr" name="edge"/>
+  <public type="color" name="c"/><public type="color" name="d"/>
+  <public type="string" name="s"/><public type="style" name="Theme"/>
+</resources>)";
+
+  void add(ResourceTable& table, const std::string& folder, const char* name, uint8_t id) const {
+    std::vector<Diagnostic> errors;
+    EXPECT_TRUE(table.addPackage(dir.path() / folder, name, id, &errors)) << errorsOf(errors);
+  }
+
+  // The framework and the app of `version`, each time read again.
+  ResourceTable app(const std::string& version) const {
+    ResourceTable table;
+    add(table, "android" + version, "android", kFrameworkPackageId);
+    add(table, "app" + version, "com.app", kAppPackageId);
+    return table;
+  }
+
+  // Writes `package` to a file named for it.
+  std::filesystem::path file(const Package& package) const {
+    const std::filesystem::path path = dir.path() / (std::string(package.name) + ".hrt");
+    writeBytes(path, toHrt(package));
+    return path;
+  }
+
+  TempDir dir;
+};
+
+constexpr uint8_t kScreenId = 0x80;
+
+HrtOptions relinking() {
+  HrtOptions options;
+  options.relink = true;
+  return options;
+}
+
+// The errors of adding `file` to `table` by its names, which stays as it was if there are any.
+std::vector<std::string> unlinked(ResourceTable& table, const std::filesystem::path& file) {
+  std::vector<Diagnostic> errors;
+  const size_t packages = table.packages().size();
+  const uint64_t revision = table.revision();
+  const bool added = table.addHrt(file, relinking(), &errors);
+  EXPECT_EQ(added, errors.empty());
+  EXPECT_EQ(table.packages().size(), packages + (added ? 1 : 0));
+  EXPECT_EQ(table.revision(), revision + (added ? 1 : 0));
+  std::vector<std::string> out;
+  for (const Diagnostic& d : errors) {
+    EXPECT_EQ(d.file, file);
+    EXPECT_EQ(d.line, 0);
+    out.push_back(d.message);
+  }
+  return out;
+}
+
+using Texts = std::vector<std::string>;
+
+// What was compiled with version 1 of an app is, linked again, what version 2 makes of the same
+// folder, to the byte.
+TEST(Hrt, LinkedAgainIsAsCompiledAgain) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  versions.add(one, "part", "com.part", 0x81);
+  ResourceTable two = versions.app("2");
+  versions.add(two, "screen", "com.screen", kScreenId);
+  versions.add(two, "part", "com.part", 0x81);
+  // As the test means them to be: the order of the ids is another one.
+  EXPECT_LT(*one.find("com.app:attr/mode"), *one.find("com.app:attr/tint"));
+  EXPECT_GT(*two.find("com.app:attr/mode"), *two.find("com.app:attr/tint"));
+  EXPECT_LT(*one.find("android:attr/color"), *one.find("android:attr/text"));
+  EXPECT_GT(*two.find("android:attr/color"), *two.find("android:attr/text"));
+  EXPECT_NE(one.find("android:attr/secret"), two.find("android:attr/secret"));
+  EXPECT_NE(typeId(*one.find("com.app:string/s")), typeId(*two.find("com.app:string/s")));
+
+  const std::filesystem::path screen = versions.file(*one.package("com.screen"));
+  const std::filesystem::path part = versions.file(*one.package("com.part"));
+  ResourceTable read = versions.app("2");
+  EXPECT_EQ(whyNot(read, screen),
+            "it was compiled with another package android than the one that is loaded: compile it "
+            "again with that");
+  ASSERT_EQ(unlinked(read, screen), Texts());
+  ASSERT_EQ(unlinked(read, part), Texts());
+  expectSame(two, read, {"", "ko"});
+
+  for (const ResourceTable* table : {&two, &read}) {
+    const Resources resources(*table);
+    Theme theme(resources);
+    ASSERT_TRUE(theme.applyStyle(*table->find("com.screen:style/S"), true));
+    const auto valueOf = [&](const char* attr) {
+      const std::optional<ResolvedValue> v = theme.attr(*table->find(attr));
+      return v ? describe(*v->package, ResType::Style, v->value) : "none";
+    };
+    EXPECT_EQ(valueOf("com.app:attr/tint"), "#ff654321");
+    EXPECT_EQ(valueOf("com.app:attr/mode"), "1");
+    EXPECT_EQ(valueOf("com.app:attr/edge"), "0x00000003");
+    EXPECT_EQ(valueOf("com.app:attr/size"), "2.000000dp");
+    EXPECT_EQ(valueOf("android:attr/color"), "#ff654321");
+    EXPECT_EQ(valueOf("android:attr/secret"), "7");
+  }
+
+  // The file is as it was, for the app that it was compiled with, and one that was linked again can
+  // be written and linked back.
+  ResourceTable first = versions.app("1");
+  EXPECT_EQ(whyNot(first, screen), "");
+  const std::filesystem::path again = versions.dir.path() / "again.hrt";
+  writeBytes(again, toHrt(*read.package("com.screen")));
+  ResourceTable back = versions.app("1");
+  ASSERT_EQ(unlinked(back, again), Texts());
+  EXPECT_TRUE(toHrt(*back.package("com.screen")) == toHrt(*one.package("com.screen")));
+}
+
+// With the packages it was compiled with, there is nothing to link again.
+TEST(Hrt, LinkedAgainWithTheSamePackagesIsAsItWas) {
+  const Versions versions;
+  ResourceTable table = versions.app("1");
+  versions.add(table, "screen", "com.screen", kScreenId);
+  const std::filesystem::path file = versions.file(*table.package("com.screen"));
+  ResourceTable read = versions.app("1");
+  ASSERT_EQ(unlinked(read, file), Texts());
+  EXPECT_TRUE(toHrt(*read.package("com.screen")) == toHrt(*table.package("com.screen")));
+  // A name that is taken is one with relink too, and no file is another's.
+  EXPECT_EQ(unlinked(read, file),
+            Texts{"cannot load com.screen with the package id 0x80: com.screen with the package id "
+                  "0x80 is already loaded"});
+  EXPECT_EQ(unlinked(read, versions.dir.path() / "missing.hrt"), Texts{"cannot read the file"});
+}
+
+// Screens are compiled each by itself, and so may have one id.
+TEST(Hrt, LinkedAgainTakesAnIdThatIsFree) {
+  const Versions versions;
+  const TempDir empty;
+  std::filesystem::create_directories(empty.path() / "res");
+  ResourceTable table = versions.app("1");
+  versions.add(table, "screen", "com.screen", kScreenId);
+  const std::filesystem::path file = versions.file(*table.package("com.screen"));
+
+  ResourceTable read = versions.app("1");
+  ASSERT_TRUE(read.addPackage(empty.path() / "res", "com.other", kScreenId));
+  EXPECT_EQ(whyNot(read, file),
+            "cannot load com.screen with the package id 0x80: com.other with the package id 0x80 "
+            "is already loaded");
+  ASSERT_EQ(unlinked(read, file), Texts());
+  ResourceTable direct = versions.app("1");
+  ASSERT_TRUE(direct.addPackage(empty.path() / "res", "com.other", kScreenId));
+  versions.add(direct, "screen", "com.screen", kScreenId + 1);
+  expectSame(direct, read, {"", "ko"});
+  EXPECT_EQ(packageId(*read.find("com.screen:string/alias")), kScreenId + 1);
+
+  ResourceTable full = versions.app("1");
+  for (int id = 0x80; id <= 0xff; id++) {
+    ASSERT_TRUE(
+        full.addPackage(empty.path() / "res", "p" + std::to_string(id), static_cast<uint8_t>(id)));
+  }
+  ResourceTable low = full;
+  ASSERT_EQ(unlinked(low, file), Texts());
+  EXPECT_EQ(low.package("com.screen")->id, 0x02);
+  for (int id = 0x02; id < 0x7f; id++) {
+    ASSERT_TRUE(
+        full.addPackage(empty.path() / "res", "p" + std::to_string(id), static_cast<uint8_t>(id)));
+  }
+  EXPECT_EQ(
+      unlinked(full, file),
+      Texts{"cannot load com.screen with the package id 0x80: p128 with the package id 0x80 is "
+            "already loaded"});
+
+  // The framework is that by its id.
+  ResourceTable taken;
+  ASSERT_TRUE(taken.addPackage(empty.path() / "res", "com.other", kFrameworkPackageId));
+  EXPECT_EQ(
+      unlinked(taken, versions.file(*table.package("android"))),
+      Texts{"cannot load android with the package id 0x01: com.other with the package id 0x01 "
+            "is already loaded"});
+}
+
+// The large ones of golden/, with an id that is taken.
+TEST(Hrt, GoldenTablesLinkedAgainAreAsCompiledAgain) {
+  const TempDir dir;
+  std::filesystem::create_directories(dir.path() / "res");
+  const std::pair<const char*, const char*> apps[] = {
+      {HYDROID_TEST_RES_DIR, "com.itechnika.hydroid.golden"},
+      {HYDROID_TREES_RES_DIR, "com.itechnika.hydroid.trees"},
+  };
+  for (const auto& [res, name] : apps) {
+    SCOPED_TRACE(name);
+    ResourceTable table = frameworkTable();
+    ASSERT_TRUE(table.addPackage(res, name, kAppPackageId));
+    const std::filesystem::path file = dir.path() / "golden.hrt";
+    writeBytes(file, toHrt(*table.package(name)));
+    ResourceTable direct = frameworkTable();
+    ASSERT_TRUE(direct.addPackage(dir.path() / "res", "com.other", kAppPackageId));
+    ResourceTable read = direct;
+    ASSERT_TRUE(direct.addPackage(res, name, 0x80));
+    ASSERT_EQ(unlinked(read, file), Texts());
+    EXPECT_TRUE(toHrt(*read.package(name)) == toHrt(*direct.package(name)));
+  }
+}
+
+// Each thing that is not there any more, or means another thing, is told of, and the table is as it
+// was.
+TEST(Hrt, LinkedAgainNeedsAllThatItNames) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  const std::filesystem::path file = versions.file(*one.package("com.screen"));
+  versions.dir.write("app3/values/v.xml", R"(<resources>
+  <attr name="edge"><flag name="left" value="4"/><flag name="top" value="1"/></attr>
+  <attr name="mode"><enum name="off" value="0x0"/></attr>
+  <attr name="size" format="dimension|integer"/>
+  <item name="tint" type="attr">@null</item>
+  <color name="d">#111</color><drawable name="c">#123456</drawable>
+  <string name="s">one</string>
+</resources>)");
+  ResourceTable table;
+  versions.add(table, "android1", "android", kFrameworkPackageId);
+  versions.add(table, "app3", "com.app", kAppPackageId);
+  const std::string in = " in the package com.app that is loaded";
+  const std::string was = " in the one it was compiled with";
+  EXPECT_EQ(
+      unlinked(table, file),
+      (Texts{"\"left\" of com.app:attr/edge, which it names, is 4" + in + ", and was 2" + was,
+             "\"off\" of com.app:attr/mode, which it names, is 0x0" + in + ", and was 0" + was,
+             "\"on\" of com.app:attr/mode, which it names, is not" + in,
+             "com.app:attr/size, which it names, takes integer|dimension" + in +
+                 ", and took dimension" + was,
+             "com.app:attr/tint, which it names, takes no value" + in +
+                 ", and took reference|color" + was,
+             "com.app:color/c, which it names, is not" + in,
+             "com.app:string/hidden, which it names, is not" + in,
+             "com.app:style/Theme, which it names, is not" + in}));
+
+  ResourceTable none;
+  EXPECT_EQ(unlinked(none, file),
+            (Texts{"it was compiled with the package android, which must be loaded before it",
+                   "it was compiled with the package com.app, which must be loaded before it"}));
+  EXPECT_FALSE(none.addHrt(file, relinking()));
+}
+
+// What was public as the file was compiled need not be.
+TEST(Hrt, LinkedAgainMayNameWhatIsPrivate) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  const std::filesystem::path file = versions.file(*one.package("com.screen"));
+  versions.dir.write("app2/values/z.xml", "<resources/>");
+  ResourceTable two = versions.app("2");
+  ASSERT_FALSE(two.entry(*two.find("com.app:string/s"))->isPublic);
+  ASSERT_EQ(unlinked(two, file), Texts());
+  const Resources resources(two);
+  const std::optional<ResolvedValue> v = resources.getValue(*two.find("com.screen:string/mine"));
+  ASSERT_TRUE(v);
+  EXPECT_EQ(textOf(*v), "\"two\"");
+}
+
+// Of the XML files, only the text of what they name in android is there.
+TEST(Hrt, CompiledWithoutTheFrameworkIsNotLinkedAgain) {
+  const TempDir dir;
+  dir.write("res/layout/a.xml",
+            "<a xmlns:android='http://schemas.android.com/apk/res/android' android:angle='1'/>");
+  ResourceTable alone;
+  ASSERT_TRUE(alone.addPackage(dir.path() / "res", "com.example", kAppPackageId));
+  const std::filesystem::path file = dir.path() / "a.hrt";
+  writeBytes(file, toHrt(*alone.package("com.example")));
+  const Versions versions;
+  ResourceTable table;
+  versions.add(table, "android1", "android", kFrameworkPackageId);
+  EXPECT_EQ(unlinked(table, file),
+            Texts{"it was compiled without the package android, which is loaded, and its XML files "
+                  "name something in that: compile it again with it"});
+}
+
+// Made so, as no compiler does: the file names something that it does not say the name of.
+TEST(Hrt, LinkedAgainSaysAllThatItNames) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  std::string bytes(toHrt(*one.package("com.screen")));
+  const ImageHeader& header = detail::headerOf(*one.package("com.screen"));
+  const detail::Needed& needed = header.dependencies[1].needs[0];
+  const auto at = static_cast<size_t>(reinterpret_cast<const char*>(&needed.id) -
+                                      reinterpret_cast<const char*>(&header));
+  put(bytes, at, ResId{0x7f7f7f7f});
+  rehash(bytes);
+  const std::filesystem::path file = versions.dir.path() / "made.hrt";
+  writeBytes(file, bytes);
+  ResourceTable table = versions.app("2");
+  EXPECT_EQ(unlinked(table, file),
+            Texts{"the .hrt file is damaged: it does not say what a resource that it names is"});
+}
+
+// As NoneBreaksTheReader, linked again.
+TEST_P(HrtBytes, NoneBreaksLinkingAgain) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  const std::string bytes(toHrt(*one.package("com.screen")));
+  const ResourceTable two = versions.app("2");
+  const std::filesystem::path file = versions.dir.path() / "changed.hrt";
+  size_t rejected = 0;
+  size_t accepted = 0;
+  size_t read = 0;
+  change(bytes, /*everyWay=*/true, [&](const std::string& changed) {
+    writeBytes(file, changed);
+    ResourceTable table = two;
+    std::vector<Diagnostic> errors;
+    if (!table.addHrt(file, relinking(), &errors)) {
+      rejected++;
+      ASSERT_FALSE(errors.empty());
+      ASSERT_EQ(table.packages().size(), 2u);
+      return;
+    }
+    accepted++;
+    ASSERT_EQ(toHrt(table.packages().back()).size(), changed.size());
+    read += readAll(table);
+  });
+  EXPECT_GT(rejected, 100u);
+  EXPECT_GT(accepted, 100u);
   EXPECT_GT(read, 0u);
 }
 
