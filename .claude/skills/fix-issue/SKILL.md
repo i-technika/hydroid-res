@@ -189,7 +189,7 @@ Resolve는 `gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input
 | Development | `hgh links <M>`에 `<N>` 있음 (없으면 4단계의 안내를 다시 하고 표에 ❌로 둔다) |
 | 이슈 담당자 | `hgh kind <N>`의 `assignees`에 로그인한 계정 |
 | CI (full) | HEAD에서 `gh workflow run ci.yml -f scope=full --ref <branch>`, 공용 절차 **CI 범위**의 21개 job 모두 통과. 다른 항목이 모두 맞은 뒤 마지막에 돌린다 |
-| CI (quick) | `gh pr checks <M> --watch`(백그라운드). `core (ubuntu-24.04)`, `core (ubuntu-24.04, shared)`, `core (ubuntu-24.04, release)`, `core (Clang, ASan and UBSan)`, `clang-format` 다섯 개 통과 |
+| CI (quick) | 공용 절차 **CI 범위**의 기다리는 명령으로 끝난 것을 보고 `gh pr checks <M>`. `core (ubuntu-24.04)`, `core (ubuntu-24.04, shared)`, `core (ubuntu-24.04, release)`, `core (Clang, ASan and UBSan)`, `clang-format` 다섯 개 통과 |
 
 - CI가 실패하면 로그(`gh run view <id> --log-failed`)를 보고, 이 PR 때문이면 고쳐서 push하고 다시 확인한다.
   러너나 네트워크 같은 외부 원인으로 보이면 **질문 지점**: 다시 돌릴지(`gh run rerun --failed`), 중단할지 묻는다.

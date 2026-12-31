@@ -4,9 +4,10 @@ Nov 14, 2026 · @fmthead
 
 ## Overview
 
-The resource layer is one shared C++17 library, `hydroid-res`, and UIKit, GTK4 and WinUI 3 each get only a thin adapter that passes it the current state of the device. For the same `res/` folder and the same device state, all three platforms must pick exactly the values Android picks.
+The resource layer is one shared C++17 library, `hydroid-res`, and UIKit, GTK4 and WinUI 3 each get only a thin adapter that passes it the current state of the device. For the same `res/` folder and the same device state, every platform must pick exactly the values Android picks.
 
-- **Targets:** iOS (UIKit, Swift), Linux (GTK4, C++), Windows (WinUI 3, C++/WinRT)
+- **Targets:** iOS (UIKit, Swift), Linux (GTK4, C++), Windows (WinUI 3, C++, used from C# too)
+- Next targets: Android (its own views), macOS (Mac Catalyst), Apple Watch (SwiftUI), the web (WebAssembly and HTML elements)
 - **Input:** an Android source `res/` folder. Reading a compiled APK (`resources.arsc`, binary XML) is out of scope, to be added later.
 - **Included:** the resource table, qualifier matching, resolving references, themes and styles, and the layout and drawable XML trees an inflater uses
 - **Excluded:** creating and drawing views, running animations. The resource layer only returns values.
@@ -22,7 +23,7 @@ The GTK4 and WinUI 3 adapters call the C++ core directly, and Swift goes through
 
 The table has the structure of Android's `resources.arsc`: three levels, package → type → entry, and each entry holds a list of candidate values, one per set of qualifiers. Ids use Android's `0xPPTTEEEE` form too, so they can be compared directly with aapt2's output when debugging.
 
-- **Package ids:** the framework (`android`) is `0x01` and an app is `0x7f`. Libraries such as AppCompat can be added as packages of their own. A resource of another package is named `@package:type/name` and looked up by name in the packages loaded before (the `-I` of aapt2 link). Only what that package opened with `<public>` can be named so; the rest only through a private reference such as `@*`. In a table without the framework, an `@android:` reference in values is the error "no package 'android' is loaded" (the `android:` attributes of XML files, and the @android: references in their values, are left alone).
+- **Package ids:** the framework (`android`) is `0x01` and an app is `0x7f`. The `res/` of libraries such as AppCompat and Material is merged into the app's package as it is compiled, as the Android build does. A resource of another package is named `@package:type/name` and looked up by name in the packages loaded before (the `-I` of aapt2 link). Only what that package opened with `<public>` can be named so; the rest only through a private reference such as `@*`. In a table without the framework, an `@android:` reference in values is the error "no package 'android' is loaded" (the `android:` attributes of XML files, and the @android: references in their values, are left alone).
 - **Type and entry ids:** assigned as aapt2 assigns them. An id given by `<public id="">` is kept, type id included. The other types take the lowest type ids left, from 1, in the order of `ResType` (anim, animator, array, attr, …). Only the types that exist take one, and styleable, which does not exist at runtime, takes one too. The attrs of the framework that are not public are kept apart, in the type `^attr-private`, which comes after attr. Staged resources, those not final yet, use the type id their `<staging-public-group>` gives, so one type may have several type ids. The other entries take the lowest entry ids left within their type, from 0, in the byte order of their names. The same input always gives the same ids.
 - **Lookup by name:** an inflater looks resources up by name, as in `@string/title`, so each type has the places of its entries in the order of their names (`TypeTable::byName`), for binary search.
 
@@ -264,7 +265,7 @@ Once a candidate is picked, references are followed to the end, and attribute va
 - `?attr/name`, `?android:attr/name`: looked up in the current Theme, and if the value found is another reference, the rules above repeat. If following an `@` reference ends at a `?attr/`, it stops there, as Android does.
 - `@null` is an empty value, and `@+id/name` is registered as an entry of the id type at load.
 
-**The framework resource bundle.** Most of an app's resources lean on `@android:` and `?android:attr/`, so all of AOSP's `frameworks/base/core/res/res`, translations and images too, is in the repository's `framework/` (android17-qpr2-release, 11,221 files, about 62 MB), and `ResourceTable::addFramework` reads it. Two of the files, `colors_dynamic.xml` by day and by night, AOSP makes only as it builds, so `scripts/get_framework.py` makes them, of the names in `colors.xml` and `symbols.xml`. The ids are those of the `android.jar` of android-37.2, but for 125 private integers that are one higher, as AOSP has one more before them. AOSP is under Apache 2.0, so it can be bundled; the notice is `framework/NOTICE`. The `app:` attributes and themes of AppCompat and Material Components are added later, as packages of their own.
+**The framework resource bundle.** Most of an app's resources lean on `@android:` and `?android:attr/`, so all of AOSP's `frameworks/base/core/res/res`, translations and images too, is in the repository's `framework/` (android17-qpr2-release, 11,221 files, about 62 MB), and `ResourceTable::addFramework` reads it. Two of the files, `colors_dynamic.xml` by day and by night, AOSP makes only as it builds, so `scripts/get_framework.py` makes them, of the names in `colors.xml` and `symbols.xml`. The ids are those of the `android.jar` of android-37.2, but for 125 private integers that are one higher, as AOSP has one more before them. AOSP is under Apache 2.0, so it can be bundled; the notice is `framework/NOTICE`. The `app:` attributes and themes of AppCompat and Material Components come from the libraries' own `res/`, which an app fetches itself and merges into its package; this repository does not carry them.
 
 **Style inheritance**
 
@@ -308,25 +309,27 @@ TypedArray obtainStyledAttributes(const Theme& theme,
 
 ## Development steps
 
-There are two repositories. `hydroid-res` is a C++ library that depends on no UI framework at all, and `hydroid-view` (a working name) has the views and adapters of each platform. The boundary: "values and trees are res; creating objects and drawing is view".
+There are three repositories. `hydroid-res` is a C++ resource library that depends on no UI framework at all, and `hydroid-view` has the views and adapters of every platform in one repository. `hydroid` connects the JavaScript engine and downloads and updates screens. Dependencies go one way, `hydroid` → `hydroid-view` → `hydroid-res`, and an app made of native code alone uses only as far as `hydroid-view`. The boundary between res and view: "values and trees are res; creating objects and drawing is view".
 
 ### The boundary: who does what
 
-| Feature | hydroid-res | hydroid-view |
-| --- | --- | --- |
-| Device Config | The Config struct and matching | Collecting the values from the platform, noticing changes |
-| Images | Picking the density bucket, returning the file's path and bytes | Decoding and drawing |
-| Drawable XML | Parsing shape, selector, vector and so on into a tree | Interpreting the tree and drawing it |
-| Layout XML | The parsed tree, obtainStyledAttributes | Creating the view objects (LayoutInflater) |
-| Fonts | Resolving font-family XML, file paths | Loading fonts and measuring text |
-| Themes and styles | Theme, TypedArray | Applying TypedArray values to view properties |
+| Feature | hydroid-res | hydroid-view | hydroid |
+| --- | --- | --- | --- |
+| Device Config | The Config struct and matching | Collecting the values from the platform, noticing changes | - |
+| Images | Picking the density bucket, returning the file's path and bytes | Decoding and drawing | - |
+| Drawable XML | Parsing shape, selector, vector and so on into a tree | Interpreting the tree and drawing it | - |
+| Layout XML | The parsed tree, obtainStyledAttributes | Creating the view objects (LayoutInflater) | - |
+| Fonts | Resolving font-family XML, file paths | Loading fonts and measuring text | - |
+| Themes and styles | Theme, TypedArray | Applying TypedArray values to view properties | - |
+| Downloaded screens | Opening the file, connecting it to the app's resources by name | Making the layouts into views | Downloading, checking signatures, storing, updating |
+| JavaScript | Finding resources by name | An API that finds views by name and changes their properties | Running the engine, binding both APIs to JavaScript |
 
 `hydroid-res` includes not one header of UIKit, GTK or WinRT. So all of it can be tested in CI, without a screen.
 
-### How the two projects connect
+### How the three projects connect
 
 - **API first:** R1 settles a draft of the public C header. view is developed against that header alone.
-- **Pinned versions:** when res puts out a release tag (v0.1, v0.2 …), view pins that version as its dependency. iOS takes it as a Swift Package holding an XCFramework; GTK4 and WinUI 3 as a CMake package.
+- **Pinned versions:** when res puts out a release tag (v0.1, v0.2 …), view pins that version as its dependency. iOS takes it as a Swift Package holding an XCFramework; GTK4 and WinUI 3 as a CMake package. hydroid pins a release version of view the same way.
 - **Mock values:** until the res version it needs is out, view is developed first with hard-coded values.
 
 ### hydroid-res steps
@@ -344,21 +347,26 @@ There are two repositories. `hydroid-res` is a C++ library that depends on no UI
 | R9 | The `hydroid-rc` build tool, the `.hrt` loader | A `.hrt` gives the same as loading res/ directly | v0.5 · binary |
 | R10 | Freezing the API, packaging (XCFramework, CMake), documentation | view builds with binary dependencies alone | v1.0 |
 | R11 | Raising the reference SDK from 37.0 to 37.2 | Every golden and every comparison with aapt2 is equal on 37.2, and the promise of 1.0 is kept | v1.1 |
+| R12 | Preparing for the view systems: R constants; text styling, the sp curve and LocaleConfig in the C API; the Xcode integration; shipping a DLL and .so; screens downloaded at run time (linking again by name, replacing a package); the resources of AppCompat and Material; checking the builds of the next targets | A screen opened in another version of the app gives the same values as one compiled anew, and the dump of the attributes of a Material theme equals Android's | v1.2 |
 
 ### hydroid-view steps
 
 | Step | What | res needed | Done when |
 | --- | --- | --- | --- |
-| V1 | Filling in the iOS views: RTL, baseline alignment, ConstraintLayout and the other items left in the README | None (mock values) | A sample made in code is laid out as on Android |
+| V1 | A shared C++ view core (measure/layout), and filling in the iOS views: RTL, baseline alignment, ConstraintLayout and the other items left in the README | None (mock values) | A sample made in code is laid out as on Android |
 | V2 | The iOS adapter: collecting the Config, notifying of changes, the Swift wrapper | v0.1 | Values are resolved again on rotation and dark mode |
 | V3 | Bitmap and nine-patch drawables | v0.1 | Picking an image by density and stretching it are as on Android |
 | V4 | LayoutInflater (iOS) | v0.4 | A sample layout XML is laid out at the coordinates Android gives |
 | V5 | XML drawables (shape, selector, layer-list, vector), color state lists applied | v0.4 | Screenshots compare equal |
 | V6 | The GTK4 view hierarchy and adapter | v0.4 | The V4 and V5 samples give the same result |
-| V7 | The WinUI 3 view hierarchy and adapter | v0.4 | The V4 and V5 samples give the same result |
+| V7 | The WinUI 3 view hierarchy and adapter (made in C++/WinRT, used from C# too) | v0.4 | The V4 and V5 samples give the same result |
 | V8 | Switching shipped builds to loading `.hrt` | v0.5 | Startup time measured on the three platforms |
+| V9 | Android: opening downloaded screens with Android's own views | v1.2 | The same screen opens on Android and iOS |
+| V10 | macOS: the iOS views, through Mac Catalyst | v1.2 | The V4 and V5 samples give the same result |
+| V11 | Apple Watch: buttons, text, images and lists in SwiftUI | v1.2 | A sample screen of the watch and round folders is laid out at the coordinates Android gives |
+| V12 | The web: the core compiled to WebAssembly, and views made of HTML elements | v1.2, leaving out unused resources | The V4 and V5 samples give the same result |
 
-R1\~R5 and V1 can go on at the same time. After that, view follows the res releases. GTK4 and WinUI 3 are both C++, so gathering the measure/layout logic into a C++ view core the two platforms share, before V6, makes V7 much lighter.
+R1\~R5 and V1 can go on at the same time. After that, view follows the res releases. From V1 on the measure/layout logic goes into a C++ view core that does not lean on UIKit, so that each platform has only the parts that create views and draw. V9\~V12 come after the iOS steps (up to V5), and their numbers are not an order. The views are made usable from native code (Swift, C++, C#) first; JavaScript is bound to them once they are far enough along.
 
 The device values the adapters of V2, V6 and V7 fill in, and where they come from:
 

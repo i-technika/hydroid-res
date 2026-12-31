@@ -50,8 +50,12 @@ full 실행 결과를 확인할 때는 job 이름과 수가 위 목록과 맞는
 ```
 gh run view <run id> --json jobs --jq '.jobs[] | "\(.name)\t\(.conclusion)"'
 ```
-CI는 오래 걸리므로 `gh pr checks <M> --watch` 또는 `gh run watch <run id> --exit-status`를 백그라운드로
-돌리고 끝날 때 알림을 받는다. 실패하면 `gh run view <id> --log-failed`로 원인을 본다.
+CI는 오래 걸리므로 아래 명령을 백그라운드로 돌리고 끝날 때 알림을 받는다. `--watch`와 `gh run watch`는 몇 초마다
+GitHub에 물어서, 여러 PR을 함께 진행하면 계정 전체가 나누어 쓰는 API 한도(시간당 5,000회)를 다 쓴다. 쓰지 않는다:
+```
+until [ "$(gh run view <run id> --json status --jq .status)" = completed ]; do sleep 90; done; gh run view <run id> --json conclusion --jq .conclusion
+```
+실패하면 `gh run view <id> --log-failed`로 원인을 본다.
 
 ## 빌드와 테스트
 
