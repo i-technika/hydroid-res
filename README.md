@@ -91,6 +91,9 @@ some compiler releases stops every test with "unexpected memory mapping"; CI fir
 `sudo sysctl vm.mmap_rnd_bits=28`, which does for a local run too. Neither preset is offered on
 Windows, where MSVC would ignore their flags.
 
+The `wasm` preset builds the library and its tests for WebAssembly with Emscripten, and `ctest` runs
+them in Node ([WebAssembly](#webassembly)).
+
 With an Android NDK and Python at hand, `ctest` also runs `AConfiguration.MatchesNdk`, which
 checks the values of `Config.h` against the NDK's `android/configuration.h`. It finds the NDK in
 `HYDROID_RES_ANDROID_NDK`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT` or the SDK's `ndk/`, and
@@ -103,6 +106,50 @@ clang-format==23.1.5`); CI fails on any other formatting. To reformat:
 ```sh
 git ls-files -z -- '*.h' '*.cpp' | xargs -0 clang-format -i
 ```
+
+### WebAssembly
+
+The library builds for WebAssembly, whose pointers have 32 bits, and reads there the `.hrt` files
+that a 64-bit `hydroid-rc` makes. No package of a release is for it: add the source to the project.
+CI builds it in its full scope with Emscripten 7.0.5. With an
+[emsdk](https://emscripten.org/docs/getting_started/downloads.html) of that version, on Linux:
+
+```sh
+. <emsdk>/emsdk_env.sh
+cmake --preset release && cmake --build --preset release --target hydroid-rc
+cmake --preset wasm -DHYDROID_RES_HOST_RC="$PWD/build/release/bin/hydroid-rc"
+cmake --build --preset wasm
+ctest --preset wasm --parallel 4
+```
+
+`HYDROID_RES_HOST_RC` is for `Hrt.MadeByHydroidRcAloneIsTheSame`, which compiles the framework, a
+library and an app with that `hydroid-rc`, opens the files, and compares them byte by byte with what
+WebAssembly makes of the folders. Without it the test is left out. What the preset sets, and why:
+
+- **`-fwasm-exceptions`**, for all that is compiled and linked. The library throws and catches
+  exceptions inside, as for a damaged file, and Emscripten catches none unless it is told to: the
+  program would end. An app that uses the library needs this too, or `-fexceptions`, which is slower,
+  in all of its code and in the library.
+- **No `-pthread`.** Threads need a `SharedArrayBuffer`, which a browser gives only to a page served
+  with the headers of cross-origin isolation. The mutex of `Resources` is then nothing to wait for.
+- **`-sNODERAWFS`**, for the tests alone: the files are those of the machine, as the tests read
+  `golden/` and `framework/`. It works only in Node. In a browser files are in Emscripten's own file
+  system, in memory.
+- **`-sALLOW_MEMORY_GROWTH`**, as the 16 MB that a program starts with do not hold the framework.
+- **No `-sSTACK_SIZE`.** The 64 KB that Emscripten gives a program are enough for all the tests.
+- **`-O2` with `assert`** (`CMAKE_BUILD_TYPE` is `Debug`): the optimizer for the time that the
+  framework takes to read, and the asserts of the library that the tests lean on. `-sASSERTIONS` and
+  `-sSTACK_OVERFLOW_CHECK=2` stop a test that runs out of stack, `--profiling-funcs` names the
+  functions where it stops, and `-sEXIT_RUNTIME` ends the program as elsewhere.
+
+`hydroid-rc` and the installation are not built, nor tested there. The tests of several threads are
+skipped, and so are those of a locale with a decimal comma, which Emscripten has none of. Those of an
+`assert` that ends the program, which need a second process, and of a pipe in `res/`, which
+Emscripten makes a file, are left out.
+
+WebAssembly maps no file into memory: `addHrt` gets a copy of it there. A file in Emscripten's file
+system is thus in memory twice, until the app deletes it from there, which it may do as soon as
+`addHrt` returns.
 
 ## Using a package
 

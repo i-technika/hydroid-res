@@ -20,9 +20,12 @@ class TempDir {
   TempDir() {
     static std::atomic<int> counter{0};
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    path_ = std::filesystem::temp_directory_path() /
-            ("hydroid-res-test-" + std::to_string(stamp) + "-" + std::to_string(counter++));
-    std::filesystem::create_directories(path_);
+    // Until it is a new one: the clock of WebAssembly starts with the program, so that two run at
+    // once may read the same time.
+    do {
+      path_ = std::filesystem::temp_directory_path() /
+              ("hydroid-res-test-" + std::to_string(stamp) + "-" + std::to_string(counter++));
+    } while (!std::filesystem::create_directory(path_));
   }
   ~TempDir() {
     std::error_code ec;
