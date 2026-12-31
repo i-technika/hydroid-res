@@ -573,9 +573,10 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
   `xmltree` take both options too.
 - **The packages it names** something of, as the framework, are loaded before it, and are the ones
   it was compiled with: with another, or a changed one, it does not load, and is to be compiled
-  again, or [linked again](#a-screen-that-an-app-downloads). From a folder or from a `.hrt` file is the same. Nor does one compiled without the
-  framework, whose XML files name something in `android`, load into a table that has `android`:
-  `compile` warns of that, and of a folder with no resources, but does not fail.
+  again, or [linked again](#a-screen-that-an-app-downloads). From a folder or from a `.hrt` file is
+  the same. Nor does one compiled without the framework, whose XML files name something in
+  `android`, load into a table that has `android`: `compile` warns of that, and of a folder with no
+  resources, but does not fail.
 - **Images, fonts and raw files are not in it**, only where they are. `--files <folder>` copies them
   to the paths they have in an APK (`res/drawable-hdpi-v4/icon.png`), which is what
   `FileRef::path` says. Each copy has the bytes of the file in the folder, but not its permissions.

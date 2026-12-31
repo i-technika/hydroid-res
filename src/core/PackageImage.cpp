@@ -799,9 +799,8 @@ std::string unreadable(const char* data, size_t size) {
   const auto later = [] {
     return std::string("a .hrt file of a later hydroid-res, which has what hydroid-res ") +
            version() +
-           " does not know: compile it again with the hydroid-rc of this version, or load it with "
-           "a "
-           "later one";
+           " does not know: compile it again with the hydroid-rc of this version, or load it "
+           "with a later one";
   };
   if (header.version > kHrtVersion) return later();
   try {
