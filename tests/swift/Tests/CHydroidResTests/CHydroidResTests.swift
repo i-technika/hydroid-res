@@ -29,6 +29,37 @@ final class CHydroidResTests: XCTestCase {
     XCTAssertEqual(try text(resources, hello), "안녕하세요")
   }
 
+  // The places of a tag are those of an NSString, which NSAttributedString takes.
+  func testReadsTheTagsOfAString() throws {
+    let file = try XCTUnwrap(Bundle.module.path(forResource: "app", ofType: "hrt"))
+    let table = try XCTUnwrap(hydroid_res_table_create() as OpaquePointer?)
+    defer { hydroid_res_table_destroy(table) }
+    XCTAssertEqual(
+      hydroid_res_table_add_hrt(table, file), 1, String(cString: hydroid_res_table_error(table)))
+    let resources = try XCTUnwrap(hydroid_res_resources_create(table) as OpaquePointer?)
+    defer { hydroid_res_resources_destroy(resources) }
+    var value = hydroid_res_value()
+    let id = hydroid_res_table_find(table, "@string/styled", "com.example")
+    XCTAssertEqual(hydroid_res_resources_value(resources, id, &value, nil), 1)
+    XCTAssertEqual(value.kind, HYDROID_RES_VALUE_STYLED_STRING)
+    let string = NSString(
+      string: String(cString: try XCTUnwrap(value.string as UnsafePointer<CChar>?)))
+
+    XCTAssertEqual(hydroid_res_value_span_count(&value), 2)
+    var tags: [String] = []
+    var texts: [String] = []
+    for index in 0..<hydroid_res_value_span_count(&value) {
+      var span = hydroid_res_span()
+      XCTAssertEqual(hydroid_res_value_span(&value, index, &span), 1)
+      tags.append(String(cString: try XCTUnwrap(span.tag as UnsafePointer<CChar>?)))
+      let range = NSRange(
+        location: Int(span.utf16_start), length: Int(span.utf16_end - span.utf16_start))
+      texts.append(string.substring(with: range))
+    }
+    XCTAssertEqual(tags, ["b", "a;href=https://example.com/"])
+    XCTAssertEqual(texts, ["굵게 😀", "link"])
+  }
+
   func testTellsWhyAFileDoesNotLoad() throws {
     let table = try XCTUnwrap(hydroid_res_table_create() as OpaquePointer?)
     defer { hydroid_res_table_destroy(table) }
