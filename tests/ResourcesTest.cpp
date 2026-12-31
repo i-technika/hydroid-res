@@ -1790,6 +1790,42 @@ TEST(GetLocaleConfig, FollowsReferences) {
   }
 }
 
+// A <locale> that a feature flag leaves out is not in the table, as it is not in an app that aapt2
+// makes, but is in the file, which parseLocaleConfig reads without the flags.
+TEST(GetLocaleConfig, IsWithoutWhatAFlagLeavesOut) {
+  TempDir dir;
+  const std::string locales =
+      "<locale android:name=\"ko\"/><locale android:name=\"de\" android:featureFlag=\"a.b\"/>"
+      "<locale android:name=\"fr\" android:featureFlag=\"!a.b\"/></locale-config>";
+  dir.write("res/xml/a.xml", std::string("<locale-config ") + kAndroid + ">" + locales);
+  dir.write("res/xml/b.xml",
+            std::string("<locale-config ") + kAndroid + " android:defaultLocale=\"de\">" + locales);
+  LoadOptions off;
+  off.featureFlags["a.b"] = false;
+  ResourceTable folder;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(folder.addPackage(dir.path() / "res", "com.example", kAppPackageId, off, &errors))
+      << (errors.empty() ? "" : errors[0].message);
+  dir.write("app.hrt", toHrt(*folder.package("com.example")));
+  ResourceTable hrt;
+  ASSERT_TRUE(hrt.addHrt(dir.path() / "app.hrt"));
+  for (const ResourceTable* table : {&folder, &hrt}) {
+    SCOPED_TRACE(table == &hrt ? ".hrt" : "res/");
+    const Resources resources(*table);
+    const std::optional<LocaleConfig> a =
+        getLocaleConfig(resources, table->find("com.example:xml/a").value_or(0));
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->supported, tags({"ko", "fr"}));
+    // Its default is none of the names that are left.
+    EXPECT_FALSE(getLocaleConfig(resources, table->find("com.example:xml/b").value_or(0)));
+  }
+  for (const char* file : {"res/xml/a.xml", "res/xml/b.xml"}) {
+    const std::optional<LocaleConfig> all = parseLocaleConfig(dir.path() / file);
+    ASSERT_TRUE(all) << file;
+    EXPECT_EQ(all->supported, tags({"ko", "de", "fr"})) << file;
+  }
+}
+
 TEST(GetLocaleConfig, FailsForWhatIsNoXmlFile) {
   TempDir dir;
   dir.write("res/values/v.xml", "<resources><string name=\"s\">fr</string></resources>");

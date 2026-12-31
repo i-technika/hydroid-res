@@ -427,15 +427,18 @@ HYDROID_RES_API void hydroid_res_locale_config_destroy(
     hydroid_res_locale_config* HYDROID_RES_NULLABLE config);
 
 /* Reads the XML file at `file` into `config`, in place of what it has, as parseLocaleConfig does,
- * which takes no table and so follows no reference. 1 if it did; 0 if not, or if memory ran out,
- * and hydroid_res_locale_config_error says why, and `config` has the languages it had. */
+ * which takes no table and no flags: it follows no reference, and reads a <locale> that an
+ * android:featureFlag leaves out of the app too. The file of an app that has either is to be read
+ * by hydroid_res_locale_config_read_resource. 1 if it did; 0 if not, or if memory ran out, and
+ * hydroid_res_locale_config_error says why, and `config` has the languages it had. */
 HYDROID_RES_API int hydroid_res_locale_config_read_file(hydroid_res_locale_config* config,
                                                         const char* file);
 
 /* As hydroid_res_locale_config_read_file, of the XML file that is the resource `id`,
  * "@xml/locales_config", as getLocaleConfig does: of the table of `resources`, so also of a .hrt
- * file, where there is no res/ folder, and with the references in it followed. `config` keeps
- * nothing of the table. */
+ * file, where there is no res/ folder, with the references in it followed, and without what the
+ * feature flags the folder was loaded or compiled with leave out. `config` keeps nothing of the
+ * table. */
 HYDROID_RES_API int hydroid_res_locale_config_read_resource(hydroid_res_locale_config* config,
                                                             const hydroid_res_resources* resources,
                                                             uint32_t id);
@@ -448,14 +451,22 @@ HYDROID_RES_API const char* hydroid_res_locale_config_error(
     const hydroid_res_locale_config* config);
 
 /* The languages, in the order written and each once, as BCP 47 language tags, "ko", "zh-Hant-TW",
- * which hydroid_res_resources_set_configuration takes. A language with an old code has the one that
- * is written, "iw" or "he", where Android's LocaleConfig has "he" for both. A name of no language
- * is not among them. NULL if there are not so many. */
+ * which hydroid_res_resources_set_configuration takes. Each has what the resources are picked by,
+ * as parseLanguageTag (hydroid/res/ConfigParser.h) reads the name, and so may not be the tag that
+ * is written, which Android's LocaleConfig keeps more of:
+ *   - An extended language and the extensions are left out: "zh-yue-HK" is "zh", and
+ *     "ar-EG-u-nu-latn" is "ar-EG".
+ *   - Several variants are made one, as Android's resources do: "sl-rozaj-biske" is "sl-biske", and
+ *     "ca-ES-valencia-1996" is "ca-ES-1996ncia".
+ *   - A language with an old code has the one that is written, "iw" or "he", where Android's has
+ *     "he" for both.
+ * A name that does not start with a language, as "not a tag", is not among them, but "und" is, as
+ * "und". NULL if there are not so many. */
 HYDROID_RES_API size_t hydroid_res_locale_config_count(const hydroid_res_locale_config* config);
 HYDROID_RES_API const char* HYDROID_RES_NULLABLE hydroid_res_locale_config_locale(
     const hydroid_res_locale_config* config, size_t index);
-/* The android:defaultLocale, one of those, or "und" if it is a name of no language; NULL if there
- * is none. */
+/* The android:defaultLocale, as those are, and "und" too if it does not start with a language; NULL
+ * if there is none. */
 HYDROID_RES_API const char* HYDROID_RES_NULLABLE hydroid_res_locale_config_default_locale(
     const hydroid_res_locale_config* config);
 

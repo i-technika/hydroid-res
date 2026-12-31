@@ -2449,6 +2449,27 @@ TEST(CApiLocaleConfig, GivesTheLanguagesOfTheApp) {
   }
 }
 
+// The tags are of what the resources are picked by, which is not always what is written, as
+// hydroid_res.h says.
+TEST(CApiLocaleConfig, GivesATagOfWhatTheResourcesArePickedBy) {
+  const TempDir dir;
+  std::string file =
+      "<locale-config xmlns:android='http://schemas.android.com/apk/res/android' "
+      "android:defaultLocale='zh-yue-HK'>";
+  for (const char* name : {"zh-yue-HK", "ar-EG-u-nu-latn", "ar-EG", "sl-rozaj-biske",
+                           "ca-ES-valencia-1996", "und", "not a tag"}) {
+    file += std::string("<locale android:name='") + name + "'/>";
+  }
+  dir.write("a.xml", file + "</locale-config>");
+  const CLocaleConfig config;
+  ASSERT_EQ(
+      hydroid_res_locale_config_read_file(config.config, (dir.path() / "a.xml").u8string().c_str()),
+      1)
+      << hydroid_res_locale_config_error(config.config);
+  EXPECT_EQ(languagesOf(config.config),
+            (std::vector<std::string>{"zh", "ar-EG", "sl-biske", "ca-ES-1996ncia", "und", "*zh"}));
+}
+
 // One that cannot be read is 0, with why, and leaves the languages that were read before.
 TEST(CApiLocaleConfig, KeepsWhatItHasIfAReadFails) {
   const AppOfLanguages app;

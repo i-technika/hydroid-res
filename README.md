@@ -708,7 +708,8 @@ The framework is loaded with flags of its own.
 
 An app says which languages it has in `res/xml/locales_config.xml`, its LocaleConfig, which its
 manifest names by `android:localeConfig`. `getLocaleConfig(resources, id)` reads it from the table,
-so from a `.hrt` file too, and `parseLocaleConfig(file)` from the file. The C API has both:
+so from a `.hrt` file too, and `parseLocaleConfig(file)` from the file, which follows no reference in
+it and knows no [feature flags](#feature-flags). The C API has both:
 
 ```c
 hydroid_res_locale_config* app = hydroid_res_locale_config_create();
@@ -728,8 +729,9 @@ hydroid_res_locale_config_destroy(app);
 
 `android:defaultLocale` in it, from Android 15, is the language of the values in `values/`. With it a
 string that is not in the first language of the user is taken from the next that the app has, rather
-than from `values/`. `Resources::setLocaleConfig` in `include/hydroid/res/Resources.h` has the
-details.
+than from `values/`. The languages are given as the resources are picked by them, which is not always
+the tag that is written: `include/hydroid_res.h` has where they differ. `Resources::setLocaleConfig`
+in `include/hydroid/res/Resources.h` has the rest.
 
 ## Locale tables
 
