@@ -3,7 +3,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- Its major version. That of the SDK needs nothing from NuGet, as another may. -->
+    <DotNet>8</DotNet>
+    <TargetFramework>net$(DotNet).0</TargetFramework>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- The folder of the unpacked package. -->

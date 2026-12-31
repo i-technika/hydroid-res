@@ -209,7 +209,7 @@ def try_versions(root, folder):
     project = shutil.copytree(ROOT / "tests" / "csharp", folder / "csharp")
     built = folder / "csharp-built"
     run("dotnet", "build", project, "-c", "Release", "-o", built,
-        f"-p:TargetFramework=net{sdk}.0", f"-p:HydroidRes={root}")
+        f"-p:DotNet={sdk}", f"-p:HydroidRes={root}")
     expect(0, folder, "dotnet", built / "consumer.dll", hrt, version())
     shutil.copy(newer / "hydroid-res.dll", built)
     expect(0, folder, "dotnet", built / "consumer.dll", hrt, newer_version)

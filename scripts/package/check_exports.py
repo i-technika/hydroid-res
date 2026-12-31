@@ -89,11 +89,12 @@ def problems(library, build, include):
                                   re.MULTILINE)[1] for part in ["MAJOR", "MINOR"])
         # What AbiGuard.h has the linker look for. src/core/Version.cpp marks it.
         expected[f"hydroid_res_cpp_abi_{major}_{minor}"] += 1
-    names = exported(library, build)
-    for name in names:
-        if not re.match(r"hydroid::res::|hydroid_res_\w+$", name):
+    found = collections.Counter()
+    for name in exported(library, build):
+        if re.match(r"hydroid::res::|hydroid_res_\w+$", name):
+            found[re.sub(r"^.*::", "", name)] += 1
+        else:
             yield f"{library.name} exports {name}, which is not hydroid-res's own"
-    found = collections.Counter(re.sub(r"^.*::", "", name) for name in names)
     for name in sorted(expected.keys() | found.keys()):
         if expected[name] != found[name]:
             yield f"{library.name} exports {found[name]} {name}, and {expected[name]} are marked"
