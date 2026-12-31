@@ -573,7 +573,30 @@ class CReader {
   void value(const hydroid_res_value& v) {
     text(v.string, v.string_length);
     text(v.source, v.source_length);
+    if (v.kind == HYDROID_RES_VALUE_STYLED_STRING) return spans(v);
     for (size_t i = 0; i < v.inlined_count; i++) read_ += v.inlined[i];
+  }
+
+  // Whatever a file says of them, they are within the text, and between its characters.
+  void spans(const hydroid_res_value& v) {
+    for (size_t i = 0; i < hydroid_res_value_span_count(&v); i++) {
+      hydroid_res_span span{};
+      if (!there(hydroid_res_value_span(&v, i, &span))) continue;
+      EXPECT_LE(span.utf16_start, span.utf16_end);
+      EXPECT_LE(span.utf8_start, span.utf8_end);
+      EXPECT_LE(span.utf8_end, v.string_length);
+      for (const size_t at : {span.utf8_start, span.utf8_end}) {
+        EXPECT_TRUE(at == 0 || (static_cast<unsigned char>(v.string[at]) & 0xc0) != 0x80) << at;
+      }
+      text(span.name, span.name_length);
+      text(span.tag, span.tag_length);
+      for (size_t j = 0; j < span.attribute_count; j++) {
+        hydroid_res_span_attribute attribute{};
+        if (!there(hydroid_res_value_span_attribute(&v, i, j, &attribute))) continue;
+        text(attribute.name, attribute.name_length);
+        text(attribute.value, attribute.value_length);
+      }
+    }
   }
 
   void colors(hydroid_res_color_state_list* list) {
@@ -783,6 +806,7 @@ struct Library {
   <public type="style" name="T"/>
   <color name="c">#123</color>
   <public type="color" name="a"/>
+  <string name="styled">😀<b></b><font size="3">한<i>😀</i></font></string>
 </resources>)");
     const std::string xmlns = " xmlns:android='http://schemas.android.com/apk/res/android'";
     dir.write("lib/color/a.xml", "<selector" + xmlns +

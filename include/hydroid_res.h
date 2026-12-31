@@ -264,8 +264,8 @@ typedef enum hydroid_res_value_kind {
  *     hydroid_res_complex_to_ functions read.
  *   - STRING, STYLED_STRING: `string` is the text, `string_length` bytes long, which can hold a
  *     NUL before the one that ends it. All after the first NUL is NUL then, as in the APK, and is
- *     in `string_length`; read as a C string it ends where Android's own String does. A styled
- *     string's spans are not given.
+ *     in `string_length`; read as a C string it ends where Android's own String does. The tags of
+ *     a styled string are given by hydroid_res_value_span.
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", `string_length` bytes
  *     long, which is not where it is in the res/ folder, and `format` what aapt2 makes of it: 0
  *     kept as it is, 1 compiled XML, 2 a PNG. `source` is its file in the res/ folder that a
@@ -296,6 +296,72 @@ typedef struct hydroid_res_value {
   const uint32_t* HYDROID_RES_NULLABLE inlined;
   size_t inlined_count;
 } hydroid_res_value;
+
+/* ---- The tags of a styled string ----
+ *
+ * As StyledString::spans (hydroid/res/ResourceTable.h), of any hydroid_res_value that is a
+ * STYLED_STRING, whichever function gave it: that of a resource, a quantity, a theme or a
+ * hydroid_res_typed_array. They take the value as that function gave it, or a copy of it, for as
+ * long as its `string` is good, and need nothing else: a STYLED_STRING is the table's always, so
+ * that of a hydroid_res_typed_array too stays once the array is gone. They may be called from any
+ * thread at any time, but not while the table changes. */
+
+/* A tag in the text, <b> or <font color="#f00">, and what of the text is in it: from `_start` up to
+ * and not with `_end`, in UTF-16 units, as NSString and Java's String count them, and in bytes of
+ * `string`, as C does. As in Android:
+ *   - A tag with nothing in it, <b></b>, is there too, and ends where it starts.
+ *   - The places are of the text as `string` has it, not as it is written in the file, where there
+ *     may be more whitespace, and escapes.
+ * Two things are the library's own:
+ *   - Neither place is past the end of the text, or past its first NUL if it has one. A text is
+ *     shorter than what its tags were written for if it is STRING_TOO_LARGE, or has a \u0000: they
+ *     are cut off there, and one that starts later is empty. Android throws for such a text if it
+ *     knows the tag.
+ *   - Neither is ever within a character, as between the two UTF-16 units of an emoji. aapt2 makes
+ *     no tag that is.
+ *
+ * What a tag means is left to the caller. Android (StringBlock) knows b, i, u, tt, big, small, sup,
+ * sub, strike, li, marquee, nobreak and nohyphen, each only if it has no attribute, and font, a,
+ * annotation and lineBreakConfig by their attributes. It widens a li, and a font with a height, to
+ * whole paragraphs. */
+typedef struct hydroid_res_span {
+  /* "font". No NUL follows it if the tag has attributes: it is the start of `tag`. */
+  const char* HYDROID_RES_NULLABLE name;
+  size_t name_length;
+  /* All of it as the APK has it, "font;color=#f00;size=3", which ends with a NUL: Span::name. */
+  const char* HYDROID_RES_NULLABLE tag;
+  size_t tag_length;
+  size_t attribute_count;
+  size_t utf16_start;
+  size_t utf16_end;
+  size_t utf8_start;
+  size_t utf8_end;
+} hydroid_res_span;
+
+/* An attribute of a tag. NO NUL FOLLOWS EITHER TEXT, which are parts of the `tag`: read `_length`
+ * bytes of each. */
+typedef struct hydroid_res_span_attribute {
+  const char* HYDROID_RES_NULLABLE name; /* "color", with no namespace */
+  size_t name_length;
+  const char* HYDROID_RES_NULLABLE value; /* "#f00", as written */
+  size_t value_length;
+} hydroid_res_span_attribute;
+
+/* How many tags the text of `value` has, 0 for one that is no STYLED_STRING. */
+HYDROID_RES_API size_t hydroid_res_value_span_count(const hydroid_res_value* value);
+/* The tag at `index`, from 0, into `out`. They are in the order they open, so that one in another
+ * comes after it. 1 if there is one, and 0 if there are not so many, when `out` is all 0. */
+HYDROID_RES_API int hydroid_res_value_span(const hydroid_res_value* value, size_t index,
+                                           hydroid_res_span* out);
+/* The attribute at `index`, from 0, of the tag at `span`, into `out`, in the order the `tag` has
+ * them. 1 if there is one, and 0 if there are not so many, or no such tag, when `out` is all 0.
+ *
+ * An APK has the attributes only in the `tag`, and they are read out of it as Android does it, so
+ * that a value ends at its first ';', and what follows may be taken for one more attribute: of
+ * <a href="x?a=1;b=2"> the href is "x?a=1", and there is a b, "2". Of two with one name Android
+ * takes the first. */
+HYDROID_RES_API int hydroid_res_value_span_attribute(const hydroid_res_value* value, size_t span,
+                                                     size_t index, hydroid_res_span_attribute* out);
 
 /* ---- Dimensions and fractions ---- */
 
