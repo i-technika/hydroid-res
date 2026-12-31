@@ -60,6 +60,23 @@ if(CONSUMER_MODULE)
   target_link_libraries(consumer-module PRIVATE hydroid::res)
 endif()
 
+# A program and a shared library that it links, which both use hydroid-res: with a shared one there
+# is one of it in the program, and each reads the tables that the other makes (#474).
+get_target_property(type hydroid::res TYPE)
+if(type STREQUAL "SHARED_LIBRARY")
+  add_library(consumer-view SHARED view.cpp)
+  add_executable(consumer-app app.cpp)
+  target_link_libraries(consumer-app PRIVATE consumer-view)
+  foreach(target IN ITEMS consumer-view consumer-app)
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    target_link_libraries(${target} PRIVATE hydroid::res)
+  endforeach()
+  add_dependencies(consumer-app app-hrt)
+  add_test(NAME consumer-app COMMAND consumer-app ${CMAKE_CURRENT_BINARY_DIR}/app.hrt)
+  set_tests_properties(consumer-app PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:hydroid::res>")
+endif()
+
 # Programs with a pugixml and an expat of their own, whose sources these two are, of other versions
 # than hydroid-res has inside and in modes that change their API: linked before hydroid::res, after
 # it, and with every object file of each static library (#434).

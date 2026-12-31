@@ -1,0 +1,15 @@
+<!-- A .NET program that calls the C API of the DLL of a package (README.md, "Using a package").
+     scripts/package/package.py builds and runs it, with the .NET of the SDK that is there. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The folder of the unpacked package. -->
+    <HydroidRes />
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(HydroidRes)/bin/hydroid-res.dll" Link="hydroid-res.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

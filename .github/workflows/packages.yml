@@ -20,12 +20,12 @@ jobs:
         include:
           # The oldest Ubuntu there is a runner of, as a library made with a newer glibc or
           # libstdc++ does not link on an older one.
-          - { platform: linux-x64, os: ubuntu-22.04, options: --framework }
-          - { platform: linux-arm64, os: ubuntu-22.04-arm, options: "" }
-          - { platform: windows-x64, os: windows-2022, options: "" }
+          - { platform: linux-x64, os: ubuntu-22.04, options: --shared --framework }
+          - { platform: linux-arm64, os: ubuntu-22.04-arm, options: --shared }
+          - { platform: windows-x64, os: windows-2022, options: --shared }
     steps:
       - uses: actions/checkout@v5
-      - name: Make the package, and build a project with it
+      - name: Make the packages, static and shared, and build projects with them
         run: python3 scripts/package/package.py ${{ matrix.platform }} --out dist ${{ matrix.options }}
         shell: bash
       - uses: actions/upload-artifact@v5

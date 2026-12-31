@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Makes the binary package of hydroid-res for the platform this runs on, and tries it.
+"""Makes the binary packages of hydroid-res for the platform this runs on, and tries them.
 
-    python scripts/package/package.py <platform> [--out dist]
+    python scripts/package/package.py <platform> [--out dist] [--shared] [--framework]
 
 <platform> only names the archive: linux-x64, linux-arm64, windows-x64 or macos-universal. The
 package is what `cmake --install` writes: the static library, its headers, a CMake package,
@@ -9,11 +9,18 @@ hydroid-rc and the licenses. On Windows it has the library of Debug and of Relea
 links only that of its own C runtime. tests/consumer is then built and run with the archive
 unpacked elsewhere, so a package that lacks something fails here.
 
+With --shared, also <platform>-shared, for Linux and Windows: the same with the shared library in
+place of the static one, and on Windows the .pdb files of its DLLs. It is to export what the headers
+mark and no more. On Windows, tests/csharp is run with it too, and then the programs with the DLL of
+a later minor release, which those of the C API run with and those of the C++ API do not.
+
 With --framework, also the resources of the Android framework, compiled by that hydroid-rc, and
 tests/consumer once more with that archive unpacked too, for a theme that has one of them as parent.
 """
 
 import argparse
+import ctypes
+import os
 import pathlib
 import platform
 import re
@@ -21,6 +28,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+
+import check_exports
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -67,14 +76,24 @@ def system_options():
     return []
 
 
-def make(prefix, build):
+def make(prefix, build, shared):
     windows = platform.system() == "Windows"
     options = [
         # Not HYDROID_RES_WARNINGS_AS_ERRORS: the GCC 11 of the oldest Ubuntu warns of what is not so
         # (-Wmaybe-uninitialized in Value::boolean), and the compilers of ci.yml look for warnings.
-        "-DHYDROID_RES_BUILD_TESTS=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib"
+        "-DHYDROID_RES_BUILD_TESTS=OFF", f"-DBUILD_SHARED_LIBS={'ON' if shared else 'OFF'}",
+        "-DCMAKE_INSTALL_LIBDIR=lib"
     ]
-    if windows:
+    if windows and shared:
+        # With its debug information in a .pdb, that of Release too, which is optimized as it is
+        # without one, and which the DLL names with no folder of this machine.
+        options += [
+            "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW",
+            "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=ProgramDatabase",
+            "-DCMAKE_SHARED_LINKER_FLAGS=/PDBALTPATH:%_PDB%",
+            "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO"
+        ]
+    elif windows:
         # With its debug information in the library, not in a .pdb.
         options += [
             "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW",
@@ -89,6 +108,17 @@ def make(prefix, build):
             "hydroid-res")
     run("cmake", "--install", build, "--config", "Release", "--prefix", prefix, "--component",
         "hydroid-rc")
+    if shared:
+        libraries = list(prefix.glob("bin/*.dll" if windows else "lib/*.so"))
+        if len(libraries) != (2 if windows else 1):
+            sys.exit(f"The shared libraries in {prefix} are {libraries}")
+        for library in libraries:
+            if windows and not library.with_suffix(".pdb").exists():
+                sys.exit(f"{library} has no .pdb")
+            problems = list(check_exports.problems(library, build, prefix / "include"))
+            if problems:
+                sys.exit("\n".join(problems))
+        return
     for library in (prefix / "lib").glob("*hydroid-res*.*"):
         run("cmake", f"-DLIBRARY={library}", f"-DBUILD={build}", "-P",
             ROOT / "tests" / "CheckSymbols.cmake")
@@ -124,6 +154,78 @@ def try_out(package, folder):
     return root
 
 
+def newer_dll(folder):
+    """The folder of the DLL of Release that this source makes as the next minor version, and that
+    version."""
+    major, minor, _ = version().split(".")
+    newer = f"{major}.{int(minor) + 1}.0"
+    source = folder / "newer"
+    for name in ["cmake", "include", "src"]:
+        shutil.copytree(ROOT / name, source / name)
+    text = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    text = text.replace(f"\n  VERSION {version()}\n", f"\n  VERSION {newer}\n")
+    (source / "CMakeLists.txt").write_text(text, encoding="utf-8")
+    build = source / "build"
+    run("cmake", "-S", source, "-B", build, *system_options(), "-DBUILD_SHARED_LIBS=ON",
+        "-DHYDROID_RES_BUILD_TESTS=OFF", "-DHYDROID_RES_BUILD_TOOLS=OFF",
+        "-DHYDROID_RES_INSTALL=OFF")
+    run("cmake", "--build", build, "--config", "Release", "--parallel")
+    return build / "bin" / "Release", newer
+
+
+def expect(expected, dlls, *command):
+    """Runs `command` with the DLLs of the folder `dlls`, and fails unless its exit code is
+    `expected`."""
+    print("+", f"[{dlls}]", *command, flush=True)
+    env = dict(os.environ, PATH=os.pathsep.join([str(dlls), os.environ["PATH"]]))
+    code = subprocess.run([str(part) for part in command], env=env, timeout=60).returncode
+    if code != expected:
+        sys.exit(f"{command[0]} ended with {code:#x}, not {expected:#x}")
+
+
+def try_versions(root, folder):
+    """Runs programs made with the shared package in `root` with the DLL of a later minor release: a
+    program of the C API runs with it, C# too, and Windows does not start one of the C++ API."""
+    newer, newer_version = newer_dll(folder)
+    # One made anew as well, with the optimization of the whole program, which could leave out what
+    # nothing calls.
+    optimized = folder / "build-optimized"
+    build_consumer(root, optimized, "Release", "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON")
+    hrt = optimized / "app.hrt"
+    # Windows shows a window for a program that it cannot start, and waits, unless it is told not to
+    # by the program that starts it: SEM_FAILCRITICALERRORS.
+    ctypes.windll.kernel32.SetErrorMode(1)
+    entry_point_not_found = 0xC0000139
+    for build in [optimized, folder / "build-Release"]:
+        programs = build / "Release"
+        expect(0, newer, programs / "consumer-c.exe", hrt, newer_version)
+        expect(0, root / "bin", programs / "consumer-cpp.exe", hrt)
+        expect(entry_point_not_found, newer, programs / "consumer-cpp.exe", hrt)
+
+    # The .NET of the SDK itself, as the reference assemblies of any other come from NuGet.
+    sdk = subprocess.run(["dotnet", "--version"], check=True, stdout=subprocess.PIPE, text=True,
+                         cwd=folder).stdout.split(".")[0]
+    # Elsewhere, as it writes to the folder of the project.
+    project = shutil.copytree(ROOT / "tests" / "csharp", folder / "csharp")
+    built = folder / "csharp-built"
+    run("dotnet", "build", project, "-c", "Release", "-o", built,
+        f"-p:TargetFramework=net{sdk}.0", f"-p:HydroidRes={root}")
+    expect(0, folder, "dotnet", built / "consumer.dll", hrt, version())
+    shutil.copy(newer / "hydroid-res.dll", built)
+    expect(0, folder, "dotnet", built / "consumer.dll", hrt, newer_version)
+
+
+def make_and_try(name, out, shared):
+    """Makes the package `name` in `out`, and gives its folder, unpacked elsewhere, where it was
+    tried."""
+    prefix = fresh(out / name)
+    kind = "-shared" if shared else ""
+    make(prefix, ROOT / "build" / f"package{kind}", shared)
+    package = archive(prefix, "zip" if platform.system() == "Windows" else "gztar")
+    shutil.rmtree(prefix)
+    return try_out(package, fresh(ROOT / "build" / f"package-trial{kind}"))
+
+
 def framework(rc, out):
     """framework.hrt, the files it names and AOSP's notice, which what ships them ships too."""
     folder = fresh(out / f"hydroid-res-{version()}-framework")
@@ -140,24 +242,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("platform")
     parser.add_argument("--out", type=pathlib.Path, default=ROOT / "build" / "dist")
+    parser.add_argument("--shared", action="store_true")
     parser.add_argument("--framework", action="store_true")
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
 
-    prefix = fresh(out / f"hydroid-res-{version()}-{args.platform}")
-    make(prefix, ROOT / "build" / "package")
-    package = archive(prefix, "zip" if platform.system() == "Windows" else "gztar")
-    shutil.rmtree(prefix)
-
-    trial = fresh(ROOT / "build" / "package-trial")
-    root = try_out(package, trial)
+    name = f"hydroid-res-{version()}-{args.platform}"
+    if args.shared:
+        root = make_and_try(f"{name}-shared", out, True)
+        if platform.system() == "Windows":
+            try_versions(root, root.parent)
+    root = make_and_try(name, out, False)
     if args.framework:
-        name = "hydroid-rc.exe" if platform.system() == "Windows" else "hydroid-rc"
-        package = framework(root / "bin" / name, out)
+        rc = "hydroid-rc.exe" if platform.system() == "Windows" else "hydroid-rc"
+        package = framework(root / "bin" / rc, out)
         # In the build folder of the Release trial, so that only what is for the framework is built.
         files = unpack(package, fresh(ROOT / "build" / "framework-trial"))
-        build_consumer(root, trial / "build-Release", "Release", f"-DCONSUMER_FRAMEWORK={files}")
+        build_consumer(root, root.parent / "build-Release", "Release",
+                       f"-DCONSUMER_FRAMEWORK={files}")
     print(*sorted(path.name for path in out.iterdir()), sep="\n")
 
 

@@ -15,7 +15,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests, and `consumer/` and `swift/`, projects that use a package |
+| `tests/` | GoogleTest unit and golden tests, and `consumer/`, `csharp/` and `swift/`, projects that use a package |
 | `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
@@ -47,7 +47,8 @@ hydroid-res is a static library unless `BUILD_SHARED_LIBS` is on. A shared build
 public API, links the fetched pugixml and expat statically without exporting them, and, as the
 top-level project, puts its DLL next to the executables in `build/<preset>/bin` (`bin/<config>` with
 a multi-config generator such as Visual Studio). A project that uses the shared library without
-CMake must define `HYDROID_RES_SHARED` when it includes the headers.
+CMake must define `HYDROID_RES_SHARED` when it includes the headers. With MSVC, `cmake --install`
+writes the `.pdb` file of the DLL too, where the configuration makes one.
 
 The version is `project()` in `CMakeLists.txt` and nowhere else. CMake generates
 `hydroid/res/VersionNumber.h` from it into `build/<preset>/include`, which a project that uses
@@ -114,8 +115,14 @@ source of hydroid-res, or pugixml or expat, which are inside the library.
 | `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static framework |
 | `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
 | `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
+| `hydroid-res-<version>-linux-x64-shared.tar.gz`, `-linux-arm64-shared.tar.gz`, `-windows-x64-shared.zip` | The same with a shared library: `libhydroid-res.so`, and on Windows the DLL of Debug and of Release, their import libraries and their `.pdb` files |
 | `hydroid-res-<version>-macos-universal.tar.gz` | macOS 11 and later: a CMake package |
 | `hydroid-res-<version>-framework.zip` | The framework's resources: `framework.hrt`, the `files/` it names, and AOSP's `NOTICE` ([Compiled tables](#compiled-tables)) |
+
+Take a shared one where more than one part of a program uses hydroid-res, as an app and a library of
+views that is a DLL: there is then one hydroid-res in the program, and each part reads the tables of
+the others. With the static one each has a copy of its own, and they may not share a table through
+the C++ API if they are of different versions. An app in C# takes a shared one too.
 
 **CMake.** Unpack the archive, and point `CMAKE_PREFIX_PATH` or `hydroid-res_ROOT` at its folder:
 
@@ -147,9 +154,17 @@ images, fonts or raw files of the framework.
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
 which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
 `1.0...<1.1` those of 1.0 alone. A program of C alone needs `CXX` among its project's languages too,
-as the library links the C++ runtime. `tests/consumer/` is such a project. The library in the
-packages is static; for a shared one, or another compiler, C++ library or C runtime, install a build
-of your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
+as the library links the C++ runtime. `tests/consumer/` is such a project. It is the same with a
+shared package, whose folder is given in place of that of the static one. On Windows its DLL has to
+be beside the program then, which this does:
+
+```cmake
+add_custom_command(TARGET app POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:hydroid::res> $<TARGET_FILE_DIR:app>)
+```
+
+For another compiler, C++ library or C runtime, or a shared library on macOS, install a build of
+your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
 `hydroid::res` too, and `hydroid::rc` with `HYDROID_RES_BUILD_TOOLS` on. With `BUILD_SHARED_LIBS` on
 Windows, set `CMAKE_RUNTIME_OUTPUT_DIRECTORY` before adding it, so that the DLL is in the folder of
 `hydroid-rc`, which does not run in the build otherwise. As the packages, one of your own links into
@@ -173,6 +188,44 @@ the app's target as well.
 is `hydroid-res.lib` for `/MD` and `hydroid-resd.lib` for `/MDd`. The C++ headers need C++17: with
 MSVC, `/std:c++17` or later.
 
+With a shared package, define `HYDROID_RES_SHARED` too:
+
+```sh
+c++ -std=c++17 -DHYDROID_RES_SHARED -I<folder>/include main.cpp -L<folder>/lib -lhydroid-res -Wl,-rpath,'$ORIGIN' -o app
+cl /std:c++17 /EHsc /MD /DHYDROID_RES_SHARED /I<folder>\include main.cpp /Fe:app.exe /link /LIBPATH:<folder>\lib hydroid-res.lib
+```
+
+Beside the program goes, on Linux, `lib/libhydroid-res.so.<major>.<minor>`, the name it is looked
+for by, and on Windows `bin\hydroid-res.dll`. A program of `/MDd` that uses the C++ API takes
+`hydroid-resd.lib` and `hydroid-resd.dll` in their place, as the C++ API is only for a program with
+the C runtime of the DLL. The C API is for any, so a program of the C API alone may take
+`hydroid-res.dll` always. The DLL needs the Microsoft Visual C++ Redistributable, of version 14.44
+or later, on the computer it runs on. `hydroid-resd.dll` needs the C runtime of Debug, which only
+Visual Studio has: do not ship it. Nor the `.pdb` files, which are for debuggers: they show the
+functions and the lines of hydroid-res with them, also in the crash dumps of an app that was shipped
+with the DLL of the same package.
+
+**C#.** Put `bin\hydroid-res.dll` of the Windows shared package beside the app, and declare what the
+app calls of the C API, whose functions are `Cdecl` and take and give UTF-8:
+
+```xml
+<None Include="<folder>\bin\hydroid-res.dll" Link="hydroid-res.dll" CopyToOutputDirectory="PreserveNewest" />
+```
+
+```csharp
+[DllImport("hydroid-res", CallingConvention = CallingConvention.Cdecl)]
+static extern uint hydroid_res_table_find(
+    IntPtr table,
+    [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+    [MarshalAs(UnmanagedType.LPUTF8Str)] string? defaultPackage);
+```
+
+A `size_t` is a `nuint`, an enum an `int`, and a struct is one with `LayoutKind.Sequential` and the
+same fields. A `const char*` that a function returns is of the library, so it is an `IntPtr`, which
+`Marshal.PtrToStringUTF8` copies: as a `string` it would be freed too. `tests/csharp/` is such a
+program, which reads a string of a `.hrt` file. The app is of x64, as the DLL. There is no NuGet
+package.
+
 An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
 with the library has, and one that ships the framework's resources the `NOTICE` in
 `hydroid-res-<version>-framework.zip`.
@@ -182,8 +235,9 @@ with the library has, and one that ships the framework's resources the `NOTICE` 
 From 1.0, and until 2.0:
 
 - **The C API** (`hydroid_res.h`) keeps its ABI: a program that uses it alone need not be compiled
-  again for a later 1.x. On Windows it runs with the DLL of one as it is. On Linux and macOS it is
-  linked again, as the name it finds the shared library by has the minor version in it.
+  again for a later 1.x. On Windows it runs with the DLL of one as it is, as an app in C# does. On
+  Linux and macOS it is linked again, as the name it finds the shared library by has the minor
+  version in it.
   - No function goes, or changes what it takes and gives, but as said of both APIs below.
   - No struct changes its size or its fields, but `hydroid_res_load_options`, which says its own
     size and may get more. Where another needs more, there is a new struct with new functions.
@@ -220,8 +274,25 @@ From 1.0, and until 2.0:
   1.0 to 1.1: with another one it does not load, and says so ([Compiled tables](#compiled-tables)).
 
 The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
-too. A DLL's name has none, so what uses one through the C++ API should compare
-`hydroid_res_version()` with `HYDROID_RES_VERSION` when it starts: major and minor must be the same.
+too, so a program does not start with that of another minor version. A DLL's name has none:
+`hydroid-res.dll`, in all of 1.x. What may be put in place of the DLL that a program was made with:
+
+| The program uses | A later patch release | A later minor release | An earlier minor release |
+| --- | --- | --- | --- |
+| The C API alone (`hydroid_res.h`), C# too | Runs | Runs | Runs if the DLL has all it calls |
+| The C++ API (any header of `hydroid/res/`) | Runs | Does not start | Does not start |
+
+A program or DLL compiled with a header of the C++ API needs the function
+`hydroid_res_cpp_abi_<major>_<minor>` of its own version, which only a DLL of that version has
+(`hydroid/res/AbiGuard.h`). With another, Windows ends the program as it starts, with the error
+`0xC0000139`, and names this function. So an app and the DLLs it has, a library of views for one,
+are all made with the same minor version where they use the C++ API.
+
+This is so from 1.2 on. A program that uses the C++ API and was made with a DLL of 1.0 or 1.1, which
+no release had but a build of one's own may have made, has no such check: with a later DLL it may
+start, and read wrong memory, so make it again. Nor is there one for a DLL that is loaded late
+(`/DELAYLOAD`) or made with MinGW. Compare `hydroid_res_version()` with `HYDROID_RES_VERSION` there:
+major and minor must be the same.
 
 A program that includes X11's `Xlib.h`, which makes macros of `None`, `Bool` and `Status`, includes
 the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool`, it has
