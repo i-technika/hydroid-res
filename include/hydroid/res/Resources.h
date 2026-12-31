@@ -47,7 +47,8 @@ struct LocaleConfig {
 // language, and as if not there if @null or @empty. But for a reference:
 // Android resolves @string/x, which takes a table, and here it is taken for its text, a name of no
 // language. So a <locale> of one is left out, and a default of one is "und" if a <locale> has the
-// same text, or else fails, though Android may have a default then.
+// same text, or else fails, though Android may have a default then. getLocaleConfig, below, reads
+// the file from a table, and follows them.
 // nullopt, with what and where in `errors` if given, if the file cannot be read, is no XML, has
 // another root, or has a default that is not, letter for letter, one of the names: but for that
 // reference, Android has no default for an app then, and the locales without one change nothing.
@@ -230,5 +231,16 @@ class Resources {
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
+
+// The LocaleConfig of the resource `id` of the table, the @xml/locales_config that the manifest of
+// the app names, as Android's LocaleConfig reads it. It is what parseLocaleConfig gives of the file
+// in the res/ folder, but of the tree that the table has of it, so an app that ships a .hrt file
+// and no folder has it too. And a reference in it is followed, as getValue follows one, for the
+// configuration of `resources`: @string/x is its text, up to a NUL, or as if not there if that is
+// @null or @empty. One that leads to no text, and ?attr/x, is a name of no language.
+// nullopt, with what and where in `errors` if given, if the table has no such resource for the
+// configuration, it is no XML file, or that has what parseLocaleConfig fails for.
+HYDROID_RES_API std::optional<LocaleConfig> getLocaleConfig(
+    const Resources& resources, ResId id, std::vector<Diagnostic>* errors = nullptr);
 
 }  // namespace hydroid::res

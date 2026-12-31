@@ -733,6 +733,49 @@ class HrtBytes : public testing::TestWithParam<size_t> {
 };
 INSTANTIATE_TEST_SUITE_P(Parts, HrtBytes, testing::Range(size_t{0}, HrtBytes::kParts));
 
+// Nor does a LocaleConfig in one, which the C API reads of it.
+TEST_P(HrtBytes, NoneBreaksALocaleConfig) {
+  const TempDir dir;
+  dir.write("res/xml/a.xml",
+            "<locale-config xmlns:android='http://schemas.android.com/apk/res/android' "
+            "android:defaultLocale='@string/s'><locale android:name='fr'/>"
+            "<locale android:name='@string/s'/></locale-config>");
+  dir.write("res/values/v.xml",
+            "<resources><string name='s'>@string/t</string><string name='t'>ko-KR</string>"
+            "</resources>");
+  ResourceTable app;
+  ASSERT_TRUE(app.addPackage(dir.path() / "res", "com.example", kAppPackageId));
+  const uint32_t id = app.find("com.example:xml/a").value_or(0);
+  const std::string file = (dir.path() / "app.hrt").u8string();
+  const Handle<hydroid_res_locale_config> config(hydroid_res_locale_config_create(),
+                                                 hydroid_res_locale_config_destroy);
+  size_t loaded = 0;
+  size_t read = 0;
+  size_t languages = 0;
+  change(std::string(toHrt(*app.package("com.example"))), /*everyWay=*/true,
+         [&](const std::string& changed) {
+           writeBytes(dir.path() / "app.hrt", changed);
+           const Handle<hydroid_res_table> table(hydroid_res_table_create(),
+                                                 hydroid_res_table_destroy);
+           if (hydroid_res_table_add_hrt(table.get(), file.c_str()) != 1) return;
+           loaded++;
+           const Handle<hydroid_res_resources> resources(hydroid_res_resources_create(table.get()),
+                                                         hydroid_res_resources_destroy);
+           if (hydroid_res_locale_config_read_resource(config.get(), resources.get(), id) != 1) {
+             EXPECT_STRNE(hydroid_res_locale_config_error(config.get()), "");
+             EXPECT_STRNE(hydroid_res_locale_config_error(config.get()), "out of memory\n");
+             return;
+           }
+           read++;
+           for (size_t i = 0; i < hydroid_res_locale_config_count(config.get()); i++) {
+             languages += std::strlen(hydroid_res_locale_config_locale(config.get(), i)) > 1;
+           }
+         });
+  EXPECT_GT(read, 0u);
+  EXPECT_LT(read, loaded);
+  EXPECT_GT(languages, 0u);
+}
+
 TEST_P(HrtBytes, NoneBreaksTheReader) {
   const Everything all;
   size_t rejected = 0;

@@ -704,6 +704,33 @@ reads the flags in a file for, is an error. `parseFeatureFlags` in
 `include/hydroid/res/ResourceTable.h` has the details.
 The framework is loaded with flags of its own.
 
+## The languages of an app
+
+An app says which languages it has in `res/xml/locales_config.xml`, its LocaleConfig, which its
+manifest names by `android:localeConfig`. `getLocaleConfig(resources, id)` reads it from the table,
+so from a `.hrt` file too, and `parseLocaleConfig(file)` from the file. The C API has both:
+
+```c
+hydroid_res_locale_config* app = hydroid_res_locale_config_create();
+uint32_t id = hydroid_res_table_find(table, "@xml/locales_config", "com.example");
+if (hydroid_res_locale_config_read_resource(app, resources, id) != 1) {
+  fprintf(stderr, "%s", hydroid_res_locale_config_error(app));
+}
+/* For the user to choose one: "en-US", "ko". */
+for (size_t i = 0; i < hydroid_res_locale_config_count(app); i++) {
+  puts(hydroid_res_locale_config_locale(app, i));
+}
+/* As Android does it: the resources choose, are given it, and take it in the next time. */
+hydroid_res_resources_set_configuration(resources, &device, languages, language_count);
+hydroid_res_resources_set_locale_config(resources, app);
+hydroid_res_locale_config_destroy(app);
+```
+
+`android:defaultLocale` in it, from Android 15, is the language of the values in `values/`. With it a
+string that is not in the first language of the user is taken from the next that the app has, rather
+than from `values/`. `Resources::setLocaleConfig` in `include/hydroid/res/Resources.h` has the
+details.
+
 ## Locale tables
 
 Android matches a locale by its script, and picks between regions by the parent of each locale
