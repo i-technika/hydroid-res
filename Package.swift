@@ -10,6 +10,6 @@ let package = Package(
   targets: [
     .binaryTarget(
       name: "CHydroidRes",
-      url: "https://github.com/i-technika/hydroid-res/releases/download/v1.1.0/CHydroidRes.xcframework.zip",
-      checksum: "710c029234c22da4e53f7963d893aebd6ba0714b741a969b4d301f1a07c0b179")
+      url: "https://github.com/i-technika/hydroid-res/releases/download/v1.2.0/CHydroidRes.xcframework.zip",
+      checksum: "0000000000000000000000000000000000000000000000000000000000000000")
   ])
