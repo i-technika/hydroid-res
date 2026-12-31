@@ -15,7 +15,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests, and `consumer/` and `swift/`, projects that use a package |
+| `tests/` | GoogleTest unit and golden tests; `consumer/` and `swift/`, projects that use a package; and `consumer-web/`, one for the web ([In a web project](#in-a-web-project)) |
 | `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
@@ -144,12 +144,75 @@ WebAssembly makes of the folders. Without it the test is left out. What the pres
 
 `hydroid-rc` and the installation are not built, nor tested there. The tests of several threads are
 skipped, and so are those of a locale with a decimal comma, which Emscripten has none of. Those of an
-`assert` that ends the program, which need a second process, and of a pipe in `res/`, which
-Emscripten makes a file, are left out.
+`assert` that ends the program, which need a second process, of a pipe in `res/`, which Emscripten
+makes a file, and of a file that opens but cannot be read, for which Linux has `/proc/self/mem`, are
+left out.
 
 WebAssembly maps no file into memory: `addHrt` gets a copy of it there. A file in Emscripten's file
 system is thus in memory twice, until the app deletes it from there, which it may do as soon as
-`addHrt` returns.
+`addHrt` returns. The files of `--preload-file` are one block, so all of them have to be deleted.
+
+#### In a web project
+
+A web project makes its `.hrt` files with the `hydroid-rc` of the machine that builds it, from the
+package of a release for that machine ([Using a package](#using-a-package)), not with
+`hydroid::rc`: Emscripten would make that WebAssembly too, which does not see the project's `res/`.
+`framework.hrt` is in `hydroid-res-<version>-framework.zip`. Both are of the version of the source.
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(app LANGUAGES C CXX)
+
+# Before hydroid-res is added, as it is to be compiled with this too.
+add_compile_options(-fwasm-exceptions)
+add_link_options(-fwasm-exceptions)
+
+include(FetchContent)
+FetchContent_Declare(hydroid-res
+  GIT_REPOSITORY https://github.com/i-technika/hydroid-res.git
+  GIT_TAG v1.2.0)
+FetchContent_MakeAvailable(hydroid-res)
+
+set(HYDROID_RC "" CACHE FILEPATH "The hydroid-rc of this machine")
+set(FRAMEWORK_HRT "" CACHE FILEPATH "The framework.hrt of the same version")
+
+file(GLOB_RECURSE res CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/*)
+file(CONFIGURE OUTPUT res.txt CONTENT "${res}")
+add_custom_command(OUTPUT app.hrt
+  COMMAND ${HYDROID_RC} compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt
+    --framework ${FRAMEWORK_HRT} com.example
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt ${HYDROID_RC} ${FRAMEWORK_HRT}
+  VERBATIM)
+add_custom_target(app-hrt DEPENDS app.hrt)
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE hydroid::res)
+target_link_options(app PRIVATE -sALLOW_MEMORY_GROWTH
+  "SHELL:--preload-file ${FRAMEWORK_HRT}@/framework.hrt"
+  "SHELL:--preload-file ${CMAKE_CURRENT_BINARY_DIR}/app.hrt@/app.hrt")
+set_target_properties(app PROPERTIES
+  LINK_DEPENDS "${FRAMEWORK_HRT};${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
+add_dependencies(app app-hrt)
+```
+
+```sh
+emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release \
+  -DHYDROID_RC=<package>/bin/hydroid-rc -DFRAMEWORK_HRT=<folder>/framework.hrt
+cmake --build build
+```
+
+This makes `app.js`, `app.wasm` and `app.data`, which has the two `.hrt` files. The app opens them
+by the paths after the `@`:
+
+```cpp
+hydroid::res::ResourceTable table;
+if (table.addHrt("/framework.hrt") && table.addHrt("/app.hrt")) {
+  std::remove("/framework.hrt");  // The table has a copy.
+  std::remove("/app.hrt");
+}
+```
+
+`tests/consumer-web/` is such a project, which CI builds and runs in Node.
 
 ## Using a package
 

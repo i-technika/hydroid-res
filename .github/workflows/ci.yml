@@ -422,6 +422,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       EMSCRIPTEN_VERSION: "7.0.5"
+      # The commit of emsdk's tag of that version, as a tag can be moved.
+      EMSDK_COMMIT: 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
     steps:
       - uses: actions/checkout@v5
       - name: Name the dependency cache after the runner image and CMake
@@ -439,8 +441,10 @@ jobs:
           key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: Install Emscripten
         run: |
-          git clone --quiet --depth 1 --branch "$EMSCRIPTEN_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          git init --quiet "$RUNNER_TEMP/emsdk"
           cd "$RUNNER_TEMP/emsdk"
+          git fetch --quiet --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK_COMMIT"
+          git checkout --quiet FETCH_HEAD
           ./emsdk install "$EMSCRIPTEN_VERSION"
           ./emsdk activate "$EMSCRIPTEN_VERSION"
           . ./emsdk_env.sh
@@ -465,6 +469,19 @@ jobs:
           grep -qx 'Total Tests: 1' tests.txt
       - name: Test
         run: ctest --preset wasm --parallel "$(nproc)"
+      - name: Build and run a web project, whose .hrt files are in the file system of a browser
+        run: |
+          # The tests above open those of the machine (-sNODERAWFS), which no browser does.
+          build/release/bin/hydroid-rc compile framework/res -o build/framework.hrt android
+          "$EMSDK/upstream/emscripten/emcmake" cmake -S tests/consumer-web -B build/consumer-web \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DHYDROID_RC="$PWD/build/release/bin/hydroid-rc" \
+            -DFRAMEWORK_HRT="$PWD/build/framework.hrt" \
+            -DFETCHCONTENT_SOURCE_DIR_PUGIXML="$PWD/build/wasm/_deps/pugixml-src" \
+            -DFETCHCONTENT_SOURCE_DIR_EXPAT="$PWD/build/wasm/_deps/expat-src"
+          cmake --build build/consumer-web --parallel
+          file build/consumer-web/app.wasm | grep WebAssembly
+          ctest --test-dir build/consumer-web --output-on-failure --no-tests=error
 
   locale-tables:
     name: locale tables

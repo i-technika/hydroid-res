@@ -55,7 +55,8 @@ class DecimalCommaLocale {
 }  // namespace hydroid::res::test
 
 // Skips the test if `locale` found no decimal-comma locale. CI turns the skip into a failure
-// (HYDROID_REQUIRE_LOCALE_TESTS), so that losing the locale does not pass unseen.
+// (HYDROID_REQUIRE_LOCALE_TESTS), so that losing the locale does not pass unseen, but for
+// WebAssembly, as Emscripten has no such locale.
 #ifdef HYDROID_REQUIRE_LOCALE_TESTS
 #define HYDROID_NO_DECIMAL_COMMA_ FAIL
 #else
