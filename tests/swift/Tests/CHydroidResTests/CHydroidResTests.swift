@@ -98,9 +98,11 @@ final class CHydroidResTests: XCTestCase {
     // The numbers of ACONFIGURATION_UI_MODE_TYPE_ and ACONFIGURATION_SCREENROUND_.
     let (normal, watch): (UInt8, UInt8) = (1, 6)
     let (notRound, round): (UInt8, UInt8) = (1, 2)
-    // Both folders are for a round watch, and round counts before watch.
     for (type, shape, expected) in [
-      (normal, notRound, "phone"), (watch, notRound, "watch"), (watch, round, "round"),
+      // An Apple Watch, whose screen is a rectangle with round corners, and a phone.
+      (watch, notRound, "watch"), (normal, notRound, "phone"),
+      // A watch whose screen is a circle: both folders are for it, and round counts before watch.
+      (watch, round, "round"),
     ] {
       var device = hydroid_res_config()
       device.ui_mode_type = type

@@ -294,13 +294,15 @@ beside it. An app that takes the XCFramework without the package sets it to "Emb
 manifest is left out otherwise. It is left out too where only an app extension uses the package: add
 the package to the app's target as well.
 
-A watch gets the values of folders as `values-watch` and `values-round` where the app says that it
-is one, with the numbers of Android's `AConfiguration`:
+A watch gets the values of folders as `values-watch` where the app says that it is one, with the
+numbers of Android's `AConfiguration`. The screen of an Apple Watch is a rectangle with round
+corners, which is `notround` to Android: folders as `values-round` are for a screen that is a
+circle, and are not picked:
 
 ```swift
 var device = hydroid_res_config()
 device.ui_mode_type = 6  // watch
-device.screen_round = 2  // round; 1 is notround
+device.screen_round = 1  // notround
 hydroid_res_resources_set_configuration(resources, &device, nil, 0)
 ```
 
