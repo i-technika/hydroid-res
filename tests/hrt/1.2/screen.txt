@@ -1,0 +1,201 @@
+Package name=com.screen id=80
+  type array id=01 entryCount=1
+    resource 0x80010000 array/a
+      () (array) size=3
+        [@0x7f040001, 3, "text"]
+  type attr id=02 entryCount=2
+    resource 0x80020000 attr/count
+      () (attr) type=integer
+    resource 0x80020001 attr/kind
+      () (attr) type=enum size=2
+        first(0x80080000)=0x00000001
+        last(0x80080001)=0x00000009
+  type bool id=03 entryCount=2
+    resource 0x80030000 bool/no
+      () false
+    resource 0x80030001 bool/yes
+      () true
+  type color id=04 entryCount=5
+    resource 0x80040000 color/accent
+      () @0x7f020000
+    resource 0x80040001 color/c3
+      () #ff112233
+    resource 0x80040002 color/c4
+      () #88112233
+    resource 0x80040003 color/c8
+      () #80123456
+    resource 0x80040004 color/tint
+      () ?0x7f010003
+  type dimen id=05 entryCount=4
+    resource 0x80050000 dimen/d
+      () 16.500000dp
+    resource 0x80050001 dimen/f
+      () 1.5
+    resource 0x80050002 dimen/px
+      () 16777215.000000px
+    resource 0x80050003 dimen/sp
+      () 12.000000sp
+  type drawable id=06 entryCount=1
+    resource 0x80060000 drawable/icon
+      (hdpi-v4) (file) res/drawable-hdpi-v4/icon.png type=PNG
+  type fraction id=07 entryCount=2
+    resource 0x80070000 fraction/p
+      () 0.500000%p
+    resource 0x80070001 fraction/q
+      () 0.250000%
+  type id id=08 entryCount=4
+    resource 0x80080000 id/first
+      () (id)
+    resource 0x80080001 id/last
+      () (id)
+    resource 0x80080002 id/made
+      () (id)
+    resource 0x80080003 id/root
+      () (id)
+  type integer id=09 entryCount=2
+    resource 0x80090000 integer/hex
+      () 0x00000010
+    resource 0x80090001 integer/i
+      () -7
+  type layout id=0a entryCount=2
+    resource 0x800a0000 layout/$main__0
+      () (file) res/layout/$main__0.xml type=XML
+    resource 0x800a0001 layout/main
+      () (file) res/layout/main.xml type=XML
+  type plurals id=0b entryCount=1
+    resource 0x800b0000 plurals/n
+      () (plurals) size=2
+        one="1"
+        other="more"
+  type raw id=0c entryCount=1
+    resource 0x800c0000 raw/data
+      () (file) res/raw/data.bin
+  type string id=0d entryCount=9
+    resource 0x800d0000 string/empty
+      () ""
+    resource 0x800d0001 string/hidden
+      () @0x7f040000
+    resource 0x800d0002 string/none
+      () @null
+    resource 0x800d0003 string/nothing
+      () @empty
+    resource 0x800d0004 string/ok
+      () @0x01040000
+    resource 0x800d0005 string/styled
+      () (styled string) "a bold both end" b:2,10 i:7,10
+    resource 0x800d0006 string/text
+      () "text"
+      (ko-land) "한국어"
+    resource 0x800d0007 string/title
+      () @0x7f040001
+    resource 0x800d0008 string/unicode
+      () "한글 😀"
+  type style id=0e entryCount=2
+    resource 0x800e0000 style/Base
+      () (style) size=9 parent=0x7f050000
+        0x010101a5=?0x7f010003
+        0x010101a7=2
+        0x01020000=7
+        0x01ff0000=1
+        0x7f010000=0x00000003
+        0x7f010001=0x00000001
+        0x7f010002=2.000000dp
+        count(0x80020000)=3
+        kind(0x80020001)=9
+    resource 0x800e0001 style/Base.Child
+      () (style) size=1 parent=style/Base (0x800e0000)
+        0x7f010003=?0x7f010003
+res/drawable-hdpi-v4/icon.png of drawable-hdpi/icon.png type 2
+res/layout/$main__0.xml of layout/main.xml type 1 0
+res/layout/main.xml of layout/main.xml type 1
+res/raw/data.bin of raw/data.bin type 0
+N: android=http://schemas.android.com/apk/res/android (line=1)
+  N: app=http://schemas.android.com/apk/res/com.app (line=1)
+    N: own=http://schemas.android.com/apk/res-auto (line=1)
+      N: aapt=http://schemas.android.com/aapt (line=1)
+        E: selector (line=9)
+            E: item (line=9)
+              A: http://schemas.android.com/apk/res-auto:count(0x80020000)=2
+android app own aapt selector 
+N: android=http://schemas.android.com/apk/res/android (line=1)
+  N: app=http://schemas.android.com/apk/res/com.app (line=1)
+    N: own=http://schemas.android.com/apk/res-auto (line=1)
+      N: aapt=http://schemas.android.com/aapt (line=1)
+        E: View (line=1)
+          A: http://schemas.android.com/apk/res/android:color(0x010101a5)=#ffffffff
+          A: http://schemas.android.com/apk/res/android:text(0x010101a6)="x" (Raw: "x")
+          A: http://schemas.android.com/apk/res/com.app:edge(0x7f010000)=0x00000001
+          A: http://schemas.android.com/apk/res/com.app:mode(0x7f010001)=0
+          A: http://schemas.android.com/apk/res/com.app:size(0x7f010002)=1.000000dp
+          A: http://schemas.android.com/apk/res/com.app:tint(0x7f010003)=@0x7f020000
+          A: http://schemas.android.com/apk/res-auto:kind(0x80020001)=1
+          A: id=@0x80080003
+          A: plain="x" (Raw: "x")
+            T: ' text '
+            E: Child (line=8)
+              A: http://schemas.android.com/apk/res/com.app:mode(0x7f010001)=0x00000001
+            E: Child (line=9)
+              A: http://schemas.android.com/apk/res/com.app:tint(0x7f010003)=@0x800a0000
+android app own aapt View View 
+2130771971 2147614721 2130771969 
+2
+ a 0 0 15
+3
+ count 0 0 17
+ kind 0 0 17
+5
+ no 0 0 12
+ yes 0 0 12
+6
+ accent 0 0 3
+ c3 0 0 7:31
+ c4 0 0 7:30
+ c8 0 0 7:28
+ tint 0 0 4
+7
+ d 0 0 8:138412065
+ f 0 0 10
+ px 0 0 8:4294967040
+ sp 0 0 8:3074
+8
+ icon 0 0 13
+10
+ p 0 0 9:1073741873
+ q 0 0 9:536870960
+11
+ first 0 0 2
+ last 0 0 2
+ made 0 0 2
+ root 0 0 2
+12
+ hex 0 0 11:17
+ i 0 0 11:16
+14
+ $main__0 0 0 13
+ main 0 0 13
+18
+ n 0 0 16
+19
+ data 0 0 13
+20
+ empty 0 0 5
+ hidden 0 0 3
+ none 0 0 0
+ nothing 0 0 1
+ ok 0 0 3
+ styled 0 0 6
+ text 0 0 5 5
+ title 0 0 3
+ unicode 0 0 5
+21
+ Base 0 0 14
+ Base.Child 0 0 14
+22
+ View 0 0 18
+style 4 11:16 11:16 11:16 11:17 11:17 8:513 11:16 11:16
+style 4
+array 3 11:16 5
+attr 4 1 9
+attr 65536 -2147483648 2147483647 16 16
+xml 11:16
+xml 7:31 5 11:17 11:16 8:257 3 11:16 3 5 11:17 3
