@@ -61,7 +61,7 @@ grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' "$work/test.log"
 
 # The files in hydroid-res/ of a part of the app.
 made() {
-  (cd "$1/hydroid-res" && find . -type f | sort | tr '\n' ' ')
+  (cd "$1/hydroid-res" && find . -type f | LC_ALL=C sort | tr '\n' ' ')
 }
 expect() {
   [ "$2" = "$3" ] || fail "$1 has $2, not $3"
@@ -81,14 +81,16 @@ again() {
 rm -r "$project/res/raw"
 mkdir "$project/res/values-land"
 echo '<resources><string name="hello">Wide</string></resources>' >"$project/res/values-land/values.xml"
+sed -i '' 's/A string of a library/A new string/' "$project/library/res/values/values.xml"
 again || {
   tail -60 "$work/test.log"
   fail "The app does not build with other resources"
 }
 expect "The app" "$(made "$work/derived-test/$app")" \
   "./NOTICE ./app.hrt ./files/res/drawable-xhdpi-v4/icon.png ./framework.hrt "
-grep -q Wide "$work/derived-test/$app/hydroid-res/app.hrt" ||
-  fail "The app does not have the string of a new folder"
+for text in Wide "A new string"; do
+  grep -q "$text" "$work/derived-test/$app/hydroid-res/app.hrt" || fail "The app does not have: $text"
+done
 
 # What is wrong stops the build, and the message says where.
 wrong() {
