@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
   const uint32_t* styleable = NULL;
   const char* names[3] = {NULL, NULL, NULL};
   hydroid_res_display_metrics metrics = {1.5f, 3.0f, 240.0f};
+  hydroid_res_scaled_metrics scaled = {1.5f, 2.0f, 240.0f};
   size_t count = 0;
   uint32_t color = 0;
   int32_t limited = 0;
@@ -105,6 +106,15 @@ int main(int argc, char** argv) {
   check(hydroid_res_complex_to_dimension_pixel_size(0x501, &metrics) == 8, "pixel_size");
   check(hydroid_res_complex_to_fraction(0x40000030, 200.0f, 1000.0f) == 100.0f,
         "complex_to_fraction");
+  /* 30sp at a font scale of 2, which is 38dp, and 60dp by `scaled_density`. */
+  check(hydroid_res_complex_to_dimension(0x1e02, &metrics) == 90.0f, "sp by scaled_density");
+  check(hydroid_res_complex_to_dimension_scaled(0x1e02, &scaled) == 57.0f, "sp by font_scale");
+  check(hydroid_res_complex_to_dimension_pixel_offset_scaled(0x501, &scaled) == 7,
+        "pixel_offset_scaled");
+  check(hydroid_res_complex_to_dimension_pixel_size_scaled(0x501, &scaled) == 8,
+        "pixel_size_scaled");
+  check(hydroid_res_apply_dimension_scaled(2, 30.0f, &scaled) == 57.0f, "apply_dimension_scaled");
+  check(hydroid_res_derive_dimension_scaled(2, 57.0f, &scaled) == 30.0f, "derive_dimension_scaled");
 
   /* A file, and where it is in res/. */
   id = hydroid_res_table_find(table, "@raw/data", package);

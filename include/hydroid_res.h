@@ -378,11 +378,22 @@ HYDROID_RES_API int hydroid_res_value_span_attribute(const hydroid_res_value* va
 /* The subset of android.util.DisplayMetrics that turns a dimension into pixels. */
 typedef struct hydroid_res_display_metrics {
   float density; /* dp to px: dpi / 160 */
-  /* sp to px, for every size alike: Android 14 and later scales sp by a curve instead, where the
-   * fontScale is 1.03 or more. */
+  /* sp to px, for every size alike. Android 14 and later scales sp by a curve instead, where the
+   * fontScale is 1.03 or more, which hydroid_res_scaled_metrics has. */
   float scaled_density;
   float xdpi; /* pt, in and mm to px */
 } hydroid_res_display_metrics;
+
+/* That with the font scale of the user in place of `scaled_density`, for sp as Android has it: by
+ * the curve of Android 14 and later from a scale of 1.03 on, which makes large text less larger (at
+ * 2, 14sp is 26dp and 100sp is 100dp), and by the scale alone below it (FontScaleConverter.h). The
+ * functions that take it, new in 1.2, are the ones to use where the user may change the size of the
+ * text. */
+typedef struct hydroid_res_scaled_metrics {
+  float density;    /* dp to px: dpi * (1.0f / 160), to the bit as Android has it */
+  float font_scale; /* Configuration.fontScale; 0 is as 1 */
+  float xdpi;       /* pt, in and mm to px */
+} hydroid_res_scaled_metrics;
 
 /* The pixels of a DIMENSION, given its `data`, as complexToDimension and the like in Complex.h, and
  * as Android's Resources.getDimension, getDimensionPixelOffset and getDimensionPixelSize have it,
@@ -395,6 +406,20 @@ HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_offset(
     uint32_t data, const hydroid_res_display_metrics* metrics);
 HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_size(
     uint32_t data, const hydroid_res_display_metrics* metrics);
+/* As those three, with sp by the font scale, as Android has it too. */
+HYDROID_RES_API float hydroid_res_complex_to_dimension_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics);
+HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_offset_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics);
+HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_size_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics);
+/* The pixels of `value` of a unit, and how many of the unit make `pixels`, as Android's
+ * TypedValue.applyDimension and deriveDimension. `unit` is as in the low 4 bits of the `data` of a
+ * DIMENSION: 0 is px, 1 dp, 2 sp, 3 pt, 4 in and 5 mm. 0 for any other. */
+HYDROID_RES_API float hydroid_res_apply_dimension_scaled(uint32_t unit, float value,
+                                                         const hydroid_res_scaled_metrics* metrics);
+HYDROID_RES_API float hydroid_res_derive_dimension_scaled(
+    uint32_t unit, float pixels, const hydroid_res_scaled_metrics* metrics);
 /* That of a FRACTION, given its `data`: of `base`, or of `parent_base` for a "%p". */
 HYDROID_RES_API float hydroid_res_complex_to_fraction(uint32_t data, float base, float parent_base);
 
@@ -779,7 +804,8 @@ HYDROID_RES_API int hydroid_res_typed_array_value(const hydroid_res_typed_array*
  *     hydroid_res_typed_array_theme_color reads it.
  *   - dimension: in pixels, _pixel_offset with the fraction cut off, and _pixel_size rounded, to 1
  *     or -1 at least if it is not 0. layout_dimension is a pixel size, or a whole number, as
- *     match_parent, -1.
+ *     match_parent, -1. Those that end in _scaled have sp by the font scale of the user, as Android
+ *     has it, and the others by `scaled_density`.
  *   - fraction: that of `base`, or of `parent_base` for a "%p". */
 HYDROID_RES_API int hydroid_res_typed_array_int(const hydroid_res_typed_array* array, size_t index,
                                                 int32_t* out);
@@ -803,6 +829,18 @@ HYDROID_RES_API int hydroid_res_typed_array_dimension_pixel_size(
     int32_t* out);
 HYDROID_RES_API int hydroid_res_typed_array_layout_dimension(
     const hydroid_res_typed_array* array, size_t index, const hydroid_res_display_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension_scaled(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_scaled_metrics* metrics,
+    float* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension_pixel_offset_scaled(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_scaled_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension_pixel_size_scaled(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_scaled_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_layout_dimension_scaled(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_scaled_metrics* metrics,
     int32_t* out);
 HYDROID_RES_API int hydroid_res_typed_array_fraction(const hydroid_res_typed_array* array,
                                                      size_t index, float base, float parent_base,

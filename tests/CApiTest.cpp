@@ -394,6 +394,94 @@ TEST(CApi, ConvertsDimensionsAndFractions) {
   EXPECT_EQ(hydroid_res_complex_to_fraction(0x40000031, 200, 1000), 500.0f);  // 50%p
 }
 
+// Those that take the font scale are as the C++ ones with DisplayMetrics::forDensity, by the curve
+// and without one, and of the others none is (#465).
+TEST(CApi, ScalesSpByTheFontScale) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><array name='sizes'><item>30sp</item><item>14.3sp</item><item>-0.1sp</item>"
+            "<item>5dp</item><item>-1</item><item>text</item></array></resources>");
+  CTable table;
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, dir.path().u8string().c_str(), "com.example",
+                                          0x7f),
+            1)
+      << hydroid_res_table_error(table.table);
+  const CResources r(table.table);
+  hydroid_res_typed_array* sizes = nullptr;
+  ASSERT_EQ(hydroid_res_resources_obtain_typed_array(
+                r.resources, hydroid_res_table_find(table.table, "@array/sizes", "com.example"),
+                &sizes, nullptr),
+            1);
+  const CTypedArray owned(sizes);
+  ASSERT_EQ(hydroid_res_typed_array_length(sizes), 6u);
+
+  for (const float scale : {0.0f, 0.85f, 1.0f, 1.02f, 1.03f, 1.15f, 1.27f, 2.0f, 2.5f}) {
+    SCOPED_TRACE(scale);
+    const DisplayMetrics cpp = DisplayMetrics::forDensity(240, scale);
+    const hydroid_res_scaled_metrics m = {cpp.density, scale, cpp.xdpi};
+    for (uint32_t unit = 0; unit <= 5; unit++) {
+      SCOPED_TRACE(unit);
+      for (const float value : {30.0f, 14.3f, -0.1f, 0.0f, 250.0f}) {
+        EXPECT_EQ(hydroid_res_apply_dimension_scaled(unit, value, &m),
+                  applyDimension(static_cast<DimUnit>(unit), value, cpp));
+        EXPECT_EQ(hydroid_res_derive_dimension_scaled(unit, value, &m),
+                  deriveDimension(static_cast<DimUnit>(unit), value, cpp));
+        const uint32_t data = floatToComplex(value, unit).value();
+        EXPECT_EQ(hydroid_res_complex_to_dimension_scaled(data, &m), complexToDimension(data, cpp));
+        EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_offset_scaled(data, &m),
+                  complexToDimensionPixelOffset(data, cpp));
+        EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_size_scaled(data, &m),
+                  complexToDimensionPixelSize(data, cpp));
+      }
+    }
+    for (size_t i = 0; i < 4; i++) {
+      SCOPED_TRACE(i);
+      hydroid_res_value v{};
+      ASSERT_EQ(hydroid_res_typed_array_value(sizes, i, &v, nullptr, nullptr), 1);
+      ASSERT_EQ(v.kind, HYDROID_RES_VALUE_DIMENSION);
+      float f = 0;
+      int32_t px = 0;
+      EXPECT_EQ(hydroid_res_typed_array_dimension_scaled(sizes, i, &m, &f), 1);
+      EXPECT_EQ(f, complexToDimension(v.data, cpp));
+      EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_offset_scaled(sizes, i, &m, &px), 1);
+      EXPECT_EQ(px, complexToDimensionPixelOffset(v.data, cpp));
+      EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_size_scaled(sizes, i, &m, &px), 1);
+      EXPECT_EQ(px, complexToDimensionPixelSize(v.data, cpp));
+      px = 0;
+      EXPECT_EQ(hydroid_res_typed_array_layout_dimension_scaled(sizes, i, &m, &px), 1);
+      EXPECT_EQ(px, complexToDimensionPixelSize(v.data, cpp));
+    }
+  }
+
+  const hydroid_res_scaled_metrics twice = {1, 2, 160};
+  const hydroid_res_display_metrics alike = {1, 2, 160};
+  float f = 5;
+  EXPECT_EQ(hydroid_res_typed_array_dimension_scaled(sizes, 0, &twice, &f), 1);
+  EXPECT_EQ(f, 38.0f);
+  EXPECT_EQ(hydroid_res_typed_array_dimension(sizes, 0, &alike, &f), 1);
+  EXPECT_EQ(f, 60.0f);
+  EXPECT_EQ(hydroid_res_apply_dimension_scaled(6, 30, &twice), 0.0f);
+  EXPECT_EQ(hydroid_res_derive_dimension_scaled(6, 30, &twice), 0.0f);
+
+  // A whole number is a layout_dimension alone, a text is none, and nor is what is past the end.
+  int32_t px = 5;
+  f = 5;
+  EXPECT_EQ(hydroid_res_typed_array_layout_dimension_scaled(sizes, 4, &twice, &px), 1);
+  EXPECT_EQ(px, -1);
+  px = 5;
+  for (size_t i = 4; i <= 6; i++) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_scaled(sizes, i, &twice, &f), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_offset_scaled(sizes, i, &twice, &px), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_size_scaled(sizes, i, &twice, &px), 0);
+    if (i > 4) {
+      EXPECT_EQ(hydroid_res_typed_array_layout_dimension_scaled(sizes, i, &twice, &px), 0);
+    }
+  }
+  EXPECT_EQ(f, 5.0f);
+  EXPECT_EQ(px, 5);
+}
+
 // What failed is in hydroid_res_table_error until the next load, and the table holds what it did.
 TEST(CApi, SaysWhyAPackageFailed) {
   TempDir dir;

@@ -20,6 +20,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
 | `golden/styles/data/` | What Android's themes and `obtainStyledAttributes` gave views, dumped by the same app |
+| `golden/fontscale/data/` | What Android made of sizes in sp under font scales, dumped by the same app |
 | `golden/localeconfig/` | A second app, with a LocaleConfig and a default locale, and `data/`, what Android picked for it ([Golden data](#golden-data)) |
 | `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
 | `golden/trees/` | A fourth app, of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
@@ -374,6 +375,12 @@ From 1.0, and until 2.0:
 - **Both APIs** may get functions, types and enum values (a `switch` has a `default`), and change:
   - Texts for people: errors (`hydroid_res_table_error`, `Diagnostic::message`), `dump`, `describe`,
     `operator<<` and what `hydroid-rc` prints.
+  - What did not match Android. From 1.2, `DisplayMetrics::forDensity` with a font scale of
+    1.03 or more scales sp by the curve of Android 14 and later, and so do `getDimension` and the
+    like with it: 30sp at 2.0 is 38dp, and was 60dp. Metrics that a program fills in itself scale
+    every size alike, by `scaledDensity`, as they did ([Themes and views](#themes-and-views)).
+    So do the C functions of 1.0, as `hydroid_res_display_metrics` has no font scale; those of 1.2
+    whose names end in `_scaled` take one.
   - What Android itself changes. The answers are those of the release that hydroid-res follows
     (`kEmulatedSdkVersion` and `kEmulatedMinorVersion`), its rules and its tables of languages and
     plurals included, and a minor release may follow a later one: 1.0 follows Android 37.0, and 1.1
@@ -470,8 +477,9 @@ Open `golden/` in Android Studio, or build it with `golden/gradlew`. Then:
 python scripts/golden/pull_golden.py
 ```
 
-This runs `StyleDumpTest` ([Themes and styles](#themes-and-styles)) and `GoldenDumpTest`, which
-goes over 380 conditions and writes `golden/data/*.json`: a matrix of 252
+This runs `StyleDumpTest` ([Themes and styles](#themes-and-styles)), `FontScaleDumpTest`
+([Font scales](#font-scales)) and `GoldenDumpTest`, which goes over 380 conditions and writes
+`golden/data/*.json`: a matrix of 252
 (7 densities × 3 languages × night × orientation × 3 smallest widths), 125 more that each
 change one thing the matrix leaves alone, such as a locale of another region or script, a list
 of languages, the screen's size or shape, the UI mode, the input devices or the mcc, and one for
@@ -564,6 +572,15 @@ where it was applied last, so the other comes to be before it and its values win
   wallpaper. Where Android gives the value of one, hydroid must give what AOSP has for it.
 - One thing is not compared: the text `getString` makes of a value that is none, "16.0dip", which
   hydroid does not.
+
+### Font scales
+
+`FontScaleDumpTest` dumps into `golden/fontscale/data/*.json`, for three densities and 30 font
+scales, what `TypedValue.applyDimension` makes of 54 sizes in sp, what `TypedValue.deriveDimension`
+makes of as many pixels, and what `Resources` gives for two of the app's dimensions. Each scale is
+taken as the first the app is given: Android keeps the curves it makes, and makes later ones of
+those next to them, so the test sets them back before each. `GoldenFontScaleTest` wants every
+number to be the same to the last bit.
 
 ### The other golden apps
 
@@ -799,6 +816,13 @@ const auto metrics = hydroid::res::DisplayMetrics::forDensity(320);
 const int height = a.getDimensionPixelSize(0, metrics).value_or(0);  // 96: 48dp in Material
 ```
 
+`forDensity` also takes the user's font scale, `Configuration.fontScale`. From 1.03 up, sp follows
+the curve of Android 14 and later, which makes large text less larger: at 2.0, 14sp is 26dp and
+100sp is 100dp. It is in `DisplayMetrics::fontScaleConverter`, as in Android. Metrics filled in
+field by field have none, and scale every size by `scaledDensity`; `FontScaleConverter::forScale`
+makes one to set there. `deriveDimension` turns pixels back into sp, or another unit, for which
+dividing by `scaledDensity` will not do where there is a curve.
+
 The attributes of an element are given as an `AttributeSet`, a list of ids and values, which
 `attributeSet` makes of an element of an XML file ([XML files](#xml-files)). A theme follows its `Resources`: after `setConfiguration` it has
 the values of the new configuration, with the same styles.
@@ -816,8 +840,13 @@ for (size_t i = 0; icons && i < icons->size(); i++) {
 The C API has the same, from `hydroid_res_theme_create` and
 `hydroid_res_resources_obtain_typed_array` on. A dimension or a fraction that is read by itself is
 turned into pixels by `hydroid_res_complex_to_dimension` and the like, as by those of `Complex.h`,
-and `hydroid_res_table_name` has the name of an id. Where a C function can run out of memory it
-returns -1, which C takes for true, so compare with `== 1`; `hydroid_res.h` has the few that differ.
+and `hydroid_res_table_name` has the name of an id. For sp by the curve of Android 14 and later, use
+the functions that end in `_scaled`, as `hydroid_res_typed_array_dimension_pixel_size_scaled`. They
+take a `hydroid_res_scaled_metrics`, which has the font scale of the user; the others scale every
+size by `scaled_density`. `hydroid_res_apply_dimension_scaled` and
+`hydroid_res_derive_dimension_scaled` turn a number of any unit into pixels, and back. Where a C
+function can run out of memory it returns -1, which C takes for true, so compare with `== 1`;
+`hydroid_res.h` has the few that differ.
 
 ## XML files
 
