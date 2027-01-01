@@ -188,8 +188,8 @@ add_custom_target(app-hrt DEPENDS app.hrt)
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE hydroid::res)
 target_link_options(app PRIVATE -sALLOW_MEMORY_GROWTH
-  "SHELL:--preload-file ${FRAMEWORK_HRT}@/framework.hrt"
-  "SHELL:--preload-file ${CMAKE_CURRENT_BINARY_DIR}/app.hrt@/app.hrt")
+  "SHELL:--preload-file \"${FRAMEWORK_HRT}@/framework.hrt\""
+  "SHELL:--preload-file \"${CMAKE_CURRENT_BINARY_DIR}/app.hrt@/app.hrt\"")
 set_target_properties(app PROPERTIES
   LINK_DEPENDS "${FRAMEWORK_HRT};${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
 add_dependencies(app app-hrt)

@@ -472,16 +472,17 @@ jobs:
       - name: Build and run a web project, whose .hrt files are in the file system of a browser
         run: |
           # The tests above open those of the machine (-sNODERAWFS), which no browser does.
-          build/release/bin/hydroid-rc compile framework/res -o build/framework.hrt android
-          "$EMSDK/upstream/emscripten/emcmake" cmake -S tests/consumer-web -B build/consumer-web \
+          # The spaces in the names are for --preload-file, which SHELL: splits at them.
+          build/release/bin/hydroid-rc compile framework/res -o "build/the framework.hrt" android
+          "$EMSDK/upstream/emscripten/emcmake" cmake -S tests/consumer-web -B "build/consumer web" \
             -DCMAKE_BUILD_TYPE=Release \
             -DHYDROID_RC="$PWD/build/release/bin/hydroid-rc" \
-            -DFRAMEWORK_HRT="$PWD/build/framework.hrt" \
+            -DFRAMEWORK_HRT="$PWD/build/the framework.hrt" \
             -DFETCHCONTENT_SOURCE_DIR_PUGIXML="$PWD/build/wasm/_deps/pugixml-src" \
             -DFETCHCONTENT_SOURCE_DIR_EXPAT="$PWD/build/wasm/_deps/expat-src"
-          cmake --build build/consumer-web --parallel
-          file build/consumer-web/app.wasm | grep WebAssembly
-          ctest --test-dir build/consumer-web --output-on-failure --no-tests=error
+          cmake --build "build/consumer web" --parallel
+          file "build/consumer web/app.wasm" | grep WebAssembly
+          ctest --test-dir "build/consumer web" --output-on-failure --no-tests=error
 
   locale-tables:
     name: locale tables
