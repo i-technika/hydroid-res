@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/FolderMerger.h"
 #include "core/PackageImage.h"
 #include "core/Parsed.h"
 #include "core/PathUtf8.h"
@@ -114,13 +115,24 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
   }
   std::shared_ptr<const Package> loaded;
   if (!diag.failed()) {
-    detail::ParsedFolder folder;
-    // Compile goes on past an error of reading, which it gives among those of each file's table,
-    // where it was read (#156).
-    diag.track(&folder);
     const std::string packageName(name);
-    detail::scanResFolder(res, packageName, options, folder, diag);
-    diag.track(nullptr);
+    detail::ParsedFolder folder;
+    if (options.libraries.empty()) {
+      // Compile goes on past an error of reading, which it gives among those of each file's table,
+      // where it was read (#156).
+      diag.track(&folder);
+      detail::scanResFolder(res, packageName, options, folder, diag);
+      diag.track(nullptr);
+    } else {
+      // From the last library, which every other is over, to the first, and then the app. The
+      // errors of reading come before any other.
+      std::vector<detail::ParsedFolder> folders;
+      for (auto it = options.libraries.rbegin(); it != options.libraries.rend(); ++it) {
+        detail::scanResFolder(*it, packageName, options, folders.emplace_back(), diag);
+      }
+      detail::scanResFolder(res, packageName, options, folders.emplace_back(), diag);
+      folder = detail::mergeFolders(std::move(folders));
+    }
     const std::optional<detail::PackageData> built =
         detail::buildPackage(std::move(folder), packageName, id, options, *this, diag);
     if (built && built->types.empty() && !mayBeEmpty) {

@@ -150,8 +150,16 @@ std::optional<Collision> resolveFlags(FlagStatus existing, FlagStatus incoming) 
   return takeNew ? Collision::TakeNew : Collision::KeepOriginal;
 }
 
+// Whether the files at `a` and `b` are in one res/ folder.
+bool inOneFolder(const Source& a, const Source& b) {
+  const std::filesystem::path& pathA = a.file;
+  const std::filesystem::path& pathB = b.file;
+  return pathA.parent_path().parent_path() == pathB.parent_path().parent_path();
+}
+
 // Puts `incoming` among the `values` of one entry, as `stage` resolves its collision with the value
-// of its configuration and product. False on a conflict, `incoming` left as it was.
+// of its configuration and product. False on a conflict, `incoming` left as it was. Link takes the
+// value of a later res/ folder over one it conflicts with, as aapt2 does of its overlays (-R).
 bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stage) {
   const auto same = std::find_if(values.begin(), values.end(), [&](const PendingValue& v) {
     return v.config == incoming.config && v.product == incoming.product;
@@ -164,7 +172,10 @@ bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stag
   switch (byFlags ? *byFlags : resolveCollision(same->value, incoming.value, stage)) {
     case Collision::KeepOriginal: return true;
     case Collision::TakeNew: *same = std::move(incoming); return true;
-    case Collision::Conflict: return false;
+    case Collision::Conflict:
+      if (stage == Stage::Compile || inOneFolder(same->source, incoming.source)) return false;
+      *same = std::move(incoming);
+      return true;
   }
   return false;
 }
@@ -336,9 +347,7 @@ class Linker {
       std::optional<Value> operator()(const ParsedArray& v) { return l.linkArray(v); }
       std::optional<Value> operator()(const ParsedPlurals& v) { return l.linkPlurals(v); }
       std::optional<Value> operator()(const ParsedAttr& v) { return l.linkAttr(v, source); }
-      std::optional<Value> operator()(const ParsedStyleable& v) {
-        return l.linkStyleable(v, source);
-      }
+      std::optional<Value> operator()(const ParsedStyleable& v) { return l.linkStyleable(v); }
       std::optional<Value> operator()(const FileData& v) {
         l.package_.files.push_back(v);
         return Value::file(static_cast<uint32_t>(l.package_.files.size() - 1));
@@ -943,11 +952,11 @@ class Linker {
     return Value::attrDecl(static_cast<uint32_t>(package_.attrs.size() - 1));
   }
 
-  std::optional<Value> linkStyleable(const ParsedStyleable& parsed, const Source& source) {
+  std::optional<Value> linkStyleable(const ParsedStyleable& parsed) {
     StyleableData out;
     bool ok = true;
     for (const ParsedStyleable::Attr& attr : parsed.attrs) {
-      const std::optional<ResId> id = resolve(attr.name, {source.file, attr.line});
+      const std::optional<ResId> id = resolve(attr.name, attr.source);
       ok &= id.has_value();
       if (id) out.attrs.push_back(*id);
     }
@@ -1144,6 +1153,16 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
   using Disabled = std::tuple<std::string, Key, std::string, std::string, std::string>;
   std::set<Disabled> disabled;
   SourceFile file;
+  // Whether the `i`th resource, of the file `of`, is the first of its table. The merged values of
+  // more folders than one, which come last, are of many files.
+  auto merged = folder.mergedValues.cbegin();
+  const auto startsTable = [&](size_t i, const SourceFile& of) {
+    if (merged == folder.mergedValues.cend() || i < *merged) {
+      return merged == folder.mergedValues.cbegin() && of != file;
+    }
+    ++merged;
+    return true;
+  };
   // Each resource leaves the folder as it goes into the table of its file, as those of the
   // framework take 100 MB in either (#310): the first one left is the `i`th of those read. MSVC's
   // deque keeps the room of those taken from it, which is freed after the loop.
@@ -1194,7 +1213,7 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
       i += r.children;
       resources.erase(resources.begin(), resources.begin() + static_cast<ptrdiff_t>(r.children));
     };
-    if (r.source.file != file) {
+    if (startsTable(i, r.source.file)) {
       files.emplace_back();
       disabled.clear();
     }
@@ -1520,11 +1539,13 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
     it = package.entry(it->second) ? std::next(it) : ids.erase(it);
   }
   // aapt2 link links only the XML files that are in the table, not one a value of an enabled flag
-  // has taken the place of (#329). The ids it makes and what its <aapt:attr>s hold stay.
+  // has taken the place of (#329), nor one of a res/ folder under another that has it too. The ids
+  // it makes and what its <aapt:attr>s hold stay.
   const auto replaced = [&](const ParsedXmlFile& xml) {
     const std::vector<PendingValue>& values = all[{xml.type, xml.name}];
     return std::none_of(values.begin(), values.end(), [&](const PendingValue& v) {
-      return v.config == xml.config && std::holds_alternative<FileData>(v.value);
+      return v.config == xml.config && std::holds_alternative<FileData>(v.value) &&
+             v.source.file == xml.source;
     });
   };
   folder.xmlFiles.erase(std::remove_if(folder.xmlFiles.begin(), folder.xmlFiles.end(), replaced),

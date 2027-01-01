@@ -167,7 +167,8 @@ enum class FileType : uint8_t {
 struct FileRef {
   Text path;
   // UTF-8, its folder and name in res/ with '/': "drawable-hdpi/icon.png". The file is at
-  // res / std::filesystem::u8path(source.view()).
+  // res / std::filesystem::u8path(source.view()). Of a package loaded with LoadOptions::libraries,
+  // res is the app's folder if it has the file there, or else the first of the libraries that does.
   Text source;
   // Where in `source` it is, for the XML an <aapt:attr> holds, the one element in it: empty for the
   // file itself, {1} for the second <aapt:attr> of it in document order, {1, 0} for the first in
@@ -400,6 +401,26 @@ struct LoadOptions {
   // read for the XML trees: up to 29, a <gradient> with no android:angle is given one of 0, as
   // aapt2 gives it, since from Android 10 on a gradient with none goes from top to bottom.
   int minSdk = 0;
+  // The res/ folders of the Android libraries the app uses, as AppCompat and Material, unpacked
+  // from their .aar files, of those they use in turn too. addPackage makes them one package with
+  // the app's own res/, as the Android Gradle plugin (9.5.1) does, so that all of them find the
+  // resources of all as their own. They are in the order the plugin has them, that of the app's
+  // runtime classpath, which no rule gives: the printLibraries task of
+  // golden/libraries/build.gradle.kts prints it.
+  // Where two define one resource in one configuration:
+  //   - The app's is taken over that of any library, and that of a library over that of one after
+  //     it. A style is replaced as a whole, not merged. But a value in a values file of any library
+  //     is taken over a file of any, as color/x.xml, which the plugin adds before.
+  //   - A <declare-styleable> has the <attr>s of all of the name, those of the last library first,
+  //     each as it is first written there: a format="" given to it only after that is lost, and
+  //     without another definition the attr is then one of any format, not an error.
+  //   - The ids an XML file makes stay, also those of a file that another is taken over.
+  //   - What a library makes <public> is not public.
+  // Two values in one folder conflict as they do without libraries, where the plugin has errors of
+  // its own. So do two <attr>s with different formats, in one folder or two, where one of them is
+  // in a <declare-styleable>, or both are. The errors of reading the folders then come before all
+  // others, and name the file with the folder as it is given here.
+  std::vector<std::filesystem::path> libraries;
 };
 
 // Reads `text`, what aapt2 takes after --feature-flags, "a.b:ro=true,c.d=false", into `flags`, over

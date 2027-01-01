@@ -92,8 +92,9 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
 }
 
 TEST(SdkBaseline, GoldenAppBuildsForEmulatedLevel) {
-  for (const char* file : {HYDROID_GOLDEN_APP_GRADLE, HYDROID_GOLDEN_LOCALECONFIG_GRADLE,
-                           HYDROID_GOLDEN_NOLOCALE_GRADLE, HYDROID_GOLDEN_TREES_GRADLE}) {
+  for (const char* file :
+       {HYDROID_GOLDEN_APP_GRADLE, HYDROID_GOLDEN_LOCALECONFIG_GRADLE,
+        HYDROID_GOLDEN_NOLOCALE_GRADLE, HYDROID_GOLDEN_TREES_GRADLE, HYDROID_LIBRARIES_GRADLE}) {
     SCOPED_TRACE(file);
     std::ifstream in(file);
     ASSERT_TRUE(in) << "cannot open " << file;

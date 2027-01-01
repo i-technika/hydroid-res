@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "AndroidLibraries.h"
 #include "CaseRuns.h"
 #include "Framework.h"
 #include "HrtFile.h"
@@ -144,21 +145,21 @@ std::string fnv1a(const std::string& text) {
   return hex;
 }
 
-// framework/res, the whole of the framework's resources: its packages, types and resources, line
-// by line, and a hash of the values of each, as the dump itself is of tens of megabytes.
-TEST(Aapt2Table, FrameworkDumpsLikeAapt2) {
-  const std::vector<std::string> golden = lines(goldenDump(HYDROID_AAPT2_FRAMEWORK));
-  const std::vector<DumpedResource> dumped = resourcesOf(dumpOf(frameworkTable()));
-  ASSERT_GT(golden.size(), 15000u);
+// `dump` is what `golden` has of aapt2's: its packages, types and resources, line by line, and a
+// hash of the values of each, as the dump itself can be of tens of megabytes (digest()).
+void expectDigest(const char* golden, const std::string& dump, size_t atLeast) {
+  const std::vector<std::string> expected = lines(goldenDump(golden));
+  const std::vector<DumpedResource> dumped = resourcesOf(dump);
+  ASSERT_GT(expected.size(), atLeast);
   int differences = 0;
-  for (size_t i = 0; i < golden.size() && i < dumped.size() && differences < 20; i++) {
-    const size_t tab = golden[i].find('\t');
-    if (dumped[i].line != golden[i].substr(0, tab)) {
+  for (size_t i = 0; i < expected.size() && i < dumped.size() && differences < 20; i++) {
+    const size_t tab = expected[i].find('\t');
+    if (dumped[i].line != expected[i].substr(0, tab)) {
       // Those after it are most likely off by one or more.
-      FAIL() << "line " << i + 2 << "\n  aapt2:   " << golden[i]
+      FAIL() << "line " << i + 2 << "\n  aapt2:   " << expected[i]
              << "\n  hydroid: " << dumped[i].line;
     }
-    const std::string hash = tab == std::string::npos ? std::string() : golden[i].substr(tab + 1);
+    const std::string hash = tab == std::string::npos ? std::string() : expected[i].substr(tab + 1);
     const std::string got = tab == std::string::npos ? dumped[i].body : fnv1a(dumped[i].body);
     if (got != hash) {
       differences++;
@@ -167,7 +168,22 @@ TEST(Aapt2Table, FrameworkDumpsLikeAapt2) {
                     << dumped[i].body.substr(0, 4000);
     }
   }
-  EXPECT_EQ(dumped.size(), golden.size());
+  EXPECT_EQ(dumped.size(), expected.size());
+}
+
+// framework/res, the whole of the framework's resources.
+TEST(Aapt2Table, FrameworkDumpsLikeAapt2) {
+  expectDigest(HYDROID_AAPT2_FRAMEWORK, dumpOf(frameworkTable()), 15000);
+}
+
+// An app that uses AppCompat and Material Components, with their res/ and those of what they use
+// merged into its own as the Android Gradle plugin does, whose .apk file the golden dump is of.
+TEST(Aapt2Table, AppWithLibrariesDumpsLikeItsApk) {
+  if (test::androidLibraries().libraries.empty()) GTEST_SKIP() << "no library is fetched";
+  ResourceTable table = frameworkTable();
+  ASSERT_NO_FATAL_FAILURE(test::addLibrariesApp(table, kAppPackageId));
+  ASSERT_NE(table.package(test::kLibrariesPackage), nullptr);
+  expectDigest(HYDROID_LIBRARIES_TABLE, dumpOf(*table.package(test::kLibrariesPackage)), 6000);
 }
 
 // aapt2's error as hydroid's errors put it, with the file it names in `path` ("" if none).

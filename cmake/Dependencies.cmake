@@ -203,5 +203,36 @@ if(HYDROID_RES_BUILD_TESTS)
       DOWNLOAD_EXTRACT_TIMESTAMP TRUE
       SOURCE_SUBDIR hydroid-res-only-fetches-it)
     FetchContent_MakeAvailable(other_pugixml other_expat)
+
+    # The res/ folders of AppCompat, Material Components and what they use, which are not in this
+    # repository, for the tests that merge them into an app. hydroid_res_android_libraries has them
+    # in the order of the list. Not with FetchContent, which would run CMake again for each: the
+    # name of the folder is as of one of its own, for what keeps those between builds.
+    set(hydroid_res_android_libraries "")
+    set(folder ${FETCHCONTENT_BASE_DIR}/android_libraries-src)
+    file(STRINGS ${PROJECT_SOURCE_DIR}/golden/libraries/libraries.txt libraries REGEX "^[^#]")
+    foreach(library IN LISTS libraries)
+      string(REPLACE " " ";" library "${library}")
+      list(GET library 1 sha256)
+      list(GET library 2 url)
+      get_filename_component(aar ${url} NAME)
+      get_filename_component(name ${url} NAME_WLE)
+      # Named by the hash too, so that another version never leaves its files in this one's.
+      string(SUBSTRING ${sha256} 0 8 hash)
+      set(name ${name}-${hash})
+      if(NOT EXISTS ${folder}/${name}/res)
+        file(DOWNLOAD ${url} ${folder}/${aar} EXPECTED_HASH SHA256=${sha256} TLS_VERIFY ON
+          STATUS status)
+        list(GET status 0 code)
+        if(NOT code EQUAL 0)
+          message(FATAL_ERROR "${url}: ${status}")
+        endif()
+        file(REMOVE_RECURSE ${folder}/unpacked)
+        file(ARCHIVE_EXTRACT INPUT ${folder}/${aar} DESTINATION ${folder}/unpacked PATTERNS "res/*")
+        file(RENAME ${folder}/unpacked ${folder}/${name})
+        file(REMOVE ${folder}/${aar})
+      endif()
+      list(APPEND hydroid_res_android_libraries ${folder}/${name}/res)
+    endforeach()
   endif()
 endif()

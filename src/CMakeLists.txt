@@ -6,6 +6,7 @@ add_library(hydroid-res
   core/ConfigMatch.cpp
   core/ConfigParser.cpp
   core/FeatureFlags.cpp
+  core/FolderMerger.cpp
   core/FontFamily.cpp
   core/LocaleConfig.cpp
   core/LocaleData.cpp

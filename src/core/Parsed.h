@@ -185,7 +185,7 @@ struct ParsedAttr {
 struct ParsedStyleable {
   struct Attr {
     ResName name;
-    int line = 0;  // of the <attr>, in the file of the <declare-styleable>
+    Source source;  // of the <attr>
   };
   std::vector<Attr> attrs;
 };
@@ -301,6 +301,9 @@ struct ParsedFolder {
   std::deque<ParsedResource> resources;
   std::vector<SymbolDecl> symbols;
   std::vector<ParsedXmlFile> xmlFiles;
+  // Of more folders than one (mergeFolders), how many resources come before the values of each
+  // configuration, which are together one file to compile. None of one folder.
+  std::vector<size_t> mergedValues;
   // An error of each file that compiles to the .flat name of a file before it, as values/a.xml to
   // that of values-/a.xml (#122). aapt2 compiles both, and link, which only runs if compile gave
   // no error, fails on the archive that holds the name twice before anything else (#158).

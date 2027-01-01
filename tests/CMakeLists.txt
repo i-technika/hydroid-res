@@ -10,6 +10,7 @@ add_executable(hydroid-res-tests
   ComplexTest.cpp
   ConfigMatchTest.cpp
   ConfigParserTest.cpp
+  FolderMergerTest.cpp
   FontFamilyTest.cpp
   GoldenComplexTest.cpp
   GoldenLocaleConfigTest.cpp
@@ -37,6 +38,9 @@ target_link_libraries(hydroid-res-tests PRIVATE
   hydroid::res pugixml::pugixml GTest::gtest_main nlohmann_json::nlohmann_json)
 # Every directory a consumer of hydroid::res includes from, for PublicHeaders.AreAscii.
 set(public_include_dirs "$<JOIN:$<TARGET_PROPERTY:hydroid-res,INTERFACE_INCLUDE_DIRECTORIES>,|>")
+# The Android libraries cmake/Dependencies.cmake fetched, the first over the others: none with
+# HYDROID_RES_USE_SYSTEM_DEPS, which fetches nothing, and the tests of them are skipped.
+list(JOIN hydroid_res_android_libraries "|" android_libraries)
 target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_AAPT2_APP_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/app_table.txt"
   HYDROID_AAPT2_APP_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/app_trees.txt"
@@ -60,6 +64,10 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_GOLDEN_STYLES_DIR="${PROJECT_SOURCE_DIR}/golden/styles/data"
   HYDROID_GOLDEN_TREES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/data"
   HYDROID_GOLDEN_TREES_GRADLE="${PROJECT_SOURCE_DIR}/golden/trees/build.gradle.kts"
+  HYDROID_LIBRARIES_RES_DIRS="${android_libraries}"
+  HYDROID_LIBRARIES_APP_RES_DIR="${PROJECT_SOURCE_DIR}/golden/libraries/src/main/res"
+  HYDROID_LIBRARIES_GRADLE="${PROJECT_SOURCE_DIR}/golden/libraries/build.gradle.kts"
+  HYDROID_LIBRARIES_TABLE="${PROJECT_SOURCE_DIR}/golden/libraries/table.tsv"
   HYDROID_LOCALE_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_locale_data.py"
   HYDROID_LOCALE_TABLES="${PROJECT_SOURCE_DIR}/src/core/LocaleDataTables.inc"
   HYDROID_LOCALECONFIG_RES_DIR="${PROJECT_SOURCE_DIR}/golden/localeconfig/src/main/res"
