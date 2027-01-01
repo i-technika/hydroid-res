@@ -15,7 +15,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either; `needs` lists what a `.hrt` file names of other packages ([A screen that an app downloads](#a-screen-that-an-app-downloads)) |
-| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/`, `swift/` and `xcode/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); `constants/`, programs that use the constants of `hydroid-rc`; and `abi/`, a C program of an earlier version, which must run with this one ([Compatibility](#compatibility)) |
+| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/`, `swift/` and `xcode/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); `constants/`, programs that use the constants of `hydroid-rc`; and `abi/` and `source/`, a C program of an earlier version, which must run with this one, and a C++ one, which must compile with it ([Compatibility](#compatibility)) |
 | `scripts/package/` | Makes the packages of a release, and tries them ([Making a release](#making-a-release)) |
 | `scripts/xcode/` | What compiles `res/` in a build of Xcode ([In Xcode](#in-xcode)) |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
@@ -1171,6 +1171,10 @@ be another one by then. In C the `relink` of `hydroid_res_table_add_hrt_data` is
 - **Its package id** may be that of another screen: it then gets another one, the lowest free from
   `0x80` on. So find its resources by name (`table.find("com.example.home:layout/main")`), and keep
   no id of them. Its package name must be its own.
+- **Its languages count as the app's** from when it is loaded. A screen with a `values-ja/`, in an app
+  that has none, may turn the texts of the whole app into those of its `values/`, for a user of
+  Japanese and then Korean who read it in Korean. [The languages of an app](#the-languages-of-an-app)
+  has why, and what to do.
 - **Its images and fonts** are in the folder that `--files` made, which is downloaded with it. Keep
   one folder for each screen, as two may have a file of the same path. `ResolvedValue::package`
   says which package a file is of, also where the screen names an image of the app:
@@ -1361,6 +1365,9 @@ and `xmltree` take `--library` too.
   `LoadOptions::libraries` has the finer rules, which are those of the plugin 9.5.1.
 - **An error names the file** by the folder it was given as, and so its library. A folder given
   twice is an error.
+- **Their languages count as the app's.** A library has texts in many languages, and a user whose
+  first language is one that only a library has may read the app in that of its `values/`:
+  [The languages of an app](#the-languages-of-an-app) has why, and what to do.
 - **The C API has no option for libraries.** An app that uses it, from C, Swift or C#, reads the
   `.hrt` file that `hydroid-rc compile --library` makes.
 
@@ -1627,6 +1634,7 @@ for (size_t i = 0; i < hydroid_res_locale_config_count(app); i++) {
 /* As Android does it: the resources choose, are given it, and take it in the next time. */
 hydroid_res_resources_set_configuration(resources, &device, languages, language_count);
 hydroid_res_resources_set_locale_config(resources, app);
+hydroid_res_resources_set_configuration(resources, &device, languages, language_count);
 hydroid_res_locale_config_destroy(app);
 ```
 
@@ -1635,6 +1643,18 @@ string that is not in the first language of the user is taken from the next that
 than from `values/`. The languages are given as the resources are picked by them, which is not always
 the tag that is written: `include/hydroid_res.h` has where they differ. `Resources::setLocaleConfig`
 in `include/hydroid/res/Resources.h` has the rest.
+
+Give it in an app that has [libraries](#android-libraries) or
+[downloaded screens](#a-screen-that-an-app-downloads). Without a default locale, one language is
+chosen for the whole table, as on Android: the first of the user's that any package but the framework
+has a value in, or that is English. A text that is not in that language is then taken from `values/`.
+So where the app has `values/` in English and `values-ko/`, and a library or a screen has a
+`values-ja/`, a user of Japanese and then Korean reads the app in English, and not in Korean. With
+`android:defaultLocale="en"`, and both languages in the file, the same user reads the app in Korean.
+
+`setLocaleConfig` counts from the next `setConfiguration` on, so call that after it, as above, also
+where neither the device nor the user's languages changed. And call it after each change of the
+table, as when a screen is loaded: until then the table is read without the LocaleConfig.
 
 ## Locale tables
 

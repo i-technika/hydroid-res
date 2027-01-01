@@ -42,6 +42,9 @@ full의 21개: 기존 11개 — `core (ubuntu-24.04 / macos-15 / windows-2022)`,
 `packages / package (macos-universal, XCFramework)`(릴리스에 올리는 패키지를 만들고, 그것만으로 `tests/consumer`,
 `tests/swift`, `tests/xcode`를 빌드해 돌린다).
 
+full의 job을 더하거나 이름을 바꾸면 `main` ruleset의 필수 검사도 맞춰야 한다. 저장소 설정이므로 직접 바꾸지 않고
+개발자에게 알린다.
+
 quick 범위는 Linux뿐이라 MSVC와 macOS를 보지 않는다. 그래서 서브이슈 PR도 머지하기 전에 HEAD에서 full을 한 번
 돌린다(아래 **빌드와 테스트**). MSVC 최적화 빌드에서만 나는 경고(#258, #267)도 여기서 드러난다.
 
