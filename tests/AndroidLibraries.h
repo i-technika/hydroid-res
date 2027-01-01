@@ -16,10 +16,13 @@
 namespace hydroid::res::test {
 
 constexpr const char* kLibrariesPackage = "com.itechnika.hydroid.golden.libraries";
+// That of golden/libraries/build.gradle.kts.
+constexpr int kLibrariesMinSdk = 24;
 
-// None if the build fetched none, as it does not with HYDROID_RES_USE_SYSTEM_DEPS.
+// No library if the build fetched none, as it does not with HYDROID_RES_USE_SYSTEM_DEPS.
 inline LoadOptions androidLibraries() {
   LoadOptions options;
+  options.minSdk = kLibrariesMinSdk;
   std::istringstream dirs(HYDROID_LIBRARIES_RES_DIRS);
   for (std::string dir; std::getline(dirs, dir, '|');) {
     options.libraries.push_back(std::filesystem::u8path(dir));

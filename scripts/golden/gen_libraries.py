@@ -12,8 +12,13 @@ Components, and what the Android Gradle plugin makes of the two:
                                   But the names of an enum or flags are in their own order, in which
                                   aapt2 compile has them: the plugin's compiler of values leaves
                                   them as they are written.
+  golden/libraries/trees.tsv      each compiled XML file of the .apk file, as
+                                  golden/aapt2/framework_trees.tsv has those of the framework: a
+                                  hash of what aapt2 dumps of it, but for the line numbers. Of a
+                                  tag of more than one line hydroid has the first (XmlTree.h), and
+                                  this .apk file a later one.
 
-Aapt2TableTest merges the libraries and the app as the plugin does and compares.
+Aapt2TableTest and XmlTreeTest merge the libraries and the app as the plugin does and compare.
 
 Usage: python scripts/golden/gen_libraries.py
 Needs a JDK, network and an Android SDK, as the golden apps do, and build-tools BUILD_TOOLS.
@@ -29,7 +34,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from gen_aapt2_table import digest, dump_of
+from gen_aapt2_table import digest, dump_of, fnv1a, trees_of
 from gen_aapt2_values import BUILD_TOOLS, EXE, ROOT, sdk_tools
 
 PROJECT = ROOT / "golden"
@@ -62,6 +67,27 @@ def by_name(dump: str) -> str:
                                                   key=lambda line: line.partition("(0x")[0])), dump)
 
 
+def without_lines(tree: str) -> str:
+    """`tree`, of `aapt2 dump xmltree`, without the line number each of its lines may end with."""
+    return re.sub(r" \(line=\d+\)$", "", tree, flags=re.M)
+
+
+def write_dumps(apk: Path) -> None:
+    """Writes table.tsv and trees.tsv, of what aapt2 dumps of `apk`."""
+    tools, _ = sdk_tools("aapt2")
+    aapt2 = tools / f"aapt2{EXE}"
+    trees = trees_of(aapt2, apk, 8)
+    for name, text in [
+            ("table.tsv", digest(by_name(dump_of(aapt2, apk)))),
+            ("trees.tsv", "".join(f"{path}\t{fnv1a(without_lines(tree))}\n"
+                                  for path, tree in trees.items()))]:
+        out = MODULE / name
+        with open(out, "w", encoding="utf-8", newline="\n") as file:
+            file.write(f"# {HEADER} with build-tools {BUILD_TOOLS}. Do not edit by hand.\n")
+            file.write(text)
+        print(f"wrote {out.relative_to(ROOT)}")
+
+
 def main() -> None:
     lines = []
     for line in dict.fromkeys(gradle(":libraries:printLibraries").splitlines()):
@@ -86,14 +112,7 @@ def main() -> None:
 
     # From nothing, as a build after another can keep what is no longer there.
     gradle(":libraries:clean", ":libraries:assembleDebug")
-    tools, _ = sdk_tools("aapt2")
-    dump = dump_of(tools / f"aapt2{EXE}",
-                   MODULE / "build" / "outputs" / "apk" / "debug" / "libraries-debug.apk")
-    out = MODULE / "table.tsv"
-    with open(out, "w", encoding="utf-8", newline="\n") as file:
-        file.write(f"# {HEADER} with build-tools {BUILD_TOOLS}. Do not edit by hand.\n")
-        file.write(digest(by_name(dump)))
-    print(f"wrote {out.relative_to(ROOT)}")
+    write_dumps(MODULE / "build" / "outputs" / "apk" / "debug" / "libraries-debug.apk")
 
 
 if __name__ == "__main__":

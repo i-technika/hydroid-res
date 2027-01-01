@@ -226,8 +226,7 @@ TEST(Aapt2Table, AppWithLibrariesDumpsLikeItsApk) {
   ASSERT_NO_FATAL_FAILURE(test::addLibrariesApp(table, kAppPackageId));
   ASSERT_NE(table.package(test::kLibrariesPackage), nullptr);
   std::vector<DumpedResource> dumped = resourcesOf(dumpOf(*table.package(test::kLibrariesPackage)));
-  // The minSdk of golden/libraries/build.gradle.kts.
-  for (DumpedResource& r : dumped) r.body = collapsed(r.body, 24);
+  for (DumpedResource& r : dumped) r.body = collapsed(r.body, test::kLibrariesMinSdk);
   expectDigest(HYDROID_LIBRARIES_TABLE, dumped, 6000);
 }
 

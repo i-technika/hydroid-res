@@ -423,7 +423,8 @@ struct LoadOptions {
   // Two values in one folder conflict as they do without libraries, where the plugin has errors of
   // its own. So do two <attr>s with different formats, in one folder or two, where one of them is
   // in a <declare-styleable>, or both are. The errors of reading the folders then come before all
-  // others, and name the file with the folder as it is given here.
+  // others, and name the file with the folder as it is given here. A folder given twice, or that is
+  // the app's own too, is an error.
   // With an initializer, so that LoadOptions{flags} gives no warning of a field left out.
   std::vector<std::filesystem::path> libraries = {};
 };

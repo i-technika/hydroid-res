@@ -81,6 +81,8 @@ run(1 "^error: a .hrt file has its package, [^\n]*libraries in it\n$"
 run(1 "^error: the package android is loaded with no libraries\n$"
   compile "${DIR}/app" -o "${no}" ${libraries} android)
 run(1 "^error: [^\n]*gone: not a folder\n" compile "${DIR}/app" -o "${no}" --library "${DIR}/gone")
+run(1 "^error: [^\n]*low: the folder is given twice as a library\n$"
+  compile "${DIR}/app" -o "${no}" ${libraries} --library "${DIR}/high/../low")
 # The file of a library is named in its errors.
 file(WRITE "${DIR}/broken/values/v.xml" "<resources>\n<string name=\"s\">@string/t</string></resources>")
 run(1 "^error: [^\n]*broken.values.v.xml:2: [^\n]*string/t"

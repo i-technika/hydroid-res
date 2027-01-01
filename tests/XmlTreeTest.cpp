@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "AndroidLibraries.h"
 #include "CaseRuns.h"
 #include "Framework.h"
 #include "TempDir.h"
@@ -109,15 +110,20 @@ std::string fnv1a(const std::string& text) {
   return hex;
 }
 
-// Every XML file of the framework, as android.jar has it.
-TEST(XmlTree, FrameworkLikeAndroidJar) {
-  std::map<std::string, std::string> golden;
-  std::istringstream in(goldenText(HYDROID_AAPT2_FRAMEWORK_TREES));
+// The hash of each XML file in `path`, a .tsv file, by the path of the file in the APK.
+void readHashes(const char* path, std::map<std::string, std::string>& golden) {
+  std::istringstream in(goldenText(path));
   for (std::string line; std::getline(in, line);) {
     const size_t tab = line.find('\t');
     ASSERT_NE(tab, std::string::npos) << line;
     golden[line.substr(0, tab)] = line.substr(tab + 1);
   }
+}
+
+// Every XML file of the framework, as android.jar has it.
+TEST(XmlTree, FrameworkLikeAndroidJar) {
+  std::map<std::string, std::string> golden;
+  ASSERT_NO_FATAL_FAILURE(readHashes(HYDROID_AAPT2_FRAMEWORK_TREES, golden));
   ASSERT_GT(golden.size(), 2000u);
   const std::map<std::string, XmlNode> roots = rootsOf(frameworkTable().packages().front());
   int differences = 0;
@@ -133,6 +139,50 @@ TEST(XmlTree, FrameworkLikeAndroidJar) {
     if (++differences == 20) return;
   }
   EXPECT_EQ(roots.size(), golden.size());
+}
+
+// `dump` without the line number each of its lines may end with, " (line=17)", as
+// gen_libraries.py's without_lines() leaves them out.
+std::string withoutLines(const std::string& dump) {
+  std::string out;
+  std::istringstream in(dump);
+  for (std::string line; std::getline(in, line);) {
+    const std::string start = " (line=";
+    const size_t at = line.rfind(start);
+    if (at != std::string::npos) {
+      const size_t end = line.find_first_not_of("0123456789", at + start.size());
+      if (end != at + start.size() && end == line.size() - 1 && line[end] == ')') line.erase(at);
+    }
+    out += line + "\n";
+  }
+  return out;
+}
+
+// Every XML file of AppCompat and Material Components in the APK of an app that uses them, which
+// has one of each where more than one library does, and its macros in place of each @macro/. Those
+// hydroid has and the APK does not are of a version that its minSdk makes of no use, as
+// Aapt2TableTest checks of the same app.
+TEST(XmlTree, LibrariesLikeTheirApk) {
+  if (test::androidLibraries().libraries.empty()) GTEST_SKIP() << "no library is fetched";
+  std::map<std::string, std::string> golden;
+  ASSERT_NO_FATAL_FAILURE(readHashes(HYDROID_LIBRARIES_TREES, golden));
+  ASSERT_GT(golden.size(), 700u);
+  ResourceTable table = frameworkTable();
+  ASSERT_NO_FATAL_FAILURE(test::addLibrariesApp(table, kAppPackageId));
+  ASSERT_NE(table.package(test::kLibrariesPackage), nullptr);
+  const std::map<std::string, XmlNode> roots = rootsOf(*table.package(test::kLibrariesPackage));
+  int differences = 0;
+  for (const auto& [path, hash] : golden) {
+    const auto root = roots.find(path);
+    if (root == roots.end()) {
+      ADD_FAILURE() << "no " << path;
+    } else if (const std::string text = withoutLines(dumpOf(root->second)); fnv1a(text) != hash) {
+      ADD_FAILURE() << path << " is not that of the APK:\n" << text.substr(0, 4000);
+    } else {
+      continue;
+    }
+    if (++differences == 20) return;
+  }
 }
 
 // The cases of Aapt2TableTest that have an XML file: text, namespaces, literals, escapes, the order

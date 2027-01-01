@@ -11,6 +11,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "HrtFile.h"
@@ -375,6 +376,46 @@ TEST(FolderMerger, FailsOnALibraryThatIsNotThere) {
   EXPECT_FALSE(table.addPackage(dir.path() / "app", kPackage, kAppPackageId, options, &errors));
   ASSERT_FALSE(errors.empty());
   EXPECT_EQ(errors[0].file, dir.path() / "gone");
+}
+
+// Also where it is written in two ways, and whether or not its files would conflict.
+TEST(FolderMerger, FailsOnAFolderGivenTwice) {
+  TempDir dir;
+  dir.write("app/values/v.xml", "<resources><string name=\"a\">a</string></resources>");
+  dir.write("values/values/v.xml", "<resources><string name=\"b\">b</string></resources>");
+  dir.write("files/layout/l.xml", withId("x"));
+  const std::filesystem::path app = dir.path() / "app";
+  const auto errorsOf = [&](std::vector<std::filesystem::path> libraries) {
+    LoadOptions options;
+    options.libraries = std::move(libraries);
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    const bool loaded = table.addPackage(app, kPackage, kAppPackageId, options, &errors);
+    EXPECT_EQ(loaded, errors.empty());
+    return errors;
+  };
+  const char* const twice = "the folder is given twice as a library";
+  const char* const own = "the folder is given as a library and as the app's own";
+  for (const char* name : {"values", "files"}) {
+    SCOPED_TRACE(name);
+    const std::filesystem::path folder = dir.path() / name;
+    for (const std::filesystem::path& again :
+         {folder, folder / "", dir.path() / "app" / ".." / name}) {
+      SCOPED_TRACE(again);
+      const std::vector<Diagnostic> errors = errorsOf({folder, again});
+      ASSERT_EQ(errors.size(), 1u);
+      EXPECT_EQ(errors[0].file, again);
+      EXPECT_EQ(errors[0].message, twice);
+    }
+  }
+  for (const std::filesystem::path& again : {app, dir.path() / "files" / ".." / "app"}) {
+    SCOPED_TRACE(again);
+    const std::vector<Diagnostic> errors = errorsOf({dir.path() / "values", again});
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_EQ(errors[0].file, again);
+    EXPECT_EQ(errors[0].message, own);
+  }
+  EXPECT_TRUE(errorsOf({dir.path() / "values", dir.path() / "files"}).empty());
 }
 
 // A library with nothing in it changes nothing, and a .hrt file holds the merged package.

@@ -24,7 +24,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/localeconfig/` | A second app, with a LocaleConfig and a default locale, and `data/`, what Android picked for it ([Golden data](#golden-data)) |
 | `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
 | `golden/trees/` | A fourth app, of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
-| `golden/libraries/` | A fifth app, with AppCompat and Material Components: the list of the libraries whose `res/` it has, `table.tsv`, what its APK has, and `data/`, what Android gave their views ([AppCompat and Material Components](#appcompat-and-material-components)) |
+| `golden/libraries/` | A fifth app, with AppCompat and Material Components: the list of the libraries whose `res/` it has, `table.tsv` and `trees.tsv`, what its APK has, and `data/`, what Android gave their views ([AppCompat and Material Components](#appcompat-and-material-components)) |
 | `golden/table/res/` | A `res/` folder with every kind of value and file, for the table tests |
 | `golden/aapt2/` | What the SDK's aapt2 makes of literal values, resource folder names, strings and whole `res/` folders |
 | `golden/aosp/` | The folder names of AOSP's framework `res/`, which must all parse |
@@ -675,13 +675,15 @@ python scripts/golden/pull_golden.py --app trees
 in place of theirs. None of their files is in this repository: `libraries.txt` names each library
 whose `res/` the app has, in the order they are merged, with its SHA-256, and CMake downloads them
 from Google's Maven repository for the tests, unless `HYDROID_RES_USE_SYSTEM_DEPS` is on, which
-downloads nothing and skips the two tests. hydroid merges them as the plugin does
+downloads nothing and skips the three tests. hydroid merges them as the plugin does
 ([Android libraries](#android-libraries)), and
 
 - `Aapt2Table.AppWithLibrariesDumpsLikeItsApk` compares all of the package with `table.tsv`, what
   `aapt2 dump resources` prints of the APK that the plugin (9.5.1) builds, with a hash for the values
   of each resource. hydroid keeps what the app's minSdk, 24, makes of no use, as `anim/` beside
   `anim-v21/`, and aapt2 link does not, so the test leaves that out first;
+- `XmlTree.LibrariesLikeTheirApk` compares each XML file of that APK with `trees.tsv`, a hash of what
+  `aapt2 dump xmltree` prints of it, but for the line numbers;
 - `GoldenStyle.GivesWhatAndroidGaveWithLibraries` compares the attributes of buttons and texts under
   eight themes of the two, and all that four of these give, with `data/*.json`, which the app's own
   `StyleDumpTest` dumps under three conditions.
@@ -690,7 +692,7 @@ The app is built with the same aapt2 flags as `golden/aapt2` ([What aapt2 makes]
 To raise a version, change `golden/libraries/build.gradle.kts`, and run
 
 ```sh
-python scripts/golden/gen_libraries.py                # libraries.txt and table.tsv
+python scripts/golden/gen_libraries.py                # libraries.txt, table.tsv and trees.tsv
 python scripts/golden/pull_golden.py --app libraries  # data/
 ```
 
@@ -868,7 +870,10 @@ All is then `com.example`, which finds `style/Theme.Material3.DayNight` and the 
 - **A resource is taken whole**, for each configuration: a style is not merged with that of the same
   name. Only a `<declare-styleable>` has the attributes of every folder. `LoadOptions::libraries` has
   the finer rules, which are those of the plugin 9.5.1.
-- **An error names the file** by the folder it was given as, and so its library.
+- **An error names the file** by the folder it was given as, and so its library. A folder given
+  twice is an error.
+- **The C API has no option for libraries.** An app that uses it, from C, Swift or C#, reads the
+  `.hrt` file that `hydroid-rc compile --library` makes.
 
 ## Themes and views
 

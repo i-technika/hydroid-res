@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <ostream>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -54,6 +56,26 @@ std::string whyTaken(const ResourceTable& table, std::string_view name, uint8_t 
   };
   return "cannot load " + described(name, id) + ": " + described(there->name, there->id) +
          " is already loaded";
+}
+
+// Gives an error for each folder that is given twice, of the app's `res` and its `libraries`, also
+// where it is written in two ways. Its files would conflict with themselves.
+void checkGivenOnce(const std::filesystem::path& res,
+                    const std::vector<std::filesystem::path>& libraries,
+                    detail::Diagnostics& diag) {
+  const auto same = [](const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code error;  // of one that is not there, which the scanner gives
+    return std::filesystem::equivalent(a, b, error) && !error;
+  };
+  for (auto library = libraries.begin(); library != libraries.end(); ++library) {
+    if (same(*library, res)) {
+      diag.error({*library, 0}, "the folder is given as a library and as the app's own");
+    } else if (std::any_of(libraries.begin(), library, [&](const std::filesystem::path& before) {
+                 return same(before, *library);
+               })) {
+      diag.error({*library, 0}, "the folder is given twice as a library");
+    }
+  }
 }
 
 }  // namespace
@@ -112,6 +134,8 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
     diag.error({}, "a package needs a name and an id other than 0");
   } else if (std::string why = whyTaken(*this, name, id); !why.empty()) {
     diag.error({}, std::move(why));
+  } else {
+    checkGivenOnce(res, options.libraries, diag);
   }
   std::shared_ptr<const Package> loaded;
   if (!diag.failed()) {
