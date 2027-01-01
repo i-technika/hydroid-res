@@ -1,8 +1,8 @@
 import Foundation
 import PackagePlugin
 
-/// Compiles the res/ folder of a target as it is built, by scripts/xcode/hydroid-res-build, into the
-/// folder hydroid-res among its resources, and into the constants of R.swift.
+/// Compiles the res/ folder of a target as it is built, by scripts/xcode/hydroid-res-build, into
+/// the folder hydroid-res among its resources, and into the constants of R.swift.
 @main
 struct HydroidResPlugin: BuildToolPlugin {
   /// For a target of a package, whose settings are in the folder of the target.
@@ -17,7 +17,7 @@ struct HydroidResPlugin: BuildToolPlugin {
   {
     let folder = work.appending(Settings.name)
     let constants = work.appending("R.swift")
-    // What it runs is beside it. That changes with the version of the package, and the path may not.
+    // What it runs is beside it. They change with the version of the package, if not in their path.
     let tools = tool.removingLastComponent()
     let parts = ["hydroid-res-build", "hydroid-rc", "framework.hrt"].map { tools.appending($0) }
     return .buildCommand(
@@ -55,7 +55,8 @@ struct HydroidResPlugin: BuildToolPlugin {
       // Xcode makes a shell script of the command, and the shell reads these where they are.
       let given = [work.string, tool.string, settings.res.path, settings.package]
       for text in given + settings.arguments where text.contains(where: { "$`\"\\".contains($0) }) {
-        throw Settings.Problem("\(settings.file.path): Xcode cannot give hydroid-rc $, `, \" or \\, as in \(text)")
+        throw Settings.Problem(
+          "\(settings.file.path): Xcode cannot give hydroid-rc $, `, \" or \\, as in \(text)")
       }
       return [command(settings, for: target.displayName, by: tool, in: work)]
     }

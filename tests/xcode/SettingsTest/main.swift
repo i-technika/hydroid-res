@@ -1,5 +1,5 @@
-// Tests Settings.swift of HydroidResPlugin, which it is compiled with by scripts/package/test_xcode.sh:
-// a package can have no test of a plugin. It is given an empty folder, whose path has a space in it.
+// Tests Settings.swift of HydroidResPlugin, which scripts/package/test_xcode.sh compiles it with: a
+// package can have no test of a plugin. It is given an empty folder, whose path has a space in it.
 import Foundation
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)

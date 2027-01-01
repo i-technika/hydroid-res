@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds tests/xcode, an app that has nothing of hydroid-res but the Swift package, with the files of
-# <folder> in place of those of the release that Package.swift names, and tests it in a simulator.
+# Builds tests/xcode, an app that has nothing of hydroid-res but the Swift package, with the files
+# of <folder> in place of those of the release that Package.swift names, and tests it in a simulator.
 # HydroidResPlugin compiles the res/ folders of the app, of the watch app in it and of a package.
 #
 #   scripts/package/test_xcode.sh <folder>
@@ -33,8 +33,8 @@ fail() {
 }
 
 echo "== The settings of the plugin"
-xcrun swiftc "$root/Plugins/HydroidResPlugin/Settings.swift" "$root/tests/xcode/SettingsTest/main.swift" \
-  -o "$work/settings"
+xcrun swiftc "$root/Plugins/HydroidResPlugin/Settings.swift" \
+  "$root/tests/xcode/SettingsTest/main.swift" -o "$work/settings"
 "$work/settings" "$work/a folder"
 
 # xcode <name> <action> <option>...: its output is in <name>.log.

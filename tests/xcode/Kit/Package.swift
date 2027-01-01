@@ -1,6 +1,6 @@
 // swift-tools-version:5.7
-// A package whose target has a res/ folder of its own. From 5.7 on, what the plugin makes is among the
-// resources of the target.
+// A package whose target has a res/ folder of its own. From 5.7 on, what the plugin makes is among
+// the resources of the target.
 import PackageDescription
 
 let package = Package(

@@ -1,7 +1,7 @@
 // swift-tools-version:5.6
 // hydroid-res for iOS, watchOS and Mac Catalyst, of two files of the release of the same version:
-// CHydroidRes, the C API (include/hydroid_res.h), and HydroidResPlugin, which compiles the res/ folder
-// of a target as Xcode builds it. README.md, "Making a release", says how the checksums get here.
+// CHydroidRes, the C API (include/hydroid_res.h), and HydroidResPlugin, which compiles the res/
+// folder of a target as Xcode builds it. README.md, "Making a release", says how the checksums get here.
 import PackageDescription
 
 let package = Package(

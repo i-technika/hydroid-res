@@ -289,11 +289,11 @@ a shared library as well, and with MSVC its Debug library is `hydroid-resd`, so 
 Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POSTFIX` says otherwise.
 
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
-`import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
-`#import <CHydroidRes/hydroid_res.h>`. From 1.2.0 it is for watchOS and Mac Catalyst too. A Mac app
-that is not of Mac Catalyst takes the macOS package. Of the C++ API there is nothing in it. From
-1.2.0 the package needs Xcode 13.3, and its plugin makes the `.hrt` file of the app
-([In Xcode](#in-xcode)). The library asks for the size of the files it reads with `stat` and `fstat`, which Apple counts
+`import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as `#import
+<CHydroidRes/hydroid_res.h>`. From 1.2.0 it is for watchOS and Mac Catalyst too. A Mac app that is
+not of Mac Catalyst takes the macOS package. Of the C++ API there is nothing in it. From 1.2.0 the
+package needs Xcode 13.3, and its plugin makes the `.hrt` file of the app ([In Xcode](#in-xcode)).
+The library asks for the size of the files it reads with `stat` and `fstat`, which Apple counts
 among the APIs of file timestamps. The framework's own privacy manifest gives the reason, `C617.1`,
 for files in the app's container, so the app need not. It is static: the code is in the app's
 executable, and what Xcode puts into the app's `Frameworks/` is the manifest, with an empty library
@@ -461,8 +461,8 @@ resources. It has these, and any other is an error:
 Each path in it, in `arguments` that after `-I` and `--library` too, is from the folder that
 `hydroid-res.json` is in. All of these folders are looked at for changes.
 
-The app has a folder `hydroid-res`, which `Bundle.main.url(forResource: "hydroid-res", withExtension:
-nil)` finds, and in a package `Bundle.module`:
+The app has a folder `hydroid-res`, which `Bundle.main.url(forResource: "hydroid-res",
+withExtension: nil)` finds, and in a package `Bundle.module`:
 
 | In the folder | What |
 | --- | --- |
@@ -470,22 +470,38 @@ nil)` finds, and in a package `Bundle.module`:
 | `files/` | The images, fonts and raw files of `res/`, in folders named as in an APK. The value of such a resource, as `res/raw/note.txt`, is its path in `files/` |
 | `framework.hrt`, `NOTICE` | The framework, with `"framework": true`. Load it before `app.hrt`. The images that the framework names are not there: take `files/` of `hydroid-res-<version>-framework.zip` where the app opens them |
 
-- The target needs a Copy Bundle Resources phase, if an empty one, as every app of Xcode has. Without
-  it the folder is left out, and nothing says so.
+- The target needs a Copy Bundle Resources phase, if an empty one, as every app of Xcode has.
+  Without it the folder is left out, and nothing says so.
 - Do not put `res/` into the folder of the app's sources. Xcode 16 and later copy every file there
   into the app as it is, and stop where two have one name, as the `strings.xml` of two languages.
 - A Swift package that uses the plugin needs `// swift-tools-version:5.7` or later, and names
   `hydroid-res.json` and `res` in the target's `exclude`.
 - An app and the watch app in it may each use the plugin. They cannot share a target of a package
-  that uses it: Xcode then stops with "Multiple commands produce". Compile that `res/` in each of the
-  two apps.
+  that uses it: Xcode then stops with "Multiple commands produce". Compile that `res/` in each of
+  the two apps.
 - `xcodebuild` on a machine where nobody can say that the plugin is to be trusted, as in CI, needs
   `-skipPackagePluginValidation`.
 - In the targets of an Xcode project no path or option can have `$`, `` ` ``, `"` or `\` in it.
 - Xcode downloads the plugin's file, of 7.7 MB, with the package, also for an app that does not
   use the plugin. Nothing of it gets into that app.
 
-@@RUNSCRIPT@@
+**Without the plugin**, a Run Script phase does the same, for a project that has the XCFramework by
+another way, or one that wants the files elsewhere. Unpack `hydroid-rc.artifactbundle.zip` beside
+the project, and put the phase before Compile Sources:
+
+```sh
+"$SRCROOT/hydroid-rc.artifactbundle/bin/hydroid-res-build" \
+  "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/hydroid-res" --with-framework "$SRCROOT/res" \
+  --r-swift "$SRCROOT/App/R.swift" com.example.app
+```
+
+After the path of the folder to make, whose name is to be `hydroid-res`, come `--with-framework` if
+the app is to have that, the `res/` folder, and what `hydroid-rc compile` takes. Name that folder
+and `R.swift` among the output files of the phase, and add `R.swift` to the target. Turn off "Based
+on dependency analysis", as Xcode does not see a change in a folder within `res/` otherwise, and set
+"User Script Sandboxing" (`ENABLE_USER_SCRIPT_SANDBOXING`) to No, as the script reads and writes
+folders that Xcode does not know the files of. The script, `scripts/xcode/hydroid-res-build`, makes
+the folder anew each time, and refuses one that has anything else in it.
 
 ## Compatibility
 

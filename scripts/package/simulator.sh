@@ -1,5 +1,5 @@
-# For the scripts beside it, which read this with `.`: simulator <system> <name> prints the id of the
-# newest simulator whose runtime and name have these in them, as `simulator .iOS- iPhone`.
+# For the scripts beside it, which read this with `.`: simulator <system> <name> prints the id of
+# the newest simulator whose runtime and name have these in them, as `simulator .iOS- iPhone`.
 simulator() {
   xcrun simctl list devices available -j | python3 -c '
 import json, sys

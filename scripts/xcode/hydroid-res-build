@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compiles a res/ folder into a folder hydroid-res, for an app to have among its resources:
 #
-#   hydroid-res-build <path>/hydroid-res [--with-framework] <res-folder> <options of hydroid-rc compile>
+#   hydroid-res-build <path>/hydroid-res [--with-framework] <res-folder> <of hydroid-rc compile>
 #
 #   app.hrt                the resources
 #   files/res/...          the images, fonts and raw files, where it has any

@@ -76,8 +76,8 @@ class CheckRelease(unittest.TestCase):
     def test_refuses_the_checksum_of_the_other_file(self):
         first, second = [check_release.checksum(file) for file in [self.xcframework, self.bundle]]
         manifest = self.manifest("1.2.3")
-        manifest = re.sub(f"{first}|{second}", lambda found: {first: second, second: first}[found[0]],
-                          manifest)
+        other = {first: second, second: first}
+        manifest = re.sub(f"{first}|{second}", lambda found: other[found[0]], manifest)
         self.assertEqual(len(self.check(manifest)), 2)
 
     def test_refuses_the_url_of_another_version(self):

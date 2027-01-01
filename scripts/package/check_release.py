@@ -60,7 +60,8 @@ def problems(folder, manifest, expected):
             yield f"there is no {name} in {folder}"
             continue
         if url in named and named[url] != checksum(archive):
-            yield f"the checksum of {name} is {checksum(archive)}, and Package.swift has {named[url]}"
+            yield (f"the checksum of {name} is {checksum(archive)}, and Package.swift has "
+                   f"{named[url]}")
         if versions(archive) != {expected}:
             yield f"{name} is of version {sorted(versions(archive))}, not {expected}"
 
