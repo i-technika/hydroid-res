@@ -533,12 +533,11 @@ class Linker {
         out.value = Value::string(pooled(buildXmlString(value.text), value.source));
         return out;
       case ParsedItem::Kind::Literal: out.value = value.literal; return out;
-      // Only of a macro. aapt2 writes an empty string for one with tags.
+      // Only of a macro. Of one with tags aapt2 writes another string of the file, by mistake, as
+      // an XML file has no styled strings; hydroid keeps the text.
       case ParsedItem::Kind::String:
-        out.value = Value::string(pooled(value.text, source));
-        return out;
       case ParsedItem::Kind::StyledString:
-        out.value = Value::string(pooled("", source));
+        out.value = Value::string(pooled(value.text, source));
         return out;
       case ParsedItem::Kind::Id: break;  // of values files alone
     }

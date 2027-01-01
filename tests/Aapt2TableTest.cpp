@@ -21,6 +21,8 @@
 #include "Framework.h"
 #include "HrtFile.h"
 #include "TempDir.h"
+#include "hydroid/res/Config.h"
+#include "hydroid/res/ConfigParser.h"
 #include "hydroid/res/ResourceTable.h"
 
 namespace hydroid::res {
@@ -145,11 +147,10 @@ std::string fnv1a(const std::string& text) {
   return hex;
 }
 
-// `dump` is what `golden` has of aapt2's: its packages, types and resources, line by line, and a
+// `dumped` is what `golden` has of aapt2's: its packages, types and resources, line by line, and a
 // hash of the values of each, as the dump itself can be of tens of megabytes (digest()).
-void expectDigest(const char* golden, const std::string& dump, size_t atLeast) {
+void expectDigest(const char* golden, const std::vector<DumpedResource>& dumped, size_t atLeast) {
   const std::vector<std::string> expected = lines(goldenDump(golden));
-  const std::vector<DumpedResource> dumped = resourcesOf(dump);
   ASSERT_GT(expected.size(), atLeast);
   int differences = 0;
   for (size_t i = 0; i < expected.size() && i < dumped.size() && differences < 20; i++) {
@@ -173,7 +174,43 @@ void expectDigest(const char* golden, const std::string& dump, size_t atLeast) {
 
 // framework/res, the whole of the framework's resources.
 TEST(Aapt2Table, FrameworkDumpsLikeAapt2) {
-  expectDigest(HYDROID_AAPT2_FRAMEWORK, dumpOf(frameworkTable()), 15000);
+  expectDigest(HYDROID_AAPT2_FRAMEWORK, resourcesOf(dumpOf(frameworkTable())), 15000);
+}
+
+// `body`, the values of a resource, as aapt2 link has them for an app of `minSdk`, which hydroid
+// does not look at: VersionCollapser leaves out each that another of a higher version up to it is
+// always taken over, and then the versions up to it.
+std::string collapsed(const std::string& body, int minSdk) {
+  struct Dumped {
+    Config config;
+    std::string value;
+  };
+  std::vector<Dumped> values;
+  for (const std::string& line : lines(body)) {
+    if (line.rfind("      (", 0) != 0) {
+      if (!values.empty()) values.back().value += line + "\n";
+      continue;
+    }
+    const size_t end = line.find(')');
+    const std::string name = line.substr(7, end - 7);
+    const std::optional<ResDir> dir = parseResDir(name.empty() ? "values" : "values-" + name);
+    EXPECT_TRUE(dir) << line;
+    values.push_back({dir ? dir->config : Config{}, line.substr(end) + "\n"});
+  }
+  std::vector<Dumped> kept;
+  for (auto v = values.rbegin(); v != values.rend(); ++v) {
+    if (v->config.sdkVersion <= minSdk) v->config.sdkVersion = 0;
+    if (std::none_of(kept.begin(), kept.end(),
+                     [&](const Dumped& k) { return k.config == v->config; })) {
+      kept.push_back(*v);
+    }
+  }
+  std::sort(kept.begin(), kept.end(), [](const Dumped& a, const Dumped& b) {
+    return compareConfigs(a.config, b.config) < 0;
+  });
+  std::string out;
+  for (const Dumped& v : kept) out += "      (" + toString(v.config) + v.value;
+  return out;
 }
 
 // An app that uses AppCompat and Material Components, with their res/ and those of what they use
@@ -183,7 +220,10 @@ TEST(Aapt2Table, AppWithLibrariesDumpsLikeItsApk) {
   ResourceTable table = frameworkTable();
   ASSERT_NO_FATAL_FAILURE(test::addLibrariesApp(table, kAppPackageId));
   ASSERT_NE(table.package(test::kLibrariesPackage), nullptr);
-  expectDigest(HYDROID_LIBRARIES_TABLE, dumpOf(*table.package(test::kLibrariesPackage)), 6000);
+  std::vector<DumpedResource> dumped = resourcesOf(dumpOf(*table.package(test::kLibrariesPackage)));
+  // The minSdk of golden/libraries/build.gradle.kts.
+  for (DumpedResource& r : dumped) r.body = collapsed(r.body, 24);
+  expectDigest(HYDROID_LIBRARIES_TABLE, dumped, 6000);
 }
 
 // aapt2's error as hydroid's errors put it, with the file it names in `path` ("" if none).

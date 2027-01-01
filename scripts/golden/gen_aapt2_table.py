@@ -773,13 +773,13 @@ CASES = {
         "<style name='U'><item name='any'>@macro/tags</item><item name='str'>@macro/none</item></style>"),
     "macro-xml": layout(
         "app:any='@macro/size' app:dim='@macro/size' app:str='@macro/text' app:col='@macro/attr' "
-        "app:tags='@macro/tags' app:one='@macro/null' size='@macro/size' text='@macro/text' "
+        "app:one='@macro/null' size='@macro/size' text='@macro/text' "
         "color='@macro/color' none='@macro/none'",
         "<attr name='any'/><attr name='dim' format='dimension'/><attr name='str' format='string'/>"
-        "<attr name='col' format='color'/><attr name='tags' format='string'/>"
+        "<attr name='col' format='color'/>"
         "<attr name='one' format='integer'><enum name='x' value='1'/></attr>"
         "<macro name='size'>12dp</macro><macro name='color'>#123</macro><macro name='text'>a\\nb  c</macro>"
-        "<macro name='tags'>a<b>b</b></macro><macro name='attr'>?attr/col</macro><macro name='none'/>"
+        "<macro name='attr'>?attr/col</macro><macro name='none'/>"
         "<macro name='null'>@null</macro>"),
     "macro-xml-enum": layout("app:one='@macro/x'", "<attr name='one'><enum name='x' value='1'/></attr>"
                                                    "<macro name='x'>x</macro>"),

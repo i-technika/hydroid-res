@@ -9,6 +9,9 @@ Components, and what the Android Gradle plugin makes of the two:
                                   their files is in this repository.
   golden/libraries/table.tsv      what aapt2 dumps of the .apk file, as golden/aapt2/framework.tsv
                                   has it of the framework: a hash for the values of each resource.
+                                  But the names of an enum or flags are in their own order, in which
+                                  aapt2 compile has them: the plugin's compiler of values leaves
+                                  them as they are written.
 
 Aapt2TableTest merges the libraries and the app as the plugin does and compares.
 
@@ -52,6 +55,13 @@ def has_resources(aar: Path) -> bool:
     return False
 
 
+def by_name(dump: str) -> str:
+    """`dump` with the names of each enum and flags in their order."""
+    return re.sub(r"(?<= \(attr\) )(type=[^\n]* size=\d+\n)((?: {8}[^\n]*\n)+)",
+                  lambda m: m[1] + "".join(sorted(m[2].splitlines(keepends=True),
+                                                  key=lambda line: line.partition("(0x")[0])), dump)
+
+
 def main() -> None:
     lines = []
     for line in dict.fromkeys(gradle(":libraries:printLibraries").splitlines()):
@@ -82,7 +92,7 @@ def main() -> None:
     out = MODULE / "table.tsv"
     with open(out, "w", encoding="utf-8", newline="\n") as file:
         file.write(f"# {HEADER} with build-tools {BUILD_TOOLS}. Do not edit by hand.\n")
-        file.write(digest(dump))
+        file.write(digest(by_name(dump)))
     print(f"wrote {out.relative_to(ROOT)}")
 
 

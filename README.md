@@ -583,7 +583,8 @@ downloads nothing and skips the two tests. hydroid merges them as the plugin doe
 
 - `Aapt2Table.AppWithLibrariesDumpsLikeItsApk` compares all of the package with `table.tsv`, what
   `aapt2 dump resources` prints of the APK that the plugin (9.5.1) builds, with a hash for the values
-  of each resource;
+  of each resource. hydroid keeps what the app's minSdk, 24, makes of no use, as `anim/` beside
+  `anim-v21/`, and aapt2 link does not, so the test leaves that out first;
 - `GoldenStyle.GivesWhatAndroidGaveWithLibraries` compares the attributes of buttons and texts under
   eight themes of the two, and all that four of these give, with `data/*.json`, which the app's own
   `StyleDumpTest` dumps under three conditions.

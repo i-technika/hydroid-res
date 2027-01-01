@@ -135,16 +135,16 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03002d attr/alertDialogTheme	7eaabb4d6dfa9542
     resource 0x7f03002e attr/allowStacking	586d2b6226d927e5
     resource 0x7f03002f attr/alpha	2dc401bad1374883
-    resource 0x7f030030 attr/alphabeticModifiers	34fd60344fea7436
+    resource 0x7f030030 attr/alphabeticModifiers	026dbd8d90c460ae
     resource 0x7f030031 attr/altSrc	7eaabb4d6dfa9542
-    resource 0x7f030032 attr/animateCircleAngleTo	14a88329110751bd
+    resource 0x7f030032 attr/animateCircleAngleTo	022b168cbfa8b335
     resource 0x7f030033 attr/animateMenuItems	586d2b6226d927e5
     resource 0x7f030034 attr/animateNavigationIcon	586d2b6226d927e5
     resource 0x7f030035 attr/animateRelativeTo	7eaabb4d6dfa9542
-    resource 0x7f030036 attr/animationMode	dcdd2c5cc3c428e5
+    resource 0x7f030036 attr/animationMode	e7cffa5919fecba3
     resource 0x7f030037 attr/appBarLayoutStyle	7eaabb4d6dfa9542
     resource 0x7f030038 attr/applyMotionScene	586d2b6226d927e5
-    resource 0x7f030039 attr/arcMode	8bdd8860259b7249
+    resource 0x7f030039 attr/arcMode	8b290020b6c07037
     resource 0x7f03003a attr/arrowHeadLength	033fff22cc0f5679
     resource 0x7f03003b attr/arrowShaftLength	033fff22cc0f5679
     resource 0x7f03003c attr/attributeName	9f369419b38acc30
@@ -157,7 +157,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030043 attr/autoSizePresetSizes	7eaabb4d6dfa9542
     resource 0x7f030044 attr/autoSizeStepGranularity	033fff22cc0f5679
     resource 0x7f030045 attr/autoSizeTextType	0d33d3a57df74891
-    resource 0x7f030046 attr/autoTransition	c3532a1a8c35a2c6
+    resource 0x7f030046 attr/autoTransition	fde04ad0c17ea19c
     resource 0x7f030047 attr/backHandlingEnabled	586d2b6226d927e5
     resource 0x7f030048 attr/background	7eaabb4d6dfa9542
     resource 0x7f030049 attr/backgroundColor	2f4e80d52062d7fc
@@ -169,9 +169,9 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03004f attr/backgroundSplit	dea68bbcb1d0e967
     resource 0x7f030050 attr/backgroundStacked	dea68bbcb1d0e967
     resource 0x7f030051 attr/backgroundTint	2f4e80d52062d7fc
-    resource 0x7f030052 attr/backgroundTintMode	7964466b597ac73e
-    resource 0x7f030053 attr/badgeFixedEdge	3c98b5be3bd29d68
-    resource 0x7f030054 attr/badgeGravity	e235f4a1f1b18e9e
+    resource 0x7f030052 attr/backgroundTintMode	a80ac410f084ee56
+    resource 0x7f030053 attr/badgeFixedEdge	8407bab729f6bbc4
+    resource 0x7f030054 attr/badgeGravity	6ee678b9df245282
     resource 0x7f030055 attr/badgeHeight	033fff22cc0f5679
     resource 0x7f030056 attr/badgeRadius	033fff22cc0f5679
     resource 0x7f030057 attr/badgeShapeAppearance	7eaabb4d6dfa9542
@@ -190,7 +190,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030064 attr/badgeWithTextWidth	033fff22cc0f5679
     resource 0x7f030065 attr/barLength	033fff22cc0f5679
     resource 0x7f030066 attr/barrierAllowsGoneWidgets	586d2b6226d927e5
-    resource 0x7f030067 attr/barrierDirection	4099c98dd501fcdb
+    resource 0x7f030067 attr/barrierDirection	adc191ac96548b87
     resource 0x7f030068 attr/barrierMargin	033fff22cc0f5679
     resource 0x7f030069 attr/behavior_autoExpandOnRequestChildRectangleOffscreen	586d2b6226d927e5
     resource 0x7f03006a attr/behavior_autoHide	586d2b6226d927e5
@@ -204,7 +204,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030072 attr/behavior_multipleScrollingChildrenSupported	586d2b6226d927e5
     resource 0x7f030073 attr/behavior_overlapTop	033fff22cc0f5679
     resource 0x7f030074 attr/behavior_peekHeight	ba221967a4b3b247
-    resource 0x7f030075 attr/behavior_saveFlags	925433e34c2d24eb
+    resource 0x7f030075 attr/behavior_saveFlags	5c32d6dd63c8be8d
     resource 0x7f030076 attr/behavior_significantVelocityThreshold	033fff22cc0f5679
     resource 0x7f030077 attr/behavior_skipCollapsed	586d2b6226d927e5
     resource 0x7f030078 attr/blendSrc	7eaabb4d6dfa9542
@@ -219,7 +219,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030081 attr/bottomSheetDragHandleStyle	7eaabb4d6dfa9542
     resource 0x7f030082 attr/bottomSheetStyle	7eaabb4d6dfa9542
     resource 0x7f030083 attr/boxBackgroundColor	2f4e80d52062d7fc
-    resource 0x7f030084 attr/boxBackgroundMode	81700fe6112c7426
+    resource 0x7f030084 attr/boxBackgroundMode	b428e5fd815637d6
     resource 0x7f030085 attr/boxCollapsedPaddingTop	033fff22cc0f5679
     resource 0x7f030086 attr/boxCornerRadiusBottomEnd	033fff22cc0f5679
     resource 0x7f030087 attr/boxCornerRadiusBottomStart	033fff22cc0f5679
@@ -236,17 +236,17 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030092 attr/buttonBarPositiveButtonStyle	7eaabb4d6dfa9542
     resource 0x7f030093 attr/buttonBarStyle	7eaabb4d6dfa9542
     resource 0x7f030094 attr/buttonCompat	7eaabb4d6dfa9542
-    resource 0x7f030095 attr/buttonGravity	91f7a76e005d13a9
+    resource 0x7f030095 attr/buttonGravity	3ba67ca019b79be9
     resource 0x7f030096 attr/buttonIcon	7eaabb4d6dfa9542
     resource 0x7f030097 attr/buttonIconDimen	033fff22cc0f5679
     resource 0x7f030098 attr/buttonIconTint	dea68bbcb1d0e967
-    resource 0x7f030099 attr/buttonIconTintMode	7964466b597ac73e
+    resource 0x7f030099 attr/buttonIconTintMode	a80ac410f084ee56
     resource 0x7f03009a attr/buttonPanelSideLayout	7eaabb4d6dfa9542
     resource 0x7f03009b attr/buttonSizeChange	7eaabb4d6dfa9542
     resource 0x7f03009c attr/buttonStyle	7eaabb4d6dfa9542
     resource 0x7f03009d attr/buttonStyleSmall	7eaabb4d6dfa9542
     resource 0x7f03009e attr/buttonTint	2f4e80d52062d7fc
-    resource 0x7f03009f attr/buttonTintMode	7964466b597ac73e
+    resource 0x7f03009f attr/buttonTintMode	a80ac410f084ee56
     resource 0x7f0300a0 attr/cardBackgroundColor	2f4e80d52062d7fc
     resource 0x7f0300a1 attr/cardCornerRadius	033fff22cc0f5679
     resource 0x7f0300a2 attr/cardElevation	033fff22cc0f5679
@@ -255,15 +255,15 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0300a5 attr/cardPreventCornerOverlap	586d2b6226d927e5
     resource 0x7f0300a6 attr/cardUseCompatPadding	586d2b6226d927e5
     resource 0x7f0300a7 attr/cardViewStyle	7eaabb4d6dfa9542
-    resource 0x7f0300a8 attr/carousel_alignment	5a763dce5700c70a
+    resource 0x7f0300a8 attr/carousel_alignment	71228331f8bca7e2
     resource 0x7f0300a9 attr/carousel_backwardTransition	7eaabb4d6dfa9542
-    resource 0x7f0300aa attr/carousel_emptyViewsBehavior	8e07c83efa7a1f77
+    resource 0x7f0300aa attr/carousel_emptyViewsBehavior	e79e4d8178e16ee3
     resource 0x7f0300ab attr/carousel_firstView	7eaabb4d6dfa9542
     resource 0x7f0300ac attr/carousel_forwardTransition	7eaabb4d6dfa9542
     resource 0x7f0300ad attr/carousel_infinite	586d2b6226d927e5
     resource 0x7f0300ae attr/carousel_nextState	7eaabb4d6dfa9542
     resource 0x7f0300af attr/carousel_previousState	7eaabb4d6dfa9542
-    resource 0x7f0300b0 attr/carousel_touchUpMode	8ad59bc8b1ff41d6
+    resource 0x7f0300b0 attr/carousel_touchUpMode	51578619995b8372
     resource 0x7f0300b1 attr/carousel_touchUp_dampeningFactor	2dc401bad1374883
     resource 0x7f0300b2 attr/carousel_touchUp_velocityThreshold	2dc401bad1374883
     resource 0x7f0300b3 attr/centerIfNoTextEnabled	586d2b6226d927e5
@@ -271,18 +271,18 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0300b5 attr/chainUseRtl	586d2b6226d927e5
     resource 0x7f0300b6 attr/checkMarkCompat	7eaabb4d6dfa9542
     resource 0x7f0300b7 attr/checkMarkTint	2f4e80d52062d7fc
-    resource 0x7f0300b8 attr/checkMarkTintMode	7964466b597ac73e
+    resource 0x7f0300b8 attr/checkMarkTintMode	a80ac410f084ee56
     resource 0x7f0300b9 attr/checkboxStyle	7eaabb4d6dfa9542
     resource 0x7f0300ba attr/checkedButton	7eaabb4d6dfa9542
     resource 0x7f0300bb attr/checkedChip	7eaabb4d6dfa9542
     resource 0x7f0300bc attr/checkedIcon	7eaabb4d6dfa9542
     resource 0x7f0300bd attr/checkedIconEnabled	586d2b6226d927e5
-    resource 0x7f0300be attr/checkedIconGravity	e235f4a1f1b18e9e
+    resource 0x7f0300be attr/checkedIconGravity	6ee678b9df245282
     resource 0x7f0300bf attr/checkedIconMargin	033fff22cc0f5679
     resource 0x7f0300c0 attr/checkedIconSize	033fff22cc0f5679
     resource 0x7f0300c1 attr/checkedIconTint	2f4e80d52062d7fc
     resource 0x7f0300c2 attr/checkedIconVisible	586d2b6226d927e5
-    resource 0x7f0300c3 attr/checkedState	24dd51995ae40de8
+    resource 0x7f0300c3 attr/checkedState	84b25770355ddd82
     resource 0x7f0300c4 attr/checkedTextViewStyle	7eaabb4d6dfa9542
     resource 0x7f0300c5 attr/chipBackgroundColor	2f4e80d52062d7fc
     resource 0x7f0300c6 attr/chipCornerRadius	033fff22cc0f5679
@@ -312,7 +312,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0300de attr/circularflow_radiusInDP	9f369419b38acc30
     resource 0x7f0300df attr/circularflow_viewCenter	7eaabb4d6dfa9542
     resource 0x7f0300e0 attr/clearsTag	7eaabb4d6dfa9542
-    resource 0x7f0300e1 attr/clickAction	0e43086d7292c626
+    resource 0x7f0300e1 attr/clickAction	31dc313f8d9f7fba
     resource 0x7f0300e2 attr/clockFaceBackgroundColor	2f4e80d52062d7fc
     resource 0x7f0300e3 attr/clockHandColor	2f4e80d52062d7fc
     resource 0x7f0300e4 attr/clockIcon	7eaabb4d6dfa9542
@@ -331,8 +331,8 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0300f1 attr/collapsedSize	033fff22cc0f5679
     resource 0x7f0300f2 attr/collapsedSubtitleTextAppearance	7eaabb4d6dfa9542
     resource 0x7f0300f3 attr/collapsedSubtitleTextColor	dea68bbcb1d0e967
-    resource 0x7f0300f4 attr/collapsedTitleGravity	83896f9a42796ca5
-    resource 0x7f0300f5 attr/collapsedTitleGravityMode	c360792054eb0bec
+    resource 0x7f0300f4 attr/collapsedTitleGravity	85149b72a9be2d1b
+    resource 0x7f0300f5 attr/collapsedTitleGravityMode	45efb411d11101dc
     resource 0x7f0300f6 attr/collapsedTitleTextAppearance	7eaabb4d6dfa9542
     resource 0x7f0300f7 attr/collapsedTitleTextColor	dea68bbcb1d0e967
     resource 0x7f0300f8 attr/collapsingToolbarLayoutLargeSize	7eaabb4d6dfa9542
@@ -406,7 +406,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03013c attr/colorTertiaryFixedDim	2f4e80d52062d7fc
     resource 0x7f03013d attr/commitIcon	7eaabb4d6dfa9542
     resource 0x7f03013e attr/compatShadowEnabled	586d2b6226d927e5
-    resource 0x7f03013f attr/constraintRotate	c2b5e6b4cd15f54c
+    resource 0x7f03013f attr/constraintRotate	4efbfdbbf5f5862a
     resource 0x7f030140 attr/constraintSet	7eaabb4d6dfa9542
     resource 0x7f030141 attr/constraintSetEnd	7eaabb4d6dfa9542
     resource 0x7f030142 attr/constraintSetStart	7eaabb4d6dfa9542
@@ -453,11 +453,11 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03016b attr/controlBackground	7eaabb4d6dfa9542
     resource 0x7f03016c attr/coordinatorLayoutStyle	7eaabb4d6dfa9542
     resource 0x7f03016d attr/coplanarSiblingViewId	7eaabb4d6dfa9542
-    resource 0x7f03016e attr/cornerFamily	2f097568c6f585d0
-    resource 0x7f03016f attr/cornerFamilyBottomLeft	2f097568c6f585d0
-    resource 0x7f030170 attr/cornerFamilyBottomRight	2f097568c6f585d0
-    resource 0x7f030171 attr/cornerFamilyTopLeft	2f097568c6f585d0
-    resource 0x7f030172 attr/cornerFamilyTopRight	2f097568c6f585d0
+    resource 0x7f03016e attr/cornerFamily	55519a7024ac8150
+    resource 0x7f03016f attr/cornerFamilyBottomLeft	55519a7024ac8150
+    resource 0x7f030170 attr/cornerFamilyBottomRight	55519a7024ac8150
+    resource 0x7f030171 attr/cornerFamilyTopLeft	55519a7024ac8150
+    resource 0x7f030172 attr/cornerFamilyTopRight	55519a7024ac8150
     resource 0x7f030173 attr/cornerRadius	033fff22cc0f5679
     resource 0x7f030174 attr/cornerSize	e49df45877c168e9
     resource 0x7f030175 attr/cornerSizeBottomLeft	e49df45877c168e9
@@ -474,7 +474,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030180 attr/currentState	7eaabb4d6dfa9542
     resource 0x7f030181 attr/cursorColor	2f4e80d52062d7fc
     resource 0x7f030182 attr/cursorErrorColor	2f4e80d52062d7fc
-    resource 0x7f030183 attr/curveFit	c6d726a89da82d8a
+    resource 0x7f030183 attr/curveFit	dda80b9f21c8cf82
     resource 0x7f030184 attr/customBoolean	586d2b6226d927e5
     resource 0x7f030185 attr/customColorDrawableValue	2f4e80d52062d7fc
     resource 0x7f030186 attr/customColorValue	2f4e80d52062d7fc
@@ -501,7 +501,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03019b attr/dialogCornerRadius	033fff22cc0f5679
     resource 0x7f03019c attr/dialogPreferredPadding	033fff22cc0f5679
     resource 0x7f03019d attr/dialogTheme	7eaabb4d6dfa9542
-    resource 0x7f03019e attr/displayOptions	7630169b9ae19d13
+    resource 0x7f03019e attr/displayOptions	dd22c3f1a203800f
     resource 0x7f03019f attr/divider	7eaabb4d6dfa9542
     resource 0x7f0301a0 attr/dividerColor	dea68bbcb1d0e967
     resource 0x7f0301a1 attr/dividerHorizontal	7eaabb4d6dfa9542
@@ -513,10 +513,10 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0301a7 attr/dividerVisible	586d2b6226d927e5
     resource 0x7f0301a8 attr/dockedToolbarStyle	7eaabb4d6dfa9542
     resource 0x7f0301a9 attr/dockedToolbarVibrantStyle	7eaabb4d6dfa9542
-    resource 0x7f0301aa attr/dragDirection	9f9bc11389604766
+    resource 0x7f0301aa attr/dragDirection	647b20ad44bf9142
     resource 0x7f0301ab attr/dragScale	2dc401bad1374883
     resource 0x7f0301ac attr/dragThreshold	2dc401bad1374883
-    resource 0x7f0301ad attr/drawPath	a77311e1f19fa8b0
+    resource 0x7f0301ad attr/drawPath	29c4d972c8de1298
     resource 0x7f0301ae attr/drawableBottomCompat	7eaabb4d6dfa9542
     resource 0x7f0301af attr/drawableEndCompat	7eaabb4d6dfa9542
     resource 0x7f0301b0 attr/drawableLeftCompat	7eaabb4d6dfa9542
@@ -524,7 +524,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0301b2 attr/drawableSize	033fff22cc0f5679
     resource 0x7f0301b3 attr/drawableStartCompat	7eaabb4d6dfa9542
     resource 0x7f0301b4 attr/drawableTint	2f4e80d52062d7fc
-    resource 0x7f0301b5 attr/drawableTintMode	7964466b597ac73e
+    resource 0x7f0301b5 attr/drawableTintMode	a80ac410f084ee56
     resource 0x7f0301b6 attr/drawableTopCompat	7eaabb4d6dfa9542
     resource 0x7f0301b7 attr/drawerArrowStyle	7eaabb4d6dfa9542
     resource 0x7f0301b8 attr/drawerLayoutCornerSize	033fff22cc0f5679
@@ -547,10 +547,10 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0301c9 attr/endIconContentDescription	9f369419b38acc30
     resource 0x7f0301ca attr/endIconDrawable	7eaabb4d6dfa9542
     resource 0x7f0301cb attr/endIconMinSize	033fff22cc0f5679
-    resource 0x7f0301cc attr/endIconMode	216fb29c8e89808f
-    resource 0x7f0301cd attr/endIconScaleType	95f7b98d9cbc3f90
+    resource 0x7f0301cc attr/endIconMode	ec5138c89be423c7
+    resource 0x7f0301cd attr/endIconScaleType	7b2a1422c4d49a26
     resource 0x7f0301ce attr/endIconTint	2f4e80d52062d7fc
-    resource 0x7f0301cf attr/endIconTintMode	d2cf6b698452a419
+    resource 0x7f0301cf attr/endIconTintMode	625d409b176a2eb1
     resource 0x7f0301d0 attr/endInsetScrimEnabled	586d2b6226d927e5
     resource 0x7f0301d1 attr/endSiblingViewId	7eaabb4d6dfa9542
     resource 0x7f0301d2 attr/enforceMaterialTheme	586d2b6226d927e5
@@ -562,7 +562,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0301d8 attr/errorEnabled	586d2b6226d927e5
     resource 0x7f0301d9 attr/errorIconDrawable	7eaabb4d6dfa9542
     resource 0x7f0301da attr/errorIconTint	7eaabb4d6dfa9542
-    resource 0x7f0301db attr/errorIconTintMode	d2cf6b698452a419
+    resource 0x7f0301db attr/errorIconTintMode	625d409b176a2eb1
     resource 0x7f0301dc attr/errorShown	586d2b6226d927e5
     resource 0x7f0301dd attr/errorTextAppearance	7eaabb4d6dfa9542
     resource 0x7f0301de attr/errorTextColor	2f4e80d52062d7fc
@@ -580,7 +580,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0301ea attr/expandedMinWidth	033fff22cc0f5679
     resource 0x7f0301eb attr/expandedSubtitleTextAppearance	7eaabb4d6dfa9542
     resource 0x7f0301ec attr/expandedSubtitleTextColor	dea68bbcb1d0e967
-    resource 0x7f0301ed attr/expandedTitleGravity	83896f9a42796ca5
+    resource 0x7f0301ed attr/expandedTitleGravity	85149b72a9be2d1b
     resource 0x7f0301ee attr/expandedTitleMargin	033fff22cc0f5679
     resource 0x7f0301ef attr/expandedTitleMarginBottom	033fff22cc0f5679
     resource 0x7f0301f0 attr/expandedTitleMarginEnd	033fff22cc0f5679
@@ -591,7 +591,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0301f5 attr/expandedTitleTextColor	dea68bbcb1d0e967
     resource 0x7f0301f6 attr/expandedWidth	a8e560e23226f540
     resource 0x7f0301f7 attr/extendMotionSpec	7eaabb4d6dfa9542
-    resource 0x7f0301f8 attr/extendStrategy	442a1d70a6d81fd7
+    resource 0x7f0301f8 attr/extendStrategy	581a0129e708655f
     resource 0x7f0301f9 attr/extendedFloatingActionButtonLargeStyle	7eaabb4d6dfa9542
     resource 0x7f0301fa attr/extendedFloatingActionButtonMediumStyle	7eaabb4d6dfa9542
     resource 0x7f0301fb attr/extendedFloatingActionButtonPrimaryStyle	7eaabb4d6dfa9542
@@ -603,13 +603,13 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030201 attr/extraMultilineHeightEnabled	586d2b6226d927e5
     resource 0x7f030202 attr/fabAlignmentMode	30df683e1be0530b
     resource 0x7f030203 attr/fabAlignmentModeEndMargin	033fff22cc0f5679
-    resource 0x7f030204 attr/fabAnchorMode	7cd80a948d0fce5f
+    resource 0x7f030204 attr/fabAnchorMode	0fa48d80b416d441
     resource 0x7f030205 attr/fabAnimationMode	b2112916e16cc4be
     resource 0x7f030206 attr/fabCradleMargin	033fff22cc0f5679
     resource 0x7f030207 attr/fabCradleRoundedCornerRadius	033fff22cc0f5679
     resource 0x7f030208 attr/fabCradleVerticalOffset	033fff22cc0f5679
     resource 0x7f030209 attr/fabCustomSize	033fff22cc0f5679
-    resource 0x7f03020a attr/fabSize	c547637d52ce795a
+    resource 0x7f03020a attr/fabSize	391739dcc980bab2
     resource 0x7f03020b attr/fastScrollEnabled	586d2b6226d927e5
     resource 0x7f03020c attr/fastScrollHorizontalThumbDrawable	7eaabb4d6dfa9542
     resource 0x7f03020d attr/fastScrollHorizontalTrackDrawable	7eaabb4d6dfa9542
@@ -635,24 +635,24 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030221 attr/floatingToolbarStyle	7eaabb4d6dfa9542
     resource 0x7f030222 attr/floatingToolbarVibrantStyle	7eaabb4d6dfa9542
     resource 0x7f030223 attr/flow_firstHorizontalBias	2dc401bad1374883
-    resource 0x7f030224 attr/flow_firstHorizontalStyle	4151e1b7a5a88c12
+    resource 0x7f030224 attr/flow_firstHorizontalStyle	e848c85cf026df3a
     resource 0x7f030225 attr/flow_firstVerticalBias	2dc401bad1374883
-    resource 0x7f030226 attr/flow_firstVerticalStyle	4151e1b7a5a88c12
-    resource 0x7f030227 attr/flow_horizontalAlign	c4fd2517af787766
+    resource 0x7f030226 attr/flow_firstVerticalStyle	e848c85cf026df3a
+    resource 0x7f030227 attr/flow_horizontalAlign	2b21a0140ea8b632
     resource 0x7f030228 attr/flow_horizontalBias	2dc401bad1374883
     resource 0x7f030229 attr/flow_horizontalGap	033fff22cc0f5679
-    resource 0x7f03022a attr/flow_horizontalStyle	4151e1b7a5a88c12
+    resource 0x7f03022a attr/flow_horizontalStyle	e848c85cf026df3a
     resource 0x7f03022b attr/flow_lastHorizontalBias	2dc401bad1374883
-    resource 0x7f03022c attr/flow_lastHorizontalStyle	4151e1b7a5a88c12
+    resource 0x7f03022c attr/flow_lastHorizontalStyle	e848c85cf026df3a
     resource 0x7f03022d attr/flow_lastVerticalBias	2dc401bad1374883
-    resource 0x7f03022e attr/flow_lastVerticalStyle	4151e1b7a5a88c12
+    resource 0x7f03022e attr/flow_lastVerticalStyle	e848c85cf026df3a
     resource 0x7f03022f attr/flow_maxElementsWrap	f9d7e7715829536f
     resource 0x7f030230 attr/flow_padding	033fff22cc0f5679
-    resource 0x7f030231 attr/flow_verticalAlign	3a91c7708852724a
+    resource 0x7f030231 attr/flow_verticalAlign	c474bb9410e3ba14
     resource 0x7f030232 attr/flow_verticalBias	2dc401bad1374883
     resource 0x7f030233 attr/flow_verticalGap	033fff22cc0f5679
-    resource 0x7f030234 attr/flow_verticalStyle	4151e1b7a5a88c12
-    resource 0x7f030235 attr/flow_wrapMode	c1a2c42c1838eaa2
+    resource 0x7f030234 attr/flow_verticalStyle	e848c85cf026df3a
+    resource 0x7f030235 attr/flow_wrapMode	1ce4b52a10c18a44
     resource 0x7f030236 attr/focusRingsEnabled	586d2b6226d927e5
     resource 0x7f030237 attr/focusRingsInnerStrokeColor	2f4e80d52062d7fc
     resource 0x7f030238 attr/focusRingsInnerStrokeInset	033fff22cc0f5679
@@ -667,12 +667,12 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030241 attr/fontProviderAuthority	9f369419b38acc30
     resource 0x7f030242 attr/fontProviderCerts	7eaabb4d6dfa9542
     resource 0x7f030243 attr/fontProviderFallbackQuery	9f369419b38acc30
-    resource 0x7f030244 attr/fontProviderFetchStrategy	8fa3dd638c662364
+    resource 0x7f030244 attr/fontProviderFetchStrategy	2f21e60aa915261e
     resource 0x7f030245 attr/fontProviderFetchTimeout	403d52a22e3fc484
     resource 0x7f030246 attr/fontProviderPackage	9f369419b38acc30
     resource 0x7f030247 attr/fontProviderQuery	9f369419b38acc30
     resource 0x7f030248 attr/fontProviderSystemFontFamily	9f369419b38acc30
-    resource 0x7f030249 attr/fontStyle	11f12582e3a48e08
+    resource 0x7f030249 attr/fontStyle	0f0ca3e35970682c
     resource 0x7f03024a attr/fontVariationSettings	9f369419b38acc30
     resource 0x7f03024b attr/fontWeight	f9d7e7715829536f
     resource 0x7f03024c attr/forceApplySystemWindowInsetTop	586d2b6226d927e5
@@ -704,7 +704,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030266 attr/helperTextEnabled	586d2b6226d927e5
     resource 0x7f030267 attr/helperTextTextAppearance	7eaabb4d6dfa9542
     resource 0x7f030268 attr/helperTextTextColor	2f4e80d52062d7fc
-    resource 0x7f030269 attr/hideAnimationBehavior	d9a0c5c11c9720c1
+    resource 0x7f030269 attr/hideAnimationBehavior	af2d0ceb2557c541
     resource 0x7f03026a attr/hideMotionSpec	7eaabb4d6dfa9542
     resource 0x7f03026b attr/hideNavigationIcon	586d2b6226d927e5
     resource 0x7f03026c attr/hideOnContentScroll	586d2b6226d927e5
@@ -724,13 +724,13 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03027a attr/hoveredFocusedTranslationZ	033fff22cc0f5679
     resource 0x7f03027b attr/icon	7eaabb4d6dfa9542
     resource 0x7f03027c attr/iconEndPadding	033fff22cc0f5679
-    resource 0x7f03027d attr/iconGravity	05f8baf7ee974339
+    resource 0x7f03027d attr/iconGravity	ec9dafcddd8e6917
     resource 0x7f03027e attr/iconLabelHorizontalSpacing	033fff22cc0f5679
     resource 0x7f03027f attr/iconPadding	033fff22cc0f5679
     resource 0x7f030280 attr/iconSize	033fff22cc0f5679
     resource 0x7f030281 attr/iconStartPadding	033fff22cc0f5679
     resource 0x7f030282 attr/iconTint	2f4e80d52062d7fc
-    resource 0x7f030283 attr/iconTintMode	7964466b597ac73e
+    resource 0x7f030283 attr/iconTintMode	a80ac410f084ee56
     resource 0x7f030284 attr/iconifiedByDefault	586d2b6226d927e5
     resource 0x7f030285 attr/ifTagNotSet	7eaabb4d6dfa9542
     resource 0x7f030286 attr/ifTagSet	7eaabb4d6dfa9542
@@ -746,7 +746,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030290 attr/indeterminateTrackVisible	586d2b6226d927e5
     resource 0x7f030291 attr/indicatorColor	dea68bbcb1d0e967
     resource 0x7f030292 attr/indicatorDirectionCircular	2d9351cd9d3c4f7f
-    resource 0x7f030293 attr/indicatorDirectionLinear	a74872230fb9e4e6
+    resource 0x7f030293 attr/indicatorDirectionLinear	e0b748ac0ee40856
     resource 0x7f030294 attr/indicatorInset	033fff22cc0f5679
     resource 0x7f030295 attr/indicatorSize	033fff22cc0f5679
     resource 0x7f030296 attr/indicatorTrackGapSize	033fff22cc0f5679
@@ -760,10 +760,10 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03029e attr/itemActiveIndicatorStyle	7eaabb4d6dfa9542
     resource 0x7f03029f attr/itemBackground	7eaabb4d6dfa9542
     resource 0x7f0302a0 attr/itemFillColor	2f4e80d52062d7fc
-    resource 0x7f0302a1 attr/itemGravity	da2dd821b4ceaef7
+    resource 0x7f0302a1 attr/itemGravity	042f26b13fe3f053
     resource 0x7f0302a2 attr/itemHorizontalPadding	033fff22cc0f5679
     resource 0x7f0302a3 attr/itemHorizontalTranslationEnabled	586d2b6226d927e5
-    resource 0x7f0302a4 attr/itemIconGravity	a5c90de2d3a017ea
+    resource 0x7f0302a4 attr/itemIconGravity	ee1d6e49016cc872
     resource 0x7f0302a5 attr/itemIconPadding	033fff22cc0f5679
     resource 0x7f0302a6 attr/itemIconSize	033fff22cc0f5679
     resource 0x7f0302a7 attr/itemIconTint	2f4e80d52062d7fc
@@ -789,27 +789,27 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0302bb attr/itemTextAppearanceInactive	7eaabb4d6dfa9542
     resource 0x7f0302bc attr/itemTextColor	2f4e80d52062d7fc
     resource 0x7f0302bd attr/itemVerticalPadding	033fff22cc0f5679
-    resource 0x7f0302be attr/keyPositionType	122db73104de10d2
+    resource 0x7f0302be attr/keyPositionType	64346d686511fd1c
     resource 0x7f0302bf attr/keyboardIcon	7eaabb4d6dfa9542
     resource 0x7f0302c0 attr/keylines	7eaabb4d6dfa9542
     resource 0x7f0302c1 attr/lStar	2dc401bad1374883
-    resource 0x7f0302c2 attr/labelBehavior	ee9bc94cc3664136
+    resource 0x7f0302c2 attr/labelBehavior	c09049319a854c84
     resource 0x7f0302c3 attr/labelFontScalingEnabled	586d2b6226d927e5
     resource 0x7f0302c4 attr/labelMaxLines	f9d7e7715829536f
     resource 0x7f0302c5 attr/labelStyle	7eaabb4d6dfa9542
     resource 0x7f0302c6 attr/labelTextAppearance	7eaabb4d6dfa9542
-    resource 0x7f0302c7 attr/labelVisibilityMode	8b33ab8c2f7b101a
+    resource 0x7f0302c7 attr/labelVisibilityMode	5d7acd9566be5ab6
     resource 0x7f0302c8 attr/largeFontVerticalOffsetAdjustment	033fff22cc0f5679
     resource 0x7f0302c9 attr/lastBaselineToBottomHeight	033fff22cc0f5679
     resource 0x7f0302ca attr/lastItemDecorated	586d2b6226d927e5
     resource 0x7f0302cb attr/layout	7eaabb4d6dfa9542
     resource 0x7f0302cc attr/layoutDescription	7eaabb4d6dfa9542
-    resource 0x7f0302cd attr/layoutDuringTransition	d4ced883c2919f28
+    resource 0x7f0302cd attr/layoutDuringTransition	16e08a2da26fa954
     resource 0x7f0302ce attr/layoutManager	9f369419b38acc30
     resource 0x7f0302cf attr/layout_anchor	7eaabb4d6dfa9542
-    resource 0x7f0302d0 attr/layout_anchorGravity	73af0a11d32f99d5
+    resource 0x7f0302d0 attr/layout_anchorGravity	ef0bfaab2b94831b
     resource 0x7f0302d1 attr/layout_behavior	9f369419b38acc30
-    resource 0x7f0302d2 attr/layout_collapseMode	d13290c95a1f541b
+    resource 0x7f0302d2 attr/layout_collapseMode	90edefdb9c05aa47
     resource 0x7f0302d3 attr/layout_collapseParallaxMultiplier	2dc401bad1374883
     resource 0x7f0302d4 attr/layout_constrainedHeight	586d2b6226d927e5
     resource 0x7f0302d5 attr/layout_constrainedWidth	586d2b6226d927e5
@@ -829,13 +829,13 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0302e3 attr/layout_constraintGuide_begin	033fff22cc0f5679
     resource 0x7f0302e4 attr/layout_constraintGuide_end	033fff22cc0f5679
     resource 0x7f0302e5 attr/layout_constraintGuide_percent	2dc401bad1374883
-    resource 0x7f0302e6 attr/layout_constraintHeight	604de9bc36222029
-    resource 0x7f0302e7 attr/layout_constraintHeight_default	0ec21bcaf0527552
+    resource 0x7f0302e6 attr/layout_constraintHeight	1d20aaee1b733ac5
+    resource 0x7f0302e7 attr/layout_constraintHeight_default	a650d28b2d1dfdba
     resource 0x7f0302e8 attr/layout_constraintHeight_max	235d302d64293d49
     resource 0x7f0302e9 attr/layout_constraintHeight_min	235d302d64293d49
     resource 0x7f0302ea attr/layout_constraintHeight_percent	2dc401bad1374883
     resource 0x7f0302eb attr/layout_constraintHorizontal_bias	2dc401bad1374883
-    resource 0x7f0302ec attr/layout_constraintHorizontal_chainStyle	4151e1b7a5a88c12
+    resource 0x7f0302ec attr/layout_constraintHorizontal_chainStyle	e848c85cf026df3a
     resource 0x7f0302ed attr/layout_constraintHorizontal_weight	2dc401bad1374883
     resource 0x7f0302ee attr/layout_constraintLeft_creator	f9d7e7715829536f
     resource 0x7f0302ef attr/layout_constraintLeft_toLeftOf	7b8d9886bbfc9fbc
@@ -850,14 +850,14 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0302f8 attr/layout_constraintTop_toBottomOf	7b8d9886bbfc9fbc
     resource 0x7f0302f9 attr/layout_constraintTop_toTopOf	7b8d9886bbfc9fbc
     resource 0x7f0302fa attr/layout_constraintVertical_bias	2dc401bad1374883
-    resource 0x7f0302fb attr/layout_constraintVertical_chainStyle	4151e1b7a5a88c12
+    resource 0x7f0302fb attr/layout_constraintVertical_chainStyle	e848c85cf026df3a
     resource 0x7f0302fc attr/layout_constraintVertical_weight	2dc401bad1374883
-    resource 0x7f0302fd attr/layout_constraintWidth	604de9bc36222029
-    resource 0x7f0302fe attr/layout_constraintWidth_default	0ec21bcaf0527552
+    resource 0x7f0302fd attr/layout_constraintWidth	1d20aaee1b733ac5
+    resource 0x7f0302fe attr/layout_constraintWidth_default	a650d28b2d1dfdba
     resource 0x7f0302ff attr/layout_constraintWidth_max	235d302d64293d49
     resource 0x7f030300 attr/layout_constraintWidth_min	235d302d64293d49
     resource 0x7f030301 attr/layout_constraintWidth_percent	2dc401bad1374883
-    resource 0x7f030302 attr/layout_dodgeInsetEdges	996752dfdb06bc51
+    resource 0x7f030302 attr/layout_dodgeInsetEdges	fda57d603dc9dc53
     resource 0x7f030303 attr/layout_editor_absoluteX	033fff22cc0f5679
     resource 0x7f030304 attr/layout_editor_absoluteY	033fff22cc0f5679
     resource 0x7f030305 attr/layout_goneMarginBaseline	033fff22cc0f5679
@@ -867,16 +867,16 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030309 attr/layout_goneMarginRight	033fff22cc0f5679
     resource 0x7f03030a attr/layout_goneMarginStart	033fff22cc0f5679
     resource 0x7f03030b attr/layout_goneMarginTop	033fff22cc0f5679
-    resource 0x7f03030c attr/layout_insetEdge	7d9d4db0defd55c8
+    resource 0x7f03030c attr/layout_insetEdge	6ec1931798354f8c
     resource 0x7f03030d attr/layout_keyline	f9d7e7715829536f
     resource 0x7f03030e attr/layout_marginBaseline	033fff22cc0f5679
-    resource 0x7f03030f attr/layout_optimizationLevel	964c1767cd41566c
+    resource 0x7f03030f attr/layout_optimizationLevel	a5d0c3ef2eb1cb82
     resource 0x7f030310 attr/layout_overflowIcon	a99f26a933ca663f
     resource 0x7f030311 attr/layout_overflowText	a99f26a933ca663f
-    resource 0x7f030312 attr/layout_scrollEffect	d275177e50789c85
-    resource 0x7f030313 attr/layout_scrollFlags	0d9186722c8b1281
+    resource 0x7f030312 attr/layout_scrollEffect	1e51811e618fba41
+    resource 0x7f030313 attr/layout_scrollFlags	f0d841d1d60f735d
     resource 0x7f030314 attr/layout_scrollInterpolator	7eaabb4d6dfa9542
-    resource 0x7f030315 attr/layout_wrapBehaviorInParent	174047177a6c540f
+    resource 0x7f030315 attr/layout_wrapBehaviorInParent	b7745460ae293f5f
     resource 0x7f030316 attr/liftOnScroll	586d2b6226d927e5
     resource 0x7f030317 attr/liftOnScrollColor	2f4e80d52062d7fc
     resource 0x7f030318 attr/liftOnScrollTargetViewId	7eaabb4d6dfa9542
@@ -915,7 +915,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030339 attr/logo	7eaabb4d6dfa9542
     resource 0x7f03033a attr/logoAdjustViewBounds	586d2b6226d927e5
     resource 0x7f03033b attr/logoDescription	9f369419b38acc30
-    resource 0x7f03033c attr/logoScaleType	63027fad632f06f4
+    resource 0x7f03033c attr/logoScaleType	41de01f2e5f77b08
     resource 0x7f03033d attr/marginBottomSystemWindowInsets	586d2b6226d927e5
     resource 0x7f03033e attr/marginHorizontal	033fff22cc0f5679
     resource 0x7f03033f attr/marginLeftSystemWindowInsets	586d2b6226d927e5
@@ -996,7 +996,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03038a attr/measureWithLargestChild	586d2b6226d927e5
     resource 0x7f03038b attr/menu	7eaabb4d6dfa9542
     resource 0x7f03038c attr/menuAlignmentMode	a7eacb298fde6e65
-    resource 0x7f03038d attr/menuGravity	7966f6db6f5c4f71
+    resource 0x7f03038d attr/menuGravity	df5160d7d35941a3
     resource 0x7f03038e attr/methodName	9f369419b38acc30
     resource 0x7f03038f attr/minChildWidth	033fff22cc0f5679
     resource 0x7f030390 attr/minHeight	033fff22cc0f5679
@@ -1010,7 +1010,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030398 attr/mock_labelColor	2f4e80d52062d7fc
     resource 0x7f030399 attr/mock_showDiagonals	586d2b6226d927e5
     resource 0x7f03039a attr/mock_showLabel	586d2b6226d927e5
-    resource 0x7f03039b attr/motionDebug	83be8749358ec100
+    resource 0x7f03039b attr/motionDebug	a574baf9f96b41be
     resource 0x7f03039c attr/motionDurationExtraLong1	f9d7e7715829536f
     resource 0x7f03039d attr/motionDurationExtraLong2	f9d7e7715829536f
     resource 0x7f03039e attr/motionDurationExtraLong3	f9d7e7715829536f
@@ -1041,14 +1041,14 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0303b7 attr/motionEasingStandardInterpolator	7eaabb4d6dfa9542
     resource 0x7f0303b8 attr/motionEffect_alpha	2dc401bad1374883
     resource 0x7f0303b9 attr/motionEffect_end	f9d7e7715829536f
-    resource 0x7f0303ba attr/motionEffect_move	f7404e8bdfb2cf9b
+    resource 0x7f0303ba attr/motionEffect_move	54a6bf4fb9f256d7
     resource 0x7f0303bb attr/motionEffect_start	f9d7e7715829536f
     resource 0x7f0303bc attr/motionEffect_strict	586d2b6226d927e5
     resource 0x7f0303bd attr/motionEffect_translationX	033fff22cc0f5679
     resource 0x7f0303be attr/motionEffect_translationY	033fff22cc0f5679
     resource 0x7f0303bf attr/motionEffect_viewTransition	7eaabb4d6dfa9542
-    resource 0x7f0303c0 attr/motionInterpolator	7d93d8299bfd744e
-    resource 0x7f0303c1 attr/motionPath	effedb8d65b2f6ef
+    resource 0x7f0303c0 attr/motionInterpolator	189ae64e78b42a36
+    resource 0x7f0303c1 attr/motionPath	d00634b65e4631a5
     resource 0x7f0303c2 attr/motionPathRotate	2dc401bad1374883
     resource 0x7f0303c3 attr/motionProgress	2dc401bad1374883
     resource 0x7f0303c4 attr/motionSpringDefaultEffects	7eaabb4d6dfa9542
@@ -1066,28 +1066,28 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0303d0 attr/navigationContentDescription	9f369419b38acc30
     resource 0x7f0303d1 attr/navigationIcon	7eaabb4d6dfa9542
     resource 0x7f0303d2 attr/navigationIconTint	2f4e80d52062d7fc
-    resource 0x7f0303d3 attr/navigationMode	08892bdfc74bb405
+    resource 0x7f0303d3 attr/navigationMode	0867277da5a5d189
     resource 0x7f0303d4 attr/navigationRailStyle	7eaabb4d6dfa9542
     resource 0x7f0303d5 attr/navigationViewStyle	7eaabb4d6dfa9542
-    resource 0x7f0303d6 attr/nestedScrollFlags	d45803620112b67b
+    resource 0x7f0303d6 attr/nestedScrollFlags	15f1c57689a198c3
     resource 0x7f0303d7 attr/nestedScrollViewStyle	7eaabb4d6dfa9542
     resource 0x7f0303d8 attr/nestedScrollable	586d2b6226d927e5
     resource 0x7f0303d9 attr/number	f9d7e7715829536f
-    resource 0x7f0303da attr/numericModifiers	34fd60344fea7436
+    resource 0x7f0303da attr/numericModifiers	026dbd8d90c460ae
     resource 0x7f0303db attr/offsetAlignmentMode	07c9cdfcfd48900e
     resource 0x7f0303dc attr/onCross	9f369419b38acc30
     resource 0x7f0303dd attr/onHide	586d2b6226d927e5
     resource 0x7f0303de attr/onNegativeCross	9f369419b38acc30
     resource 0x7f0303df attr/onPositiveCross	9f369419b38acc30
     resource 0x7f0303e0 attr/onShow	586d2b6226d927e5
-    resource 0x7f0303e1 attr/onStateTransition	267d6d13e1267e04
-    resource 0x7f0303e2 attr/onTouchUp	77d8194a9b2387b4
+    resource 0x7f0303e1 attr/onStateTransition	2fc8423eba7b0334
+    resource 0x7f0303e2 attr/onTouchUp	322975d8418c325e
     resource 0x7f0303e3 attr/opticalCenterEnabled	586d2b6226d927e5
     resource 0x7f0303e4 attr/overflowButtonIcon	a99f26a933ca663f
     resource 0x7f0303e5 attr/overflowLinearLayoutOverflowButtonStyle	7eaabb4d6dfa9542
     resource 0x7f0303e6 attr/overflowLinearLayoutPopupMenuStyle	7eaabb4d6dfa9542
     resource 0x7f0303e7 attr/overflowLinearLayoutStyle	7eaabb4d6dfa9542
-    resource 0x7f0303e8 attr/overflowMode	f8873af0719609cd
+    resource 0x7f0303e8 attr/overflowMode	f158004a9b4edca1
     resource 0x7f0303e9 attr/overlapAnchor	586d2b6226d927e5
     resource 0x7f0303ea attr/overlay	586d2b6226d927e5
     resource 0x7f0303eb attr/paddingBottomNoButtons	033fff22cc0f5679
@@ -1106,8 +1106,8 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0303f8 attr/passwordToggleDrawable	7eaabb4d6dfa9542
     resource 0x7f0303f9 attr/passwordToggleEnabled	586d2b6226d927e5
     resource 0x7f0303fa attr/passwordToggleTint	2f4e80d52062d7fc
-    resource 0x7f0303fb attr/passwordToggleTintMode	d2cf6b698452a419
-    resource 0x7f0303fc attr/pathMotionArc	1d4619c1e8a8d21d
+    resource 0x7f0303fb attr/passwordToggleTintMode	625d409b176a2eb1
+    resource 0x7f0303fc attr/pathMotionArc	35e26f4e357436ed
     resource 0x7f0303fd attr/path_percent	2dc401bad1374883
     resource 0x7f0303fe attr/percentHeight	2dc401bad1374883
     resource 0x7f0303ff attr/percentWidth	2dc401bad1374883
@@ -1118,7 +1118,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030404 attr/placeholderText	9f369419b38acc30
     resource 0x7f030405 attr/placeholderTextAppearance	7eaabb4d6dfa9542
     resource 0x7f030406 attr/placeholderTextColor	2f4e80d52062d7fc
-    resource 0x7f030407 attr/placeholder_emptyVisibility	91bfee0f69238c55
+    resource 0x7f030407 attr/placeholder_emptyVisibility	ef7450da64029f45
     resource 0x7f030408 attr/polarRelativeTo	7eaabb4d6dfa9542
     resource 0x7f030409 attr/popupMenuBackground	7eaabb4d6dfa9542
     resource 0x7f03040a attr/popupMenuStyle	7eaabb4d6dfa9542
@@ -1129,10 +1129,10 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03040f attr/prefixTextColor	2f4e80d52062d7fc
     resource 0x7f030410 attr/preserveIconSpacing	586d2b6226d927e5
     resource 0x7f030411 attr/pressedTranslationZ	033fff22cc0f5679
-    resource 0x7f030412 attr/primaryActionSwipeMode	462842c3549892a9
+    resource 0x7f030412 attr/primaryActionSwipeMode	4481150248792c01
     resource 0x7f030413 attr/progressBarPadding	033fff22cc0f5679
     resource 0x7f030414 attr/progressBarStyle	7eaabb4d6dfa9542
-    resource 0x7f030415 attr/quantizeMotionInterpolator	34b6bfa8db1d4db6
+    resource 0x7f030415 attr/quantizeMotionInterpolator	d79d968edde3cca4
     resource 0x7f030416 attr/quantizeMotionPhase	2dc401bad1374883
     resource 0x7f030417 attr/quantizeMotionSteps	f9d7e7715829536f
     resource 0x7f030418 attr/queryBackground	7eaabb4d6dfa9542
@@ -1169,9 +1169,9 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030437 attr/searchPrefixText	9f369419b38acc30
     resource 0x7f030438 attr/searchViewStyle	7eaabb4d6dfa9542
     resource 0x7f030439 attr/secondaryIcon	7eaabb4d6dfa9542
-    resource 0x7f03043a attr/secondaryIconGravity	05f8baf7ee974339
+    resource 0x7f03043a attr/secondaryIconGravity	ec9dafcddd8e6917
     resource 0x7f03043b attr/secondaryIconTint	2f4e80d52062d7fc
-    resource 0x7f03043c attr/secondaryIconTintMode	d2cf6b698452a419
+    resource 0x7f03043c attr/secondaryIconTintMode	625d409b176a2eb1
     resource 0x7f03043d attr/seekBarStyle	7eaabb4d6dfa9542
     resource 0x7f03043e attr/selectableItemBackground	7eaabb4d6dfa9542
     resource 0x7f03043f attr/selectableItemBackgroundBorderless	7eaabb4d6dfa9542
@@ -1191,7 +1191,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03044d attr/shapeAppearanceMediumComponent	7eaabb4d6dfa9542
     resource 0x7f03044e attr/shapeAppearanceOverlay	7eaabb4d6dfa9542
     resource 0x7f03044f attr/shapeAppearanceSmallComponent	7eaabb4d6dfa9542
-    resource 0x7f030450 attr/shapeCornerFamily	2f097568c6f585d0
+    resource 0x7f030450 attr/shapeCornerFamily	55519a7024ac8150
     resource 0x7f030451 attr/shapeCornerSizeExtraExtraLarge	e49df45877c168e9
     resource 0x7f030452 attr/shapeCornerSizeExtraLarge	e49df45877c168e9
     resource 0x7f030453 attr/shapeCornerSizeExtraLargeIncreased	e49df45877c168e9
@@ -1202,10 +1202,10 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030458 attr/shapeCornerSizeSmall	e49df45877c168e9
     resource 0x7f030459 attr/shortcutMatchRequired	586d2b6226d927e5
     resource 0x7f03045a attr/shouldRemoveExpandedCorners	586d2b6226d927e5
-    resource 0x7f03045b attr/showAnimationBehavior	1cff1027bf74215a
-    resource 0x7f03045c attr/showAsAction	e096a18c3d7c5956
+    resource 0x7f03045b attr/showAnimationBehavior	101aa28a02ecc98e
+    resource 0x7f03045c attr/showAsAction	f32100061387a9a8
     resource 0x7f03045d attr/showDelay	f9d7e7715829536f
-    resource 0x7f03045e attr/showDividers	eae6f98b9efcd977
+    resource 0x7f03045e attr/showDividers	9c624abebe794bdf
     resource 0x7f03045f attr/showMarker	586d2b6226d927e5
     resource 0x7f030460 attr/showMotionSpec	7eaabb4d6dfa9542
     resource 0x7f030461 attr/showPaths	586d2b6226d927e5
@@ -1232,7 +1232,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030476 attr/spinnerDropDownItemStyle	7eaabb4d6dfa9542
     resource 0x7f030477 attr/spinnerStyle	7eaabb4d6dfa9542
     resource 0x7f030478 attr/splitTrack	586d2b6226d927e5
-    resource 0x7f030479 attr/springBoundary	2f19a5663c1eb67c
+    resource 0x7f030479 attr/springBoundary	470906c901d5480a
     resource 0x7f03047a attr/springDamping	2dc401bad1374883
     resource 0x7f03047b attr/springMass	2dc401bad1374883
     resource 0x7f03047c attr/springStiffness	2dc401bad1374883
@@ -1244,9 +1244,9 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030482 attr/startIconContentDescription	9f369419b38acc30
     resource 0x7f030483 attr/startIconDrawable	7eaabb4d6dfa9542
     resource 0x7f030484 attr/startIconMinSize	033fff22cc0f5679
-    resource 0x7f030485 attr/startIconScaleType	95f7b98d9cbc3f90
+    resource 0x7f030485 attr/startIconScaleType	7b2a1422c4d49a26
     resource 0x7f030486 attr/startIconTint	2f4e80d52062d7fc
-    resource 0x7f030487 attr/startIconTintMode	d2cf6b698452a419
+    resource 0x7f030487 attr/startIconTintMode	625d409b176a2eb1
     resource 0x7f030488 attr/startInsetScrimEnabled	586d2b6226d927e5
     resource 0x7f030489 attr/startSiblingViewId	7eaabb4d6dfa9542
     resource 0x7f03048a attr/stateLabels	9f369419b38acc30
@@ -1290,20 +1290,20 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0304b0 attr/switchTextAppearance	7eaabb4d6dfa9542
     resource 0x7f0304b1 attr/tabBackground	7eaabb4d6dfa9542
     resource 0x7f0304b2 attr/tabContentStart	033fff22cc0f5679
-    resource 0x7f0304b3 attr/tabGravity	7dfa706b277db5fd
+    resource 0x7f0304b3 attr/tabGravity	5fea6a428275c0b1
     resource 0x7f0304b4 attr/tabIconTint	2f4e80d52062d7fc
-    resource 0x7f0304b5 attr/tabIconTintMode	7964466b597ac73e
+    resource 0x7f0304b5 attr/tabIconTintMode	a80ac410f084ee56
     resource 0x7f0304b6 attr/tabIndicator	7eaabb4d6dfa9542
     resource 0x7f0304b7 attr/tabIndicatorAnimationDuration	f9d7e7715829536f
-    resource 0x7f0304b8 attr/tabIndicatorAnimationMode	840a8bd8d9982f5c
+    resource 0x7f0304b8 attr/tabIndicatorAnimationMode	806c4281ab6e759a
     resource 0x7f0304b9 attr/tabIndicatorColor	2f4e80d52062d7fc
     resource 0x7f0304ba attr/tabIndicatorFullWidth	586d2b6226d927e5
-    resource 0x7f0304bb attr/tabIndicatorGravity	8378bf4535ee4ce5
+    resource 0x7f0304bb attr/tabIndicatorGravity	d3cecd48e4eca707
     resource 0x7f0304bc attr/tabIndicatorHeight	033fff22cc0f5679
     resource 0x7f0304bd attr/tabInlineLabel	586d2b6226d927e5
     resource 0x7f0304be attr/tabMaxWidth	033fff22cc0f5679
     resource 0x7f0304bf attr/tabMinWidth	033fff22cc0f5679
-    resource 0x7f0304c0 attr/tabMode	405218e3f8742ef9
+    resource 0x7f0304c0 attr/tabMode	f7135fc615fe7ced
     resource 0x7f0304c1 attr/tabPadding	033fff22cc0f5679
     resource 0x7f0304c2 attr/tabPaddingBottom	033fff22cc0f5679
     resource 0x7f0304c3 attr/tabPaddingEnd	033fff22cc0f5679
@@ -1320,7 +1320,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f0304ce attr/targetId	7eaabb4d6dfa9542
     resource 0x7f0304cf attr/telltales_tailColor	2f4e80d52062d7fc
     resource 0x7f0304d0 attr/telltales_tailScale	2dc401bad1374883
-    resource 0x7f0304d1 attr/telltales_velocityMode	d3880aab00bfe890
+    resource 0x7f0304d1 attr/telltales_velocityMode	aa05a5d3c94d220c
     resource 0x7f0304d2 attr/textAllCaps	5e9cf9ea32e6bf42
     resource 0x7f0304d3 attr/textAppearanceBody1	7eaabb4d6dfa9542
     resource 0x7f0304d4 attr/textAppearanceBody2	7eaabb4d6dfa9542
@@ -1399,7 +1399,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03051d attr/textPanY	2dc401bad1374883
     resource 0x7f03051e attr/textStartPadding	033fff22cc0f5679
     resource 0x7f03051f attr/textureBlurFactor	f9d7e7715829536f
-    resource 0x7f030520 attr/textureEffect	9e117e38bc38200e
+    resource 0x7f030520 attr/textureEffect	78dec362e2e30460
     resource 0x7f030521 attr/textureHeight	033fff22cc0f5679
     resource 0x7f030522 attr/textureWidth	033fff22cc0f5679
     resource 0x7f030523 attr/theme	7eaabb4d6dfa9542
@@ -1410,13 +1410,13 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030528 attr/thumbIcon	7eaabb4d6dfa9542
     resource 0x7f030529 attr/thumbIconSize	033fff22cc0f5679
     resource 0x7f03052a attr/thumbIconTint	2f4e80d52062d7fc
-    resource 0x7f03052b attr/thumbIconTintMode	7964466b597ac73e
+    resource 0x7f03052b attr/thumbIconTintMode	a80ac410f084ee56
     resource 0x7f03052c attr/thumbRadius	033fff22cc0f5679
     resource 0x7f03052d attr/thumbStrokeColor	2f4e80d52062d7fc
     resource 0x7f03052e attr/thumbStrokeWidth	033fff22cc0f5679
     resource 0x7f03052f attr/thumbTextPadding	033fff22cc0f5679
     resource 0x7f030530 attr/thumbTint	2f4e80d52062d7fc
-    resource 0x7f030531 attr/thumbTintMode	7964466b597ac73e
+    resource 0x7f030531 attr/thumbTintMode	a80ac410f084ee56
     resource 0x7f030532 attr/thumbTrackGapSize	033fff22cc0f5679
     resource 0x7f030533 attr/thumbWidth	033fff22cc0f5679
     resource 0x7f030534 attr/tickColor	2f4e80d52062d7fc
@@ -1424,17 +1424,17 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030536 attr/tickColorInactive	2f4e80d52062d7fc
     resource 0x7f030537 attr/tickMark	7eaabb4d6dfa9542
     resource 0x7f030538 attr/tickMarkTint	2f4e80d52062d7fc
-    resource 0x7f030539 attr/tickMarkTintMode	7964466b597ac73e
+    resource 0x7f030539 attr/tickMarkTintMode	a80ac410f084ee56
     resource 0x7f03053a attr/tickRadiusActive	033fff22cc0f5679
     resource 0x7f03053b attr/tickRadiusInactive	033fff22cc0f5679
-    resource 0x7f03053c attr/tickVisibilityMode	520615d85d3caf3f
+    resource 0x7f03053c attr/tickVisibilityMode	d953ec0069addaf5
     resource 0x7f03053d attr/tickVisible	586d2b6226d927e5
     resource 0x7f03053e attr/tint	2f4e80d52062d7fc
-    resource 0x7f03053f attr/tintMode	7964466b597ac73e
+    resource 0x7f03053f attr/tintMode	a80ac410f084ee56
     resource 0x7f030540 attr/tintNavigationIcon	586d2b6226d927e5
     resource 0x7f030541 attr/title	9f369419b38acc30
     resource 0x7f030542 attr/titleCentered	586d2b6226d927e5
-    resource 0x7f030543 attr/titleCollapseMode	f33ce48be061bdb6
+    resource 0x7f030543 attr/titleCollapseMode	5a463d4f2270605c
     resource 0x7f030544 attr/titleEnabled	586d2b6226d927e5
     resource 0x7f030545 attr/titleMargin	033fff22cc0f5679
     resource 0x7f030546 attr/titleMarginBottom	033fff22cc0f5679
@@ -1446,7 +1446,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03054c attr/titlePositionInterpolator	7eaabb4d6dfa9542
     resource 0x7f03054d attr/titleTextAppearance	7eaabb4d6dfa9542
     resource 0x7f03054e attr/titleTextColor	2f4e80d52062d7fc
-    resource 0x7f03054f attr/titleTextEllipsize	6e2b110bf20649b9
+    resource 0x7f03054f attr/titleTextEllipsize	c244089a04f78123
     resource 0x7f030550 attr/titleTextStyle	7eaabb4d6dfa9542
     resource 0x7f030551 attr/toggleCheckedStateOnClick	586d2b6226d927e5
     resource 0x7f030552 attr/toolbarId	7eaabb4d6dfa9542
@@ -1461,7 +1461,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f03055b attr/tooltipText	9f369419b38acc30
     resource 0x7f03055c attr/topInsetScrimEnabled	586d2b6226d927e5
     resource 0x7f03055d attr/touchAnchorId	7eaabb4d6dfa9542
-    resource 0x7f03055e attr/touchAnchorSide	cbeecfcf7c07415a
+    resource 0x7f03055e attr/touchAnchorSide	f8b93c27330be246
     resource 0x7f03055f attr/touchRegionId	7eaabb4d6dfa9542
     resource 0x7f030560 attr/track	7eaabb4d6dfa9542
     resource 0x7f030561 attr/trackColor	2f4e80d52062d7fc
@@ -1471,7 +1471,7 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030565 attr/trackCornerSize	033fff22cc0f5679
     resource 0x7f030566 attr/trackDecoration	7eaabb4d6dfa9542
     resource 0x7f030567 attr/trackDecorationTint	2f4e80d52062d7fc
-    resource 0x7f030568 attr/trackDecorationTintMode	7964466b597ac73e
+    resource 0x7f030568 attr/trackDecorationTintMode	a80ac410f084ee56
     resource 0x7f030569 attr/trackHeight	033fff22cc0f5679
     resource 0x7f03056a attr/trackIconActiveColor	2f4e80d52062d7fc
     resource 0x7f03056b attr/trackIconActiveEnd	7eaabb4d6dfa9542
@@ -1486,11 +1486,11 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030574 attr/trackStopIndicatorSize	033fff22cc0f5679
     resource 0x7f030575 attr/trackThickness	033fff22cc0f5679
     resource 0x7f030576 attr/trackTint	2f4e80d52062d7fc
-    resource 0x7f030577 attr/trackTintMode	7964466b597ac73e
+    resource 0x7f030577 attr/trackTintMode	a80ac410f084ee56
     resource 0x7f030578 attr/transformPivotTarget	7eaabb4d6dfa9542
     resource 0x7f030579 attr/transitionDisable	586d2b6226d927e5
-    resource 0x7f03057a attr/transitionEasing	e14bc509d21c5b67
-    resource 0x7f03057b attr/transitionFlags	c8006b333e1931c3
+    resource 0x7f03057a attr/transitionEasing	dda066c4c8fe0e83
+    resource 0x7f03057b attr/transitionFlags	b792c607deab360b
     resource 0x7f03057c attr/transitionPathRotate	2dc401bad1374883
     resource 0x7f03057d attr/transitionShapeAppearance	7eaabb4d6dfa9542
     resource 0x7f03057e attr/triggerId	7eaabb4d6dfa9542
@@ -1505,11 +1505,11 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030587 attr/verticalOffset	033fff22cc0f5679
     resource 0x7f030588 attr/verticalOffsetWithText	033fff22cc0f5679
     resource 0x7f030589 attr/viewInflaterClass	9f369419b38acc30
-    resource 0x7f03058a attr/viewTransitionMode	c1748d5a10ccd381
+    resource 0x7f03058a attr/viewTransitionMode	aea9b9401da8a409
     resource 0x7f03058b attr/viewTransitionOnCross	7eaabb4d6dfa9542
     resource 0x7f03058c attr/viewTransitionOnNegativeCross	7eaabb4d6dfa9542
     resource 0x7f03058d attr/viewTransitionOnPositiveCross	7eaabb4d6dfa9542
-    resource 0x7f03058e attr/visibilityMode	e50ea879f07797c1
+    resource 0x7f03058e attr/visibilityMode	0d4863606358eda1
     resource 0x7f03058f attr/voiceIcon	7eaabb4d6dfa9542
     resource 0x7f030590 attr/warmth	2dc401bad1374883
     resource 0x7f030591 attr/waveAmplitude	033fff22cc0f5679
@@ -1519,9 +1519,9 @@ Package name=com.itechnika.hydroid.golden.libraries id=7f
     resource 0x7f030595 attr/waveOffset	daa1342227399a2b
     resource 0x7f030596 attr/wavePeriod	2dc401bad1374883
     resource 0x7f030597 attr/wavePhase	2dc401bad1374883
-    resource 0x7f030598 attr/waveShape	400104d819b1875f
+    resource 0x7f030598 attr/waveShape	d97c5fbf0f1886f3
     resource 0x7f030599 attr/waveSpeed	033fff22cc0f5679
-    resource 0x7f03059a attr/waveVariesBy	813b568819b85b8e
+    resource 0x7f03059a attr/waveVariesBy	287d3754693608be
     resource 0x7f03059b attr/wavelength	033fff22cc0f5679
     resource 0x7f03059c attr/wavelengthDeterminate	033fff22cc0f5679
     resource 0x7f03059d attr/wavelengthIndeterminate	033fff22cc0f5679
