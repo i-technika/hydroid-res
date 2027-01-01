@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The package of files whose names have what no identifier has: ../res has none, as the aapt2 of
+     Windows finds no file of such a name (scripts/golden/gen_aapt2_r.py). R is in a namespace here
+     that has the names of what the constants are made of, and the styleable is for the rest of it. -->
+<resources>
+    <attr name="own" format="string"/>
+    <declare-styleable name="Files">
+        <attr name="own"/>
+    </declare-styleable>
+</resources>

@@ -17,8 +17,10 @@ Components, and what the Android Gradle plugin makes of the two:
                                   hash of what aapt2 dumps of it, but for the line numbers. Of a
                                   tag of more than one line hydroid has the first (XmlTree.h), and
                                   this .apk file a later one.
+  golden/libraries/styleables.txt the lines of the styleables in the R.txt of the app, which a dump
+                                  has not: of each the ids of its attributes.
 
-Aapt2TableTest and XmlTreeTest merge the libraries and the app as the plugin does and compare.
+Aapt2TableTest, XmlTreeTest and ConstantsTest merge the libraries and the app as the plugin does and compare.
 
 Usage: python scripts/golden/gen_libraries.py
 Needs a JDK, network and an Android SDK, as the golden apps do, and build-tools BUILD_TOOLS.
@@ -72,15 +74,21 @@ def without_lines(tree: str) -> str:
     return re.sub(r" \(line=\d+\)$", "", tree, flags=re.M)
 
 
-def write_dumps(apk: Path) -> None:
-    """Writes table.tsv and trees.tsv, of what aapt2 dumps of `apk`."""
+def write_dumps(build: Path) -> None:
+    """Writes table.tsv and trees.tsv, of what aapt2 dumps of the .apk file in `build`, the folder
+    of what the plugin makes of the app, and styleables.txt, of the R.txt that aapt2 wrote with it."""
+    apk = build / "outputs" / "apk" / "debug" / "libraries-debug.apk"
+    symbols = (build / "intermediates" / "runtime_symbol_list" / "debug" / "processDebugResources"
+               / "R.txt").read_text(encoding="utf-8")
     tools, _ = sdk_tools("aapt2")
     aapt2 = tools / f"aapt2{EXE}"
     trees = trees_of(aapt2, apk, 8)
     for name, text in [
             ("table.tsv", digest(by_name(dump_of(aapt2, apk)))),
             ("trees.tsv", "".join(f"{path}\t{fnv1a(without_lines(tree))}\n"
-                                  for path, tree in trees.items()))]:
+                                  for path, tree in trees.items())),
+            ("styleables.txt", "".join(f"{line}\n" for line in symbols.splitlines()
+                                       if line.startswith("int[] styleable ")))]:
         out = MODULE / name
         with open(out, "w", encoding="utf-8", newline="\n") as file:
             file.write(f"# {HEADER} with build-tools {BUILD_TOOLS}. Do not edit by hand.\n")
@@ -112,7 +120,7 @@ def main() -> None:
 
     # From nothing, as a build after another can keep what is no longer there.
     gradle(":libraries:clean", ":libraries:assembleDebug")
-    write_dumps(MODULE / "build" / "outputs" / "apk" / "debug" / "libraries-debug.apk")
+    write_dumps(MODULE / "build")
 
 
 if __name__ == "__main__":
