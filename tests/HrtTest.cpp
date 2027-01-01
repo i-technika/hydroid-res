@@ -46,6 +46,7 @@ using detail::ImageHeader;
 using test::addThroughHrt;
 using test::frameworkTable;
 using test::HrtTable;
+using test::rehash;
 using test::TempDir;
 using test::writeBytes;
 
@@ -162,6 +163,7 @@ TEST(Hrt, GoldenTablesReadBackTheSame) {
   const std::pair<const char*, const char*> apps[] = {
       {HYDROID_TEST_RES_DIR, "com.itechnika.hydroid.golden"},
       {HYDROID_TABLE_RES_DIR, "com.itechnika.hydroid.table"},
+      {HYDROID_SPANS_RES_DIR, "com.itechnika.hydroid.spans"},
       {HYDROID_TREES_RES_DIR, "com.itechnika.hydroid.trees"},
       {HYDROID_LOCALECONFIG_RES_DIR, "com.itechnika.hydroid.localeconfig"},
       {HYDROID_NOLOCALE_RES_DIR, "com.itechnika.hydroid.nolocale"},
@@ -509,13 +511,6 @@ TEST(Hrt, RejectsWhatIsNoHrtFile) {
   EXPECT_EQ(whyNot(table, dir.path() / "short.hrt"), "not a .hrt file");
   EXPECT_EQ(whyNot(table, dir.path() / "other.hrt"), "not a .hrt file");
   EXPECT_FALSE(table.addHrt(dir.path() / "missing.hrt"));
-}
-
-// Sets the hash of `bytes` to that of what they are now.
-void rehash(std::string& bytes) {
-  const uint64_t hash =
-      detail::xxh64(bytes.data() + detail::kHashedFrom, bytes.size() - detail::kHashedFrom);
-  std::memcpy(bytes.data() + offsetof(ImageHeader, hash), &hash, sizeof hash);
 }
 
 template <typename T>

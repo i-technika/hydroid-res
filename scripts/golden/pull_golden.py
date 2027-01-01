@@ -6,9 +6,10 @@ Usage: python scripts/golden/pull_golden.py [--serial SERIAL] [--skip-run] [--ap
 Needs adb on PATH (or ANDROID_HOME set) and a debuggable build of the golden app.
 --app localeconfig dumps the app with a LocaleConfig into golden/localeconfig/data/ (#249),
 --app nolocale the app with no locales but the pseudo-locales into golden/nolocale/data/ (#252), and
---app trees the app of colors, fonts and plurals into golden/trees/data/ (#100).
+--app trees the app of colors, fonts and plurals into golden/trees/data/ (#100), and --app spans
+the app of texts with tags into golden/spans/data/ (#477).
 localeconfig needs an emulator whose AVD has hw.keyboard=no, which is checked first (#289). All
-four first wait for the device to have an mcc and mnc, which it has not just after it boots (#322).
+five first wait for the device to have an mcc and mnc, which it has not just after it boots (#322).
 """
 
 import argparse
@@ -31,6 +32,8 @@ APPS = {
                      {"golden": GOLDEN_PROJECT / "localeconfig" / "data"}),
     "nolocale": ("nolocale", "com.itechnika.hydroid.golden.nolocale",
                  {"golden": GOLDEN_PROJECT / "nolocale" / "data"}),
+    "spans": ("spans", "com.itechnika.hydroid.golden.spans",
+              {"golden": GOLDEN_PROJECT / "spans" / "data"}),
     "trees": ("trees", "com.itechnika.hydroid.golden.trees",
               {"golden": GOLDEN_PROJECT / "trees" / "data"}),
 }
@@ -158,7 +161,8 @@ def main() -> None:
             subprocess.run(adb + ["shell", "cmd", "locale", "set-app-locales", package, "--locales", "''"],
                            check=True)
         result = subprocess.run(
-            # StyleDumpTest, FontScaleDumpTest and TreeDumpTest call what is hidden from apps.
+            # StyleDumpTest, FontScaleDumpTest, SpanDumpTest and TreeDumpTest call what is hidden
+            # from apps.
             adb + ["shell", "am", "instrument", "-w", "--no-hidden-api-checks",
                    f"{package}.test/androidx.test.runner.AndroidJUnitRunner"],
             check=True, capture_output=True, text=True)

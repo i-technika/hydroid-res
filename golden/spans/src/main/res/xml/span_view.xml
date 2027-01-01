@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An element whose texts SpanDumpTest reads as a view does. -->
+<view xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:span_inline="&lt;b>plain&lt;/b>"
+    app:span_reference="@string/emoji"
+    app:span_plain="@string/alias" />

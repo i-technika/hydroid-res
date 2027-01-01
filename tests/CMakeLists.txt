@@ -5,6 +5,7 @@ add_executable(hydroid-res-tests
   Aapt2TableTest.cpp
   Aapt2ValueTest.cpp
   CAbiTest.cpp
+  CApiSpanTest.cpp
   CApiTest.cpp
   ColorStateListTest.cpp
   ComplexTest.cpp
@@ -17,6 +18,7 @@ add_executable(hydroid-res-tests
   GoldenLocaleConfigTest.cpp
   GoldenMatchTest.cpp
   GoldenNoLocaleTest.cpp
+  GoldenSpanTest.cpp
   GoldenStyleTest.cpp
   GoldenTreeTest.cpp
   HrtTest.cpp
@@ -66,6 +68,8 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_GOLDEN_LOCALECONFIG_GRADLE="${PROJECT_SOURCE_DIR}/golden/localeconfig/build.gradle.kts"
   HYDROID_GOLDEN_NOLOCALE_DIR="${PROJECT_SOURCE_DIR}/golden/nolocale/data"
   HYDROID_GOLDEN_NOLOCALE_GRADLE="${PROJECT_SOURCE_DIR}/golden/nolocale/build.gradle.kts"
+  HYDROID_GOLDEN_SPANS_DIR="${PROJECT_SOURCE_DIR}/golden/spans/data"
+  HYDROID_GOLDEN_SPANS_GRADLE="${PROJECT_SOURCE_DIR}/golden/spans/build.gradle.kts"
   HYDROID_GOLDEN_STYLES_DIR="${PROJECT_SOURCE_DIR}/golden/styles/data"
   HYDROID_GOLDEN_TREES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/data"
   HYDROID_GOLDEN_TREES_GRADLE="${PROJECT_SOURCE_DIR}/golden/trees/build.gradle.kts"
@@ -81,6 +85,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_PUBLIC_INCLUDE_DIRS="${public_include_dirs}"
   HYDROID_README="${PROJECT_SOURCE_DIR}/README.md"
   HYDROID_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+  HYDROID_SPANS_RES_DIR="${PROJECT_SOURCE_DIR}/golden/spans/src/main/res"
   HYDROID_TABLE_RES_DIR="${PROJECT_SOURCE_DIR}/golden/table/res"
   HYDROID_TEST_RES_DIR="${PROJECT_SOURCE_DIR}/golden/app/src/main/res"
   HYDROID_TREES_RES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/src/main/res"
