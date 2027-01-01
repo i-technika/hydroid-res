@@ -287,17 +287,25 @@ struct Place {
   size_t utf8 = 0;
 };
 
+// Sets `at`, a place in `text` between two characters, to the next, unless that is past `units`
+// UTF-16 units or `at` is the end. Whether it did. A .hrt file may have a text that is no UTF-8,
+// of which a character is a byte and all of 0x80 to 0xbf that follow, however many.
+bool nextCharacter(std::string_view text, size_t units, Place& at) {
+  if (at.utf8 >= text.size()) return false;
+  // A character of 4 bytes is past U+FFFF, and so two units.
+  const size_t more = static_cast<unsigned char>(text[at.utf8]) >= 0xf0 ? 2 : 1;
+  if (at.utf16 + more > units) return false;
+  at.utf16 += more;
+  do {
+    at.utf8++;
+  } while (at.utf8 < text.size() && (static_cast<unsigned char>(text[at.utf8]) & 0xc0) == 0x80);
+  return true;
+}
+
 // The place `units` UTF-16 units into `text`, or the last one before it that is between two
 // characters, or at the end of the text. It counts from `at`, which is not after it.
 Place placeAt(std::string_view text, size_t units, Place at = {}) {
-  while (at.utf8 < text.size()) {
-    // A character of 4 bytes is past U+FFFF, and so two units.
-    const size_t more = static_cast<unsigned char>(text[at.utf8]) >= 0xf0 ? 2 : 1;
-    if (at.utf16 + more > units) break;
-    at.utf16 += more;
-    do {
-      at.utf8++;
-    } while (at.utf8 < text.size() && (static_cast<unsigned char>(text[at.utf8]) & 0xc0) == 0x80);
+  while (nextCharacter(text, units, at)) {
   }
   return at;
 }
@@ -310,14 +318,16 @@ std::atomic<uint64_t> tableChanges{0};
 // they are, which is of the same bytes until a table changes: what is there after one went was put
 // there by adding to another.
 struct LastRead {
-  // The units between two of `places`. A text of no more bytes than that is counted through each
-  // time, and leaves here what is.
+  // A text of no more bytes than this is counted through each time, and leaves here what is.
   static constexpr size_t kStride = 256;
 
   const char* text = nullptr;
   uint64_t textChanges = 0;
-  size_t length = 0;          // up to its first NUL
-  std::vector<Place> places;  // that of each kStride-th unit, from 0
+  size_t length = 0;  // up to its first NUL
+  // The start of the text, each first place that is kStride bytes or more after the one before, and
+  // the end. By bytes, and not by units, so that from one on to any place before the next there are
+  // fewer bytes than that, also of a character of very many.
+  std::vector<Place> places;
 
   const char* tag = nullptr;
   uint64_t tagChanges = 0;
@@ -341,9 +351,12 @@ std::pair<Place, Place> placesOf(const char* string, uint32_t first, uint32_t en
     last.text = nullptr;
     last.places.clear();
     try {
-      for (Place at; at.utf8 < text.size();
-           at = placeAt(text, last.places.size() * LastRead::kStride, at)) {
-        last.places.push_back(at);
+      Place at;
+      last.places.push_back(at);
+      while (nextCharacter(text, SIZE_MAX, at)) {
+        if (at.utf8 - last.places.back().utf8 >= LastRead::kStride || at.utf8 == text.size()) {
+          last.places.push_back(at);
+        }
       }
     } catch (...) {
       return count();  // there is no memory for them
@@ -353,8 +366,10 @@ std::pair<Place, Place> placesOf(const char* string, uint32_t first, uint32_t en
     last.length = text.size();
   }
   const auto place = [&](uint32_t units) {
-    const size_t before = std::min(units / LastRead::kStride, last.places.size() - 1);
-    return placeAt({string, last.length}, units, last.places[before]);
+    // The last that is not after it, which there is, as the first is 0.
+    const auto after = std::upper_bound(last.places.begin(), last.places.end(), units,
+                                        [](uint32_t of, const Place& at) { return of < at.utf16; });
+    return placeAt({string, last.length}, units, *(after - 1));
   };
   const Place from = place(first);
   return {from, end > first ? place(end) : from};

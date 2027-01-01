@@ -4,6 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -12,6 +15,8 @@
 #include <vector>
 
 #include "TempDir.h"
+#include "core/Hash.h"
+#include "core/PackageImage.h"
 #include "hydroid/res/ResourceTable.h"
 
 namespace hydroid::res::test {
@@ -21,6 +26,13 @@ inline void writeBytes(const std::filesystem::path& file, std::string_view bytes
   out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   out.close();
   ASSERT_TRUE(out) << "cannot write " << file;
+}
+
+// Sets the hash of `bytes` to that of what they are now.
+inline void rehash(std::string& bytes) {
+  const uint64_t hash =
+      detail::xxh64(bytes.data() + detail::kHashedFrom, bytes.size() - detail::kHashedFrom);
+  std::memcpy(bytes.data() + offsetof(detail::ImageHeader, hash), &hash, sizeof hash);
 }
 
 // Writes `package` to a .hrt file in `dir`, and adds that to `table`, which must go before `dir`:

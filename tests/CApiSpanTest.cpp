@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -119,6 +120,80 @@ TEST(CApiSpan, ReadsManyTagsOfALongTextFast) {
                       }),
             5);
   EXPECT_EQ(failures, 0u);
+}
+
+// As many tags of a text that is no UTF-8, as a .hrt file may have: a character is a byte and all
+// of 0x80 to 0xbf that follow, so one may be all of the text. The places are those counted from the
+// start.
+TEST(CApiSpan, ReadsManyTagsOfATextThatIsNoUtf8Fast) {
+  constexpr size_t kBytes = 30000;
+  constexpr size_t kTagsEach = 6;
+  const TempDir dir;
+  writeApp(dir, {{"s", repeat(repeat("<b/>", kTagsEach - 1) + "<i>a</i>", kBytes)}});
+  ResourceTable table;
+  ASSERT_TRUE(table.addPackage(dir.path(), kPackage, kAppPackageId));
+  const std::string good(toHrt(table.packages().back()));
+  const size_t at = good.find(std::string(kBytes, 'a'));
+  ASSERT_NE(at, std::string::npos);
+
+  const std::vector<std::string> pieces = {"a",
+                                           "\u00e9",
+                                           "\ud55c",
+                                           "\U0001f600",
+                                           std::string(300, '\x80'),
+                                           "\xf0",
+                                           "\xff\x80",
+                                           "b" + std::string(1000, '\xbf'),
+                                           std::string(100, 'x'),
+                                           "\xf0" + std::string(256, '\x80'),
+                                           repeat("\xf0", 200)};
+  std::string mixed;
+  for (size_t i = 0; mixed.size() < kBytes; i++) mixed += pieces[i * i % 31 % pieces.size()];
+  mixed.resize(kBytes);
+  const std::vector<std::pair<const char*, std::string>> texts = {
+      {"one character", "a" + std::string(kBytes - 1, '\x80')},
+      {"one of two units", "\xf0" + std::string(kBytes - 1, '\x80')},
+      {"mixed", mixed}};
+  for (const auto& [what, text] : texts) {
+    SCOPED_TRACE(what);
+    // The last place between two characters that is not after each unit, in both units.
+    std::vector<std::pair<size_t, size_t>> places;
+    for (size_t i = 0; i < kBytes;) {
+      const std::pair<size_t, size_t> place(places.size(), i);
+      places.push_back(place);
+      if (static_cast<unsigned char>(text[i]) >= 0xf0) places.push_back(place);
+      do i++;
+      while (i < kBytes && (static_cast<unsigned char>(text[i]) & 0xc0) == 0x80);
+    }
+    places.emplace_back(places.size(), kBytes);
+    const auto placeOf = [&](size_t units) { return places[std::min(units, places.size() - 1)]; };
+
+    std::string bytes = good;
+    bytes.replace(at, kBytes, text);
+    test::rehash(bytes);
+    const TempDir hrt;
+    const std::filesystem::path file = hrt.path() / "app.hrt";
+    ASSERT_NO_FATAL_FAILURE(test::writeBytes(file, bytes));
+    const Table read(hydroid_res_table_create());
+    ASSERT_EQ(hydroid_res_table_add_hrt(read.get(), file.u8string().c_str()), 1)
+        << hydroid_res_table_error(read.get());
+    const hydroid_res_value value = stringOf(read, "s");
+    ASSERT_EQ(std::string_view(value.string, value.string_length), text);
+    ASSERT_EQ(hydroid_res_value_span_count(&value), kBytes * kTagsEach);
+    size_t failures = 0;
+    EXPECT_LT(secondsOf(what,
+                        [&] {
+                          for (size_t i = 0; i < kBytes * kTagsEach; i++) {
+                            const size_t unit = i / kTagsEach;
+                            const auto [start16, start8] = placeOf(unit);
+                            const auto [end16, end8] =
+                                placeOf(i % kTagsEach == kTagsEach - 1 ? unit + 1 : unit);
+                            if (!isAt(value, i, start16, end16, start8, end8)) failures++;
+                          }
+                        }),
+              5);
+    EXPECT_EQ(failures, 0u);
+  }
 }
 
 // A tag as long as aapt2 takes one is nearly all attributes, where its value has ';' and '='.

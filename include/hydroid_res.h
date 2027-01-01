@@ -313,7 +313,7 @@ typedef struct hydroid_res_value {
  *
  * To read all the tags of a text, in any order, and the attributes of each in theirs, takes as long
  * as the text and the tags are, not the one times the other. For that each thread keeps the places
- * of some characters of the long text it read last, one of each 256 UTF-16 units. To go back and
+ * of some characters of the long text it read last, one in each 256 bytes or so. To go back and
  * forth between two long texts counts through them again each time: read all the tags of one, and
  * then those of the other. To draw a text again and again, keep what was read. */
 
