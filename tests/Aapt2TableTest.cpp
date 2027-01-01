@@ -11,6 +11,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -181,6 +182,10 @@ TEST(Aapt2Table, FrameworkDumpsLikeAapt2) {
 // does not look at: VersionCollapser leaves out each that another of a higher version up to it is
 // always taken over, and then the versions up to it.
 std::string collapsed(const std::string& body, int minSdk) {
+  // Not every configuration is printed as a folder names it, as es-r419, but those of the resources
+  // that have one of a version are.
+  static const std::regex version("(^|\\n)      \\(([^)\\n]*-)?v[0-9.]+\\)");
+  if (!std::regex_search(body, version)) return body;
   struct Dumped {
     Config config;
     std::string value;
