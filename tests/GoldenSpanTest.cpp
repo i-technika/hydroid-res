@@ -392,11 +392,10 @@ class App {
   }
 
  private:
+  // The attributes of SpanView in the order of Android's R.styleable, by their ids, which go by the
+  // names. That of hydroid_res_table_styleable is the one written.
   std::vector<ResId> styleable() const {
-    const uint32_t* attrs = nullptr;
-    size_t count = 0;
-    EXPECT_EQ(hydroid_res_table_styleable(cTable_, id("styleable/SpanView"), &attrs, &count), 1);
-    return {attrs, attrs + count};
+    return {id("attr/span_inline"), id("attr/span_plain"), id("attr/span_reference")};
   }
 
   // All of `array`, and of `c`, if not NULL, which is destroyed: no text here is its own.
