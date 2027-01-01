@@ -78,6 +78,11 @@ check "$work/derived-test/$app"
 again() {
   xcode test "${any[@]}"
 }
+# Once as it is, as the first build of another destination makes everything.
+again || {
+  tail -60 "$work/test.log"
+  fail "The app does not build again"
+}
 rm -r "$project/res/raw"
 mkdir "$project/res/values-land"
 echo '<resources><string name="hello">Wide</string></resources>' >"$project/res/values-land/values.xml"

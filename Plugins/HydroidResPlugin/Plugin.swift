@@ -7,7 +7,7 @@ import PackagePlugin
 struct HydroidResPlugin: BuildToolPlugin {
   /// For a target of a package, whose settings are in the folder of the target.
   func createBuildCommands(context: PluginContext, target: Target) throws -> [Command] {
-    let settings = try read(of: target.name, in: target.directory)
+    let settings = try Settings(of: target.name, in: url(target.directory))
     let tool = try context.tool(named: "hydroid-res-build").path
     return [command(settings, for: target.name, by: tool, in: context.pluginWorkDirectory)]
   }
@@ -40,20 +40,7 @@ struct HydroidResPlugin: BuildToolPlugin {
     return ([source.path] + paths).map { Path($0) }
   }
 
-  /// Those of `target`, in `folder`.
-  private func read(of target: String, in folder: Path) throws -> Settings {
-    do {
-      return try Settings(of: target, in: URL(fileURLWithPath: folder.string, isDirectory: true))
-    } catch {
-      throw told("\(error)")
-    }
-  }
-
-  /// An error that is to end the plugin, which Xcode shows as an issue too.
-  private func told(_ problem: String) -> Settings.Problem {
-    Diagnostics.error(problem)
-    return Settings.Problem(problem)
-  }
+  private func url(_ path: Path) -> URL { URL(fileURLWithPath: path.string, isDirectory: true) }
 }
 
 #if canImport(XcodeProjectPlugin)
@@ -62,13 +49,13 @@ struct HydroidResPlugin: BuildToolPlugin {
   extension HydroidResPlugin: XcodeBuildToolPlugin {
     /// For a target of an Xcode project, whose settings are beside the project.
     func createBuildCommands(context: XcodePluginContext, target: XcodeTarget) throws -> [Command] {
-      let settings = try read(of: target.displayName, in: context.xcodeProject.directory)
+      let settings = try Settings(of: target.displayName, in: url(context.xcodeProject.directory))
       let tool = try context.tool(named: "hydroid-res-build").path
       let work = context.pluginWorkDirectory
       // Xcode makes a shell script of the command, and the shell reads these where they are.
       let given = [work.string, tool.string, settings.res.path, settings.package]
       for text in given + settings.arguments where text.contains(where: { "$`\"\\".contains($0) }) {
-        throw told(
+        throw Settings.Problem(
           "\(settings.file.path): Xcode cannot give hydroid-rc $, `, \" or \\, as in \(text)")
       }
       return [command(settings, for: target.displayName, by: tool, in: work)]
