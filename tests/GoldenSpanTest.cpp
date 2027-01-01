@@ -267,7 +267,9 @@ std::vector<Tag> tagsOf(const Read& read, const Places& places) {
 // Holds `read` to what Android made of the same text. How many tags it has.
 size_t compare(const json& golden, const Read& read) {
   const std::string_view bytes = read.c.string ? read.c.string : "";
-  if (golden.contains("text")) EXPECT_EQ(bytes, golden.at("text").get<std::string>());
+  if (golden.contains("text")) {
+    EXPECT_EQ(bytes, golden.at("text").get<std::string>());
+  }
   EXPECT_EQ(bytes, read.text.substr(0, read.text.find('\0')));
   EXPECT_EQ(read.c.kind, read.styled ? HYDROID_RES_VALUE_STYLED_STRING : HYDROID_RES_VALUE_STRING);
   if (!read.styled) {
@@ -400,10 +402,14 @@ class App {
   // All of `array`, and of `c`, if not NULL, which is destroyed: no text here is its own.
   static std::vector<Read> readAll(const TypedArray& array, hydroid_res_typed_array* c) {
     std::vector<Read> all;
-    if (c) EXPECT_EQ(hydroid_res_typed_array_length(c), array.size());
+    if (c) {
+      EXPECT_EQ(hydroid_res_typed_array_length(c), array.size());
+    }
     for (size_t i = 0; i < array.size(); i++) {
       hydroid_res_value v{};
-      if (c) EXPECT_EQ(hydroid_res_typed_array_value(c, i, &v, nullptr, nullptr), 1);
+      if (c) {
+        EXPECT_EQ(hydroid_res_typed_array_value(c, i, &v, nullptr, nullptr), 1);
+      }
       all.push_back(readOf(v, array[i].value));
       // One of the element itself is of no package.
       if (!array[i].value.package) all.back().text = array.getString(i).value_or("");
