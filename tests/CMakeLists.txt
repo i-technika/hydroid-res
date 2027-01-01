@@ -140,6 +140,14 @@ set_target_properties(hydroid-res-abi-1.1-test PROPERTIES
 hydroid_set_warnings(hydroid-res-abi-1.1-test)
 add_test(NAME CApi.WorksFromCOf1.1
   COMMAND hydroid-res-abi-1.1-test ${PROJECT_SOURCE_DIR}/golden/table/res)
+# A program of the C++ API of 1.1.0, whose source must compile with each later 1.x as it is (#495).
+# Not in abi/1.1, whose headers it would include. What fails here, also to compile, is the library.
+add_executable(hydroid-res-source-1.1-test source/1.1/main.cpp)
+target_link_libraries(hydroid-res-source-1.1-test PRIVATE hydroid::res)
+hydroid_set_warnings(hydroid-res-source-1.1-test)
+add_test(NAME CMake.BuildsTheSourceOf1.1
+  COMMAND hydroid-res-source-1.1-test ${PROJECT_SOURCE_DIR}/golden/table/res
+    ${CMAKE_CURRENT_BINARY_DIR}/source-1.1.hrt)
 
 # What Resources allocates, counted by an operator new of the program's own (#240), so in a
 # program of its own: hydroid-res-tests keeps the sanitizers' operator new, which checks that each
