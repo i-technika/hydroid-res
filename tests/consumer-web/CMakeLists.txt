@@ -33,6 +33,16 @@ set_target_properties(app PROPERTIES
   LINK_DEPENDS "${FRAMEWORK_HRT};${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
 add_dependencies(app app-hrt)
 
+# The same of .hrt files that it downloads. JavaScript calls it, so it has no main().
+add_executable(fetched fetched.cpp)
+target_link_libraries(fetched PRIVATE hydroid::res)
+target_link_options(fetched PRIVATE -sALLOW_MEMORY_GROWTH --no-entry
+  -sMODULARIZE -sEXPORT_NAME=createApp
+  -sEXPORTED_FUNCTIONS=_malloc -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString)
+
 enable_testing()
 # In the folder of app.data, where Node looks for it.
 add_test(NAME app COMMAND app)
+add_test(NAME fetched COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/fetched_test.js $<TARGET_FILE:fetched>
+  ${FRAMEWORK_HRT} ${CMAKE_CURRENT_BINARY_DIR}/app.hrt)

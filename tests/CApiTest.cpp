@@ -548,6 +548,155 @@ TEST(CApi, LoadsAHrtFile) {
   EXPECT_STREQ(value.string, "res/raw/data.bin");
 }
 
+// As Hrt.OfBytesIsAsOfTheFolder and BytesAreReleasedWithTheLastTableThatHasThem, in C: with bytes
+// that are copied, and with bytes that are used where they are, until `release`.
+TEST(CApi, LoadsAHrtFileInMemory) {
+  TempDir dir;
+  dir.write("one/values/v.xml", "<resources><string name='s'>one</string></resources>");
+  dir.write("two/values/v.xml",
+            "<resources><bool name='b'>true</bool><string name='s'>two</string></resources>");
+  dir.write("screen/values/v.xml",
+            "<resources><string name='mine'>@*com.app:string/s</string></resources>");
+  std::string app;
+  std::string screen;
+  {
+    ResourceTable table;
+    ASSERT_TRUE(table.addPackage(dir.path() / "one", "com.app", kAppPackageId));
+    ASSERT_TRUE(table.addPackage(dir.path() / "screen", "com.screen", 0x80));
+    app = toHrt(*table.package("com.app"));
+    screen = toHrt(*table.package("com.screen"));
+  }
+  const std::string whole = screen;
+  void (*const count)(void*) = [](void* n) { ++*static_cast<int*>(n); };
+  const auto mine = [](const hydroid_res_table* table) {
+    const CResources r(table);
+    const uint32_t id = hydroid_res_table_find(table, "com.screen:string/mine", nullptr);
+    hydroid_res_value value{};
+    EXPECT_EQ(hydroid_res_resources_resolved_value(r.resources, id, 0, &value, nullptr, nullptr),
+              1);
+    return value.string ? std::string(value.string) : "none";
+  };
+  struct Owner {
+    ~Owner() { hydroid_res_table_destroy(table); }
+    hydroid_res_table* table;
+  };
+
+  int released = 0;
+  {
+    CTable c;
+    // Copied, so that they are the caller's again.
+    std::string lent = app;
+    ASSERT_EQ(
+        hydroid_res_table_add_hrt_data(c.table, lent.data(), lent.size(), 0, nullptr, nullptr), 1)
+        << hydroid_res_table_error(c.table);
+    std::fill(lent.begin(), lent.end(), '\xee');
+    EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+
+    ASSERT_EQ(
+        hydroid_res_table_add_hrt_data(c.table, screen.data(), screen.size(), 0, count, &released),
+        1)
+        << hydroid_res_table_error(c.table);
+    EXPECT_EQ(released, 0);
+    EXPECT_EQ(mine(c.table), "one");
+
+    // By the last table that has it.
+    Owner copy{hydroid_res_table_copy(c.table)};
+    ASSERT_NE(copy.table, nullptr);
+    ASSERT_EQ(hydroid_res_table_remove_package(c.table, "com.screen"), 1);
+    EXPECT_EQ(released, 0);
+    EXPECT_EQ(mine(copy.table), "one");
+    hydroid_res_table_destroy(copy.table);
+    copy.table = nullptr;
+    EXPECT_EQ(released, 1);
+
+    // As it is replaced, and as what it names is, which has it linked again.
+    for (const int relink : {0, 1}) {
+      released = 0;
+      ASSERT_EQ(hydroid_res_table_add_hrt_data(c.table, screen.data(), screen.size(), relink, count,
+                                               &released),
+                1);
+      ASSERT_EQ(hydroid_res_table_replace_hrt_data(c.table, screen.data(), screen.size(), relink,
+                                                   count, &released),
+                1)
+          << hydroid_res_table_error(c.table);
+      EXPECT_EQ(released, 1);
+      ASSERT_EQ(hydroid_res_table_remove_package(c.table, "com.screen"), 1);
+      EXPECT_EQ(released, 2);
+    }
+    released = 0;
+    ASSERT_EQ(
+        hydroid_res_table_add_hrt_data(c.table, screen.data(), screen.size(), 0, count, &released),
+        1);
+    {
+      ResourceTable table;
+      ASSERT_TRUE(table.addPackage(dir.path() / "two", "com.app", kAppPackageId));
+      const std::string_view two = toHrt(*table.package("com.app"));
+      ASSERT_EQ(
+          hydroid_res_table_replace_hrt_data(c.table, two.data(), two.size(), 0, nullptr, nullptr),
+          1)
+          << hydroid_res_table_error(c.table);
+    }
+    EXPECT_EQ(released, 1);
+    EXPECT_EQ(mine(c.table), "two");
+
+    // Now the screen is added by its names alone, in a copy that the library makes.
+    ASSERT_EQ(hydroid_res_table_remove_package(c.table, "com.screen"), 1);
+    EXPECT_EQ(
+        hydroid_res_table_add_hrt_data(c.table, screen.data(), screen.size(), 0, count, &released),
+        0);
+    EXPECT_EQ(released, 2);
+    EXPECT_STREQ(hydroid_res_table_error(c.table),
+                 "it was compiled with another package com.app than the one that is loaded: "
+                 "compile it again with that\n");
+    ASSERT_EQ(
+        hydroid_res_table_add_hrt_data(c.table, screen.data(), screen.size(), 1, count, &released),
+        1)
+        << hydroid_res_table_error(c.table);
+    EXPECT_EQ(released, 3);
+    EXPECT_EQ(mine(c.table), "two");
+    ASSERT_EQ(hydroid_res_table_replace_hrt_data(c.table, screen.data(), screen.size(), 1, count,
+                                                 &released),
+              1);
+    EXPECT_EQ(released, 4);
+    EXPECT_EQ(mine(c.table), "two");
+  }
+  EXPECT_EQ(released, 4);
+  EXPECT_TRUE(screen == whole) << "the bytes were written to";
+
+  // What is none, with the texts of a path, but for its name.
+  CTable c;
+  released = 0;
+  int tries = 0;
+  const auto why = [&](const void* data, size_t size) {
+    std::string out;
+    for (const bool give : {false, true}) {
+      for (const int relink : {0, 1}) {
+        EXPECT_EQ(hydroid_res_table_add_hrt_data(c.table, data, size, relink,
+                                                 give ? count : nullptr, &released),
+                  0);
+        if (!out.empty()) {
+          EXPECT_EQ(hydroid_res_table_error(c.table), out);
+        }
+        out = hydroid_res_table_error(c.table);
+        EXPECT_EQ(hydroid_res_table_replace_hrt_data(c.table, data, size, relink,
+                                                     give ? count : nullptr, &released),
+                  0);
+        EXPECT_EQ(hydroid_res_table_error(c.table), out);
+        if (give) tries += 2;
+        EXPECT_EQ(released, tries);
+      }
+    }
+    return out;
+  };
+  const std::string size = "the .hrt file is damaged: its size is wrong\n";
+  EXPECT_EQ(why(app.data(), app.size() - 1), size);
+  EXPECT_EQ(why(app.data(), static_cast<size_t>(-1)), size);
+  EXPECT_EQ(why(app.data(), 0), "not a .hrt file\n");
+  EXPECT_EQ(why(app.data() + 1, 64), "not a .hrt file\n");
+  EXPECT_EQ(why(nullptr, 0), "not a .hrt file\n");
+  EXPECT_EQ(why(nullptr, 64), "not a .hrt file\n");
+}
+
 // As Hrt.ReplacedIsAsMadeFromNothing and RemovesAPackageThatNoneNames, in C: what each returns, and
 // says of what it cannot do.
 TEST(CApi, ReplacesAndRemovesAPackage) {

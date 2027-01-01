@@ -189,21 +189,50 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
   return true;
 }
 
+struct ResourceTable::Opened {
+  Opened(const std::filesystem::path& from, const HrtOptions& options)
+      : file(from), mayChange(options.relink), package(detail::openHrt(from, mayChange, &why)) {}
+  Opened(std::shared_ptr<const void> data, size_t size)
+      : package(detail::openHrt(std::move(data), size, &why)) {}
+
+  std::filesystem::path file;  // empty for bytes
+  // Whether relink() may be given the package, or else a copyOf() it, as the bytes are another's.
+  bool mayChange = false;
+  std::string why;  // why there is no package
+  std::shared_ptr<const Package> package;
+};
+
 bool ResourceTable::addHrt(const std::filesystem::path& file, std::vector<Diagnostic>* errors) {
   return addHrt(file, HrtOptions(), errors);
 }
 
 bool ResourceTable::addHrt(const std::filesystem::path& file, const HrtOptions& options,
                            std::vector<Diagnostic>* errors) {
-  std::string why;
+  return addOpened(Opened(file, options), options, errors);
+}
+
+bool ResourceTable::addHrt(std::shared_ptr<const void> data, size_t size,
+                           std::vector<Diagnostic>* errors) {
+  return addHrt(std::move(data), size, HrtOptions(), errors);
+}
+
+bool ResourceTable::addHrt(std::shared_ptr<const void> data, size_t size, const HrtOptions& options,
+                           std::vector<Diagnostic>* errors) {
+  return addOpened(Opened(std::move(data), size), options, errors);
+}
+
+bool ResourceTable::addOpened(const Opened& opened, const HrtOptions& options,
+                              std::vector<Diagnostic>* errors) {
+  std::string why = opened.why;
   std::vector<std::string> unlinked;
-  std::shared_ptr<const Package> loaded = detail::openHrt(file, options.relink, &why);
+  std::shared_ptr<const Package> loaded = opened.package;
   if (loaded) {
     why = whyTaken(*this, loaded->name, loaded->id);
     if (why.empty()) why = detail::unmetDependency(*loaded, *this);
     if (!why.empty() && options.relink && !package(loaded->name.view())) {
       if (const std::optional<uint8_t> id = freeId(*this, loaded->id)) {
         why.clear();
+        if (!opened.mayChange) loaded = detail::copyOf(*loaded);
         unlinked = detail::relink(*loaded, *this, *id);
       }
     }
@@ -211,7 +240,7 @@ bool ResourceTable::addHrt(const std::filesystem::path& file, const HrtOptions& 
   if (!why.empty()) unlinked.push_back(std::move(why));
   if (!unlinked.empty()) {
     if (errors) {
-      for (std::string& each : unlinked) errors->push_back({file, 0, std::move(each)});
+      for (std::string& each : unlinked) errors->push_back({opened.file, 0, std::move(each)});
     }
     return false;
   }
@@ -248,11 +277,26 @@ bool ResourceTable::replaceHrt(const std::filesystem::path& file, std::vector<Di
 
 bool ResourceTable::replaceHrt(const std::filesystem::path& file, const HrtOptions& options,
                                std::vector<Diagnostic>* errors) {
+  return replaceOpened(Opened(file, options), options, errors);
+}
+
+bool ResourceTable::replaceHrt(std::shared_ptr<const void> data, size_t size,
+                               std::vector<Diagnostic>* errors) {
+  return replaceHrt(std::move(data), size, HrtOptions(), errors);
+}
+
+bool ResourceTable::replaceHrt(std::shared_ptr<const void> data, size_t size,
+                               const HrtOptions& options, std::vector<Diagnostic>* errors) {
+  return replaceOpened(Opened(std::move(data), size), options, errors);
+}
+
+bool ResourceTable::replaceOpened(const Opened& opened, const HrtOptions& options,
+                                  std::vector<Diagnostic>* errors) {
   std::vector<std::string> why;
-  ResourceTable next = replaced(file, options, &why);
+  ResourceTable next = replaced(opened, options, &why);
   if (!why.empty()) {
     if (errors) {
-      for (std::string& each : why) errors->push_back({file, 0, std::move(each)});
+      for (std::string& each : why) errors->push_back({opened.file, 0, std::move(each)});
     }
     return false;
   }
@@ -261,14 +305,14 @@ bool ResourceTable::replaceHrt(const std::filesystem::path& file, const HrtOptio
   return true;
 }
 
-ResourceTable ResourceTable::replaced(const std::filesystem::path& file, const HrtOptions& options,
+ResourceTable ResourceTable::replaced(const Opened& opened, const HrtOptions& options,
                                       std::vector<std::string>* why) const {
   using Shared = std::shared_ptr<const Package>;
   ResourceTable next;
   std::string problem;
-  const Shared loaded = detail::openHrt(file, options.relink, &problem);
+  const Shared& loaded = opened.package;
   if (!loaded) {
-    why->push_back(std::move(problem));
+    why->push_back(opened.why);
     return next;
   }
   const Package* const before = package(loaded->name.view());
@@ -323,6 +367,7 @@ ResourceTable ResourceTable::replaced(const std::filesystem::path& file, const H
     problem = detail::unmetDependency(*p, next);
     if (p == loaded) {
       if (options.relink && (id != p->id || !problem.empty())) {
+        if (!opened.mayChange) p = detail::copyOf(*p);
         *why = detail::relink(*p, next, id);
       } else if (!problem.empty()) {
         why->push_back(std::move(problem));

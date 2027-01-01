@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -886,6 +888,13 @@ std::string unreadable(const char* data, size_t size) {
   return "";
 }
 
+// A copy of `bytes`, aligned as operator new does, which is more than an image needs. Not of const
+// bytes, as relink() writes to them.
+std::shared_ptr<const char> copied(std::string_view bytes) {
+  const auto copy = std::make_shared<std::vector<char>>(bytes.begin(), bytes.end());
+  return {copy, copy->data()};
+}
+
 // Calls `sorted` with the items of each style of `package` and the attributes of each XML element,
 // which are in the order of ids: with the first of them, and how many there are.
 template <typename Sorted>
@@ -1186,6 +1195,22 @@ std::shared_ptr<const Package> openHrt(const std::filesystem::path& path, bool m
   return openImage(std::move(file), data, size, why);
 }
 
+std::shared_ptr<const Package> openHrt(std::shared_ptr<const void> data, size_t size,
+                                       std::string* why) {
+  // No file is so large (MappedFile), nor copied below to find out.
+  if (size > kMaxSize) {
+    *why = damaged("its size");
+    return nullptr;
+  }
+  if (!data) size = 0;
+  if (reinterpret_cast<uintptr_t>(data.get()) % alignof(ImageHeader) != 0) {
+    // What was given goes here.
+    data = copied({static_cast<const char*>(data.get()), size});
+  }
+  const char* const at = static_cast<const char*>(data.get());
+  return openImage(std::move(data), at, size, why);
+}
+
 std::string unmetDependency(const Package& package, const ResourceTable& table) {
   const ImageHeader& header = headerOf(package);
   for (const Dependency& needed : header.dependencies) {
@@ -1205,10 +1230,8 @@ bool dependsOn(const Package& package, std::string_view name) {
 }
 
 std::shared_ptr<const Package> copyOf(const Package& package) {
-  const std::string_view bytes = toHrt(package);
-  // Not of const bytes, as relink() writes to them.
-  const auto image = std::make_shared<std::vector<char>>(bytes.begin(), bytes.end());
-  const void* const at = image->data() + offsetof(ImageHeader, package);
+  const std::shared_ptr<const char> image = copied(toHrt(package));
+  const void* const at = image.get() + offsetof(ImageHeader, package);
   return {image, static_cast<const Package*>(at)};
 }
 
