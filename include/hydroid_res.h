@@ -2,23 +2,23 @@
  *
  * What it gives: a table loaded from res/ folders or .hrt files, the attributes of a
  * <declare-styleable>, the configuration of a device, the value of a resource for it, with its
- * references followed or as it is in the table, themes and the attributes of a view, the items of
- * an array, the XML files as trees, and what Android makes of some: the colors of a <selector>, the
- * text of a <plurals>, the fonts of a <font-family>; all as the C++ API has them
- * (hydroid/res/ResourceTable.h, Resources.h, Theme.h, XmlTree.h, ColorStateList.h, FontFamily.h).
- * What an attribute may hold (AttrDecl) is not reachable, nor are the items of a style but by a
- * theme or a view, nor is Resources::setLocaleConfig, which takes the LocaleConfig of an app.
+ * references followed or as it is in the table, the languages the app says it has (LocaleConfig),
+ * themes and the attributes of a view, the items of an array, the XML files as trees, and what
+ * Android makes of some: the colors of a <selector>, the text of a <plurals>, the fonts of a
+ * <font-family>; all as the C++ API has them (hydroid/res/ResourceTable.h, Resources.h, Theme.h,
+ * XmlTree.h, ColorStateList.h, FontFamily.h). What an attribute may hold (AttrDecl) is not
+ * reachable, nor are the items of a style but by a theme or a view.
  *
  * What 1.x keeps: a program compiled with this header need not be compiled again for a later 1.x.
  * With the DLL of one, on Windows, it runs as it is. On Linux and macOS it is linked again, as the
  * name it finds the shared library by, the soname, has the minor version in it. In 1.x nothing that
  * is here changes:
  *   - no function goes, or changes what it takes and gives. But the text of
- *     hydroid_res_table_error may change, and so may an answer where Android itself changed it:
- *     the answers are those of the Android release that hydroid-res follows, kEmulatedSdkVersion
- *     and kEmulatedMinorVersion (hydroid/res/Version.h), and a later 1.x may follow a later one:
- *     1.0 followed 37.0, and 1.1 follows 37.2. A device that gives no version, an sdk_version and
- *     a minor_version of 0, is of that release too.
+ *     hydroid_res_table_error and hydroid_res_locale_config_error may change, and so may an answer
+ *     where Android itself changed it: the answers are those of the Android release that
+ *     hydroid-res follows, kEmulatedSdkVersion and kEmulatedMinorVersion (hydroid/res/Version.h),
+ *     and a later 1.x may follow a later one: 1.0 followed 37.0, and 1.1 follows 37.2. A device
+ *     that gives no version, an sdk_version and a minor_version of 0, is of that release too.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
  *     size and may have more of them. What needs more comes as a new function and a new struct.
  *   - an enum may have new values: a value that is none of those here is one of a later 1.x.
@@ -27,7 +27,8 @@
  * done, is 1 if so, 0 if not, and -1 if there was no memory for it. To C -1 is as true as 1, so
  * compare it, `== 1`, where only 1 will do. Of the others:
  *   - The hydroid_res_table_add_ functions have no -1. They are 0 where memory ran out too, and
- *     hydroid_res_table_error says that it did.
+ *     hydroid_res_table_error says that it did. Nor have the hydroid_res_locale_config_read_ ones,
+ *     where hydroid_res_locale_config_error does.
  *   - Nor has hydroid_res_typed_array_float, which is 0 then.
  *   - hydroid_res_table_find gives an id, and 0 for none and where memory ran out.
  *   - One that gives a new object as its result gives NULL where there was no memory for it.
@@ -377,11 +378,22 @@ HYDROID_RES_API int hydroid_res_value_span_attribute(const hydroid_res_value* va
 /* The subset of android.util.DisplayMetrics that turns a dimension into pixels. */
 typedef struct hydroid_res_display_metrics {
   float density; /* dp to px: dpi / 160 */
-  /* sp to px, for every size alike: Android 14 and later scales sp by a curve instead, where the
-   * fontScale is 1.03 or more. */
+  /* sp to px, for every size alike. Android 14 and later scales sp by a curve instead, where the
+   * fontScale is 1.03 or more, which hydroid_res_scaled_metrics has. */
   float scaled_density;
   float xdpi; /* pt, in and mm to px */
 } hydroid_res_display_metrics;
+
+/* That with the font scale of the user in place of `scaled_density`, for sp as Android has it: by
+ * the curve of Android 14 and later from a scale of 1.03 on, which makes large text less larger (at
+ * 2, 14sp is 26dp and 100sp is 100dp), and by the scale alone below it (FontScaleConverter.h). The
+ * functions that take it, new in 1.2, are the ones to use where the user may change the size of the
+ * text. */
+typedef struct hydroid_res_scaled_metrics {
+  float density;    /* dp to px: dpi * (1.0f / 160), to the bit as Android has it */
+  float font_scale; /* Configuration.fontScale; 0 is as 1 */
+  float xdpi;       /* pt, in and mm to px */
+} hydroid_res_scaled_metrics;
 
 /* The pixels of a DIMENSION, given its `data`, as complexToDimension and the like in Complex.h, and
  * as Android's Resources.getDimension, getDimensionPixelOffset and getDimensionPixelSize have it,
@@ -394,6 +406,20 @@ HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_offset(
     uint32_t data, const hydroid_res_display_metrics* metrics);
 HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_size(
     uint32_t data, const hydroid_res_display_metrics* metrics);
+/* As those three, with sp by the font scale, as Android has it too. */
+HYDROID_RES_API float hydroid_res_complex_to_dimension_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics);
+HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_offset_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics);
+HYDROID_RES_API int32_t hydroid_res_complex_to_dimension_pixel_size_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics);
+/* The pixels of `value` of a unit, and how many of the unit make `pixels`, as Android's
+ * TypedValue.applyDimension and deriveDimension. `unit` is as in the low 4 bits of the `data` of a
+ * DIMENSION: 0 is px, 1 dp, 2 sp, 3 pt, 4 in and 5 mm. 0 for any other. */
+HYDROID_RES_API float hydroid_res_apply_dimension_scaled(uint32_t unit, float value,
+                                                         const hydroid_res_scaled_metrics* metrics);
+HYDROID_RES_API float hydroid_res_derive_dimension_scaled(
+    uint32_t unit, float pixels, const hydroid_res_scaled_metrics* metrics);
 /* That of a FRACTION, given its `data`: of `base`, or of `parent_base` for a "%p". */
 HYDROID_RES_API float hydroid_res_complex_to_fraction(uint32_t data, float base, float parent_base);
 
@@ -414,8 +440,9 @@ HYDROID_RES_API void hydroid_res_resources_destroy(
 /* Sets the state of the device, as Resources::setConfiguration does: `device`, and the user's
  * languages, the most wanted first, as BCP 47 language tags ("ko-KR", "sr-Latn-RS"), of which the
  * one the table has resources for replaces the locale of `device`. `locales` may be NULL when
- * `locale_count` is 0. 1 if it did; 0 if a tag is not a language tag (parseLanguageTag), and -1 if
- * there was no memory for it, and nothing has changed. */
+ * `locale_count` is 0. With a default language of the app (hydroid_res_resources_set_locale_config)
+ * more than one of them may be read in. 1 if it did; 0 if a tag is not a language tag
+ * (parseLanguageTag), and -1 if there was no memory for it, and nothing has changed. */
 HYDROID_RES_API int hydroid_res_resources_set_configuration(
     hydroid_res_resources* resources, const hydroid_res_config* device,
     const char* HYDROID_RES_NONNULL const* HYDROID_RES_NULLABLE locales, size_t locale_count);
@@ -477,6 +504,81 @@ HYDROID_RES_API int hydroid_res_resources_quantity_text(const hydroid_res_resour
                                                         hydroid_res_value* out,
                                                         uint32_t* HYDROID_RES_NULLABLE resolved_id,
                                                         uint32_t* HYDROID_RES_NULLABLE generation);
+
+/* ---- The languages of the app ----
+ *
+ * As LocaleConfig (hydroid/res/Resources.h): the languages an app says it has, in the file its
+ * manifest names by android:localeConfig, res/xml/locales_config.xml, and the one of them that its
+ * values without a language are in, android:defaultLocale, if it says. An app shows them for the
+ * user to choose one, and a hydroid_res_resources is given them, as Android gives those of the
+ * manifest to the resources of an app.
+ *
+ * The functions that take a const one may be called from any thread at any time, but not while one
+ * of the hydroid_res_locale_config_read_ functions is called on it. A string of it stays until the
+ * next call of one of those, or until it is destroyed. */
+typedef struct hydroid_res_locale_config hydroid_res_locale_config;
+
+/* One with no languages, which is an app without a LocaleConfig, or NULL if there is no memory for
+ * it. */
+HYDROID_RES_API hydroid_res_locale_config* HYDROID_RES_NULLABLE hydroid_res_locale_config_create(
+    void);
+/* NULL does nothing. */
+HYDROID_RES_API void hydroid_res_locale_config_destroy(
+    hydroid_res_locale_config* HYDROID_RES_NULLABLE config);
+
+/* Reads the XML file at `file` into `config`, in place of what it has, as parseLocaleConfig does,
+ * which takes no table and no flags: it follows no reference, and reads a <locale> that an
+ * android:featureFlag leaves out of the app too. The file of an app that has either is to be read
+ * by hydroid_res_locale_config_read_resource. 1 if it did; 0 if not, or if memory ran out, and
+ * hydroid_res_locale_config_error says why, and `config` has the languages it had. */
+HYDROID_RES_API int hydroid_res_locale_config_read_file(hydroid_res_locale_config* config,
+                                                        const char* file);
+
+/* As hydroid_res_locale_config_read_file, of the XML file that is the resource `id`,
+ * "@xml/locales_config", as getLocaleConfig does: of the table of `resources`, so also of a .hrt
+ * file, where there is no res/ folder, with the references in it followed, and without what the
+ * feature flags the folder was loaded or compiled with leave out. `config` keeps nothing of the
+ * table. */
+HYDROID_RES_API int hydroid_res_locale_config_read_resource(hydroid_res_locale_config* config,
+                                                            const hydroid_res_resources* resources,
+                                                            uint32_t id);
+
+/* Why the last of the hydroid_res_locale_config_read_ functions to be called failed, as
+ * hydroid_res_table_error says it: "file:line: message\n", or "out of memory\n". "" if it did not
+ * fail, or none was called. The file is as it was given, or, of a resource, where it is in the res/
+ * folder it is from. */
+HYDROID_RES_API const char* hydroid_res_locale_config_error(
+    const hydroid_res_locale_config* config);
+
+/* The languages, in the order written and each once, as BCP 47 language tags, "ko", "zh-Hant-TW",
+ * which hydroid_res_resources_set_configuration takes. Each has what the resources are picked by,
+ * as parseLanguageTag (hydroid/res/ConfigParser.h) reads the name, and so may not be the tag that
+ * is written, which Android's LocaleConfig keeps more of:
+ *   - An extended language is left out with all that follows it, and so are the extensions:
+ *     "zh-yue-HK" is "zh", and "ar-EG-u-nu-latn" is "ar-EG".
+ *   - Several variants are made one, as Android's resources do: "sl-rozaj-biske" is "sl-biske", and
+ *     "ca-ES-valencia-1996" is "ca-ES-1996ncia".
+ *   - A language with an old code has the one that is written, "iw" or "he", where Android's has
+ *     "he" for both.
+ * A name that does not start with a language, as "not a tag", is not among them, but "und" is, as
+ * "und". NULL if there are not so many. */
+HYDROID_RES_API size_t hydroid_res_locale_config_count(const hydroid_res_locale_config* config);
+HYDROID_RES_API const char* HYDROID_RES_NULLABLE hydroid_res_locale_config_locale(
+    const hydroid_res_locale_config* config, size_t index);
+/* The android:defaultLocale, as those are, and "und" too if it does not start with a language; NULL
+ * if there is none. */
+HYDROID_RES_API const char* HYDROID_RES_NULLABLE hydroid_res_locale_config_default_locale(
+    const hydroid_res_locale_config* config);
+
+/* Gives `resources` the languages of the app, as Resources::setLocaleConfig does. Only a default
+ * language changes anything: with one, the values may be read in more than one of the user's
+ * languages, and a resource with no value in the first takes that of the next. As on Android it is
+ * the next hydroid_res_resources_set_configuration that takes it in, so to have what an app has
+ * there, call that, then this, then that again whenever the device changes. One with no languages
+ * takes them away. `config` is copied, and need not stay. 1 if it did; -1 if there was no memory
+ * for it, and nothing has changed. */
+HYDROID_RES_API int hydroid_res_resources_set_locale_config(
+    hydroid_res_resources* resources, const hydroid_res_locale_config* config);
 
 /* ---- Themes ----
  *
@@ -702,7 +804,8 @@ HYDROID_RES_API int hydroid_res_typed_array_value(const hydroid_res_typed_array*
  *     hydroid_res_typed_array_theme_color reads it.
  *   - dimension: in pixels, _pixel_offset with the fraction cut off, and _pixel_size rounded, to 1
  *     or -1 at least if it is not 0. layout_dimension is a pixel size, or a whole number, as
- *     match_parent, -1.
+ *     match_parent, -1. Those that end in _scaled have sp by the font scale of the user, as Android
+ *     has it, and the others by `scaled_density`.
  *   - fraction: that of `base`, or of `parent_base` for a "%p". */
 HYDROID_RES_API int hydroid_res_typed_array_int(const hydroid_res_typed_array* array, size_t index,
                                                 int32_t* out);
@@ -726,6 +829,18 @@ HYDROID_RES_API int hydroid_res_typed_array_dimension_pixel_size(
     int32_t* out);
 HYDROID_RES_API int hydroid_res_typed_array_layout_dimension(
     const hydroid_res_typed_array* array, size_t index, const hydroid_res_display_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension_scaled(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_scaled_metrics* metrics,
+    float* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension_pixel_offset_scaled(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_scaled_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_dimension_pixel_size_scaled(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_scaled_metrics* metrics,
+    int32_t* out);
+HYDROID_RES_API int hydroid_res_typed_array_layout_dimension_scaled(
+    const hydroid_res_typed_array* array, size_t index, const hydroid_res_scaled_metrics* metrics,
     int32_t* out);
 HYDROID_RES_API int hydroid_res_typed_array_fraction(const hydroid_res_typed_array* array,
                                                      size_t index, float base, float parent_base,

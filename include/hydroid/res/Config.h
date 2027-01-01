@@ -5,6 +5,7 @@
 #include <iosfwd>
 #include <string>
 
+#include "hydroid/res/AbiGuard.h"
 #include "hydroid/res/Export.h"
 
 namespace hydroid::res {

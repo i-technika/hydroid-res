@@ -53,6 +53,14 @@ struct hydroid_res_resources {
   res::Resources resources;
 };
 
+struct hydroid_res_locale_config {
+  res::LocaleConfig config;
+  // Its locales as language tags.
+  std::vector<std::string> supported;
+  std::optional<std::string> defaultLocale;
+  std::string error;  // why the last read failed
+};
+
 struct hydroid_res_theme {
   res::Theme theme;
 };
@@ -115,6 +123,7 @@ constexpr bool k64Bit = sizeof(void*) == 8;
 static_assert(sizeof(hydroid_res_value_kind) == 4);
 static_assert(sizeof(hydroid_res_config) == 56);
 static_assert(sizeof(hydroid_res_display_metrics) == 12);
+static_assert(sizeof(hydroid_res_scaled_metrics) == 12);
 static_assert(!k64Bit || sizeof(hydroid_res_value) == 64);
 static_assert(!k64Bit || sizeof(hydroid_res_span) == 72);
 static_assert(!k64Bit || sizeof(hydroid_res_span_attribute) == 32);
@@ -395,6 +404,12 @@ res::DisplayMetrics fromC(const hydroid_res_display_metrics& m) {
   return {m.density, m.scaled_density, m.xdpi};
 }
 
+// As DisplayMetrics::forDensity.
+res::DisplayMetrics fromC(const hydroid_res_scaled_metrics& m) {
+  return {m.density, m.density * (m.font_scale != 0 ? m.font_scale : 1.0f), m.xdpi,
+          res::FontScaleConverter::forScale(m.font_scale)};
+}
+
 // Writes what `get`, a get function of TypedArray, gives for `index` and `args` to `out`, if there
 // is one, which TypedArray itself does not check `index` for.
 template <typename U, typename Get, typename... Args>
@@ -482,36 +497,80 @@ std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
   return out.str();
 }
 
-// Loads `what`, the res/ folder or .hrt file at `from`, into `table` by `add`, which is given its
-// path and where its errors go: 1 if it loads, and 0 if not, with why in `table->error`, which also
-// has what `add` tells of a folder that loads. Once `add` has loaded it, it is 1 whatever fails
-// after.
+// Loads something by `load`, which is given where its errors go: 1 if it loads, and 0 if not, with
+// why in `error`, which also has what `load` tells of a folder that loads. Once `load` has loaded
+// it, it is 1 whatever fails after.
 template <typename F>
-int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
-  table->error.clear();
+int loadTelling(std::string& error, F&& load) {
+  error.clear();
   bool loaded = false;
   try {
+    std::vector<res::Diagnostic> errors;
+    loaded = load(&errors);
+    if (!errors.empty()) error = describeErrors(errors);
+  } catch (...) {
+    // Out of memory, for the load or for the text of what it tells, so the error may not fit
+    // either; one that does says so.
+    try {
+      error = "out of memory\n";
+    } catch (...) {
+    }
+  }
+  return loaded ? 1 : 0;
+}
+
+// The same of `what`, the folder or file at `from`, whose path `load` is given too.
+template <typename F>
+int loadFrom(std::string& error, const char* what, const char* from, F&& load) {
+  return loadTelling(error, [&](std::vector<res::Diagnostic>* errors) {
     // A path that is not UTF-8 names nothing: u8path throws on it on Windows, and elsewhere
     // takes its bytes as they are, which is a path of its own.
     std::filesystem::path path;
     try {
       path = std::filesystem::u8path(from);
     } catch (const std::system_error&) {
-      table->error = std::string("the path of the ") + what + " is not UTF-8\n";
-      return 0;
+      errors->push_back({{}, 0, std::string("the path of the ") + what + " is not UTF-8"});
+      return false;
     }
-    std::vector<res::Diagnostic> errors;
-    loaded = add(path, &errors);
-    if (!errors.empty()) table->error = describeErrors(errors);
-  } catch (...) {
-    // Out of memory, for the load or for the text of what it tells, so the error may not fit
-    // either; one that does says so.
-    try {
-      table->error = "out of memory\n";
-    } catch (...) {
-    }
-  }
-  return loaded ? 1 : 0;
+    return load(path, errors);
+  });
+}
+
+// The same into `table`, whose error it is.
+template <typename F>
+int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
+  return loadFrom(table->error, what, from, std::forward<F>(add));
+}
+
+// The language tag that parseLanguageTag makes `locale` of, a locale alone.
+std::string languageTag(const Config& locale) {
+  std::string tag;
+  const auto add = [&](const auto& chars) {
+    const std::string_view part(chars.data(), chars.size());
+    if (part[0] == '\0') return;
+    if (!tag.empty()) tag += '-';
+    tag += part.substr(0, part.find('\0'));
+  };
+  add(locale.lang);
+  add(locale.script);
+  add(locale.region);
+  add(locale.variant);
+  return tag;
+}
+
+// Puts what was read in `into`, all of it or, if there is no memory for it, nothing: whether there
+// is any.
+bool take(std::optional<res::LocaleConfig> read, hydroid_res_locale_config* into) {
+  if (!read) return false;
+  std::vector<std::string> supported;
+  supported.reserve(read->supported.size());
+  for (const Config& locale : read->supported) supported.push_back(languageTag(locale));
+  std::optional<std::string> defaultLocale;
+  if (read->defaultLocale) defaultLocale = languageTag(*read->defaultLocale);
+  into->config = std::move(*read);
+  into->supported = std::move(supported);
+  into->defaultLocale = std::move(defaultLocale);
+  return true;
 }
 
 }  // namespace
@@ -676,6 +735,33 @@ int32_t hydroid_res_complex_to_dimension_pixel_size(uint32_t data,
   return res::complexToDimensionPixelSize(data, fromC(*metrics));
 }
 
+float hydroid_res_complex_to_dimension_scaled(uint32_t data,
+                                              const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimension(data, fromC(*metrics));
+}
+
+int32_t hydroid_res_complex_to_dimension_pixel_offset_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimensionPixelOffset(data, fromC(*metrics));
+}
+
+int32_t hydroid_res_complex_to_dimension_pixel_size_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimensionPixelSize(data, fromC(*metrics));
+}
+
+float hydroid_res_apply_dimension_scaled(uint32_t unit, float value,
+                                         const hydroid_res_scaled_metrics* metrics) {
+  if (unit > static_cast<uint32_t>(res::DimUnit::Mm)) return 0;
+  return res::applyDimension(static_cast<res::DimUnit>(unit), value, fromC(*metrics));
+}
+
+float hydroid_res_derive_dimension_scaled(uint32_t unit, float pixels,
+                                          const hydroid_res_scaled_metrics* metrics) {
+  if (unit > static_cast<uint32_t>(res::DimUnit::Mm)) return 0;
+  return res::deriveDimension(static_cast<res::DimUnit>(unit), pixels, fromC(*metrics));
+}
+
 float hydroid_res_complex_to_fraction(uint32_t data, float base, float parent_base) {
   return res::complexToFraction(data, base, parent_base);
 }
@@ -783,6 +869,57 @@ int hydroid_res_resources_quantity_text(const hydroid_res_resources* resources, 
   if (resolved_id) *resolved_id = found ? found->id : 0;
   *out = found ? toC(found->package, found->value) : hydroid_res_value{};
   return found ? 1 : 0;
+}
+
+hydroid_res_locale_config* hydroid_res_locale_config_create(void) {
+  try {
+    return new hydroid_res_locale_config();
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+void hydroid_res_locale_config_destroy(hydroid_res_locale_config* config) { delete config; }
+
+int hydroid_res_locale_config_read_file(hydroid_res_locale_config* config, const char* file) {
+  return loadFrom(config->error, "LocaleConfig", file,
+                  [&](const std::filesystem::path& path, std::vector<res::Diagnostic>* errors) {
+                    return take(res::parseLocaleConfig(path, errors), config);
+                  });
+}
+
+int hydroid_res_locale_config_read_resource(hydroid_res_locale_config* config,
+                                            const hydroid_res_resources* resources, uint32_t id) {
+  return loadTelling(config->error, [&](std::vector<res::Diagnostic>* errors) {
+    return take(res::getLocaleConfig(resources->resources, id, errors), config);
+  });
+}
+
+const char* hydroid_res_locale_config_error(const hydroid_res_locale_config* config) {
+  return config->error.c_str();
+}
+
+size_t hydroid_res_locale_config_count(const hydroid_res_locale_config* config) {
+  return config->supported.size();
+}
+
+const char* hydroid_res_locale_config_locale(const hydroid_res_locale_config* config,
+                                             size_t index) {
+  return index < config->supported.size() ? config->supported[index].c_str() : nullptr;
+}
+
+const char* hydroid_res_locale_config_default_locale(const hydroid_res_locale_config* config) {
+  return config->defaultLocale ? config->defaultLocale->c_str() : nullptr;
+}
+
+int hydroid_res_resources_set_locale_config(hydroid_res_resources* resources,
+                                            const hydroid_res_locale_config* config) {
+  try {
+    resources->resources.setLocaleConfig(config->config);
+    return 1;
+  } catch (...) {
+    return -1;
+  }
 }
 
 int hydroid_res_resources_xml(const hydroid_res_resources* resources, uint32_t id, uint16_t density,
@@ -1042,6 +1179,33 @@ int hydroid_res_typed_array_dimension_pixel_size(const hydroid_res_typed_array* 
 int hydroid_res_typed_array_layout_dimension(const hydroid_res_typed_array* array, size_t index,
                                              const hydroid_res_display_metrics* metrics,
                                              int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getLayoutDimension, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_scaled(const hydroid_res_typed_array* array, size_t index,
+                                             const hydroid_res_scaled_metrics* metrics,
+                                             float* out) {
+  return give(array, index, out, &res::TypedArray::getDimension, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_pixel_offset_scaled(const hydroid_res_typed_array* array,
+                                                          size_t index,
+                                                          const hydroid_res_scaled_metrics* metrics,
+                                                          int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getDimensionPixelOffset, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_pixel_size_scaled(const hydroid_res_typed_array* array,
+                                                        size_t index,
+                                                        const hydroid_res_scaled_metrics* metrics,
+                                                        int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getDimensionPixelSize, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_layout_dimension_scaled(const hydroid_res_typed_array* array,
+                                                    size_t index,
+                                                    const hydroid_res_scaled_metrics* metrics,
+                                                    int32_t* out) {
   return give(array, index, out, &res::TypedArray::getLayoutDimension, fromC(*metrics));
 }
 

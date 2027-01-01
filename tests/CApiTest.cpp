@@ -11,11 +11,13 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "GoldenLifecycle.h"
 #include "TempDir.h"
 #include "hydroid/res/Complex.h"
 #include "hydroid/res/ConfigParser.h"
@@ -51,6 +53,13 @@ struct CResources {
   CResources(const CResources&) = delete;
   CResources& operator=(const CResources&) = delete;
   hydroid_res_resources* resources;
+};
+struct CLocaleConfig {
+  CLocaleConfig() : config(hydroid_res_locale_config_create()) {}
+  ~CLocaleConfig() { hydroid_res_locale_config_destroy(config); }
+  CLocaleConfig(const CLocaleConfig&) = delete;
+  CLocaleConfig& operator=(const CLocaleConfig&) = delete;
+  hydroid_res_locale_config* config;
 };
 struct CTheme {
   explicit CTheme(hydroid_res_theme* t) : theme(t) {}
@@ -383,6 +392,94 @@ TEST(CApi, ConvertsDimensionsAndFractions) {
   EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_size(quarter, &m), 1);
   EXPECT_EQ(hydroid_res_complex_to_fraction(0x40000030, 200, 1000), 100.0f);  // 50%
   EXPECT_EQ(hydroid_res_complex_to_fraction(0x40000031, 200, 1000), 500.0f);  // 50%p
+}
+
+// Those that take the font scale are as the C++ ones with DisplayMetrics::forDensity, by the curve
+// and without one, and of the others none is (#465).
+TEST(CApi, ScalesSpByTheFontScale) {
+  TempDir dir;
+  dir.write("values/v.xml",
+            "<resources><array name='sizes'><item>30sp</item><item>14.3sp</item><item>-0.1sp</item>"
+            "<item>5dp</item><item>-1</item><item>text</item></array></resources>");
+  CTable table;
+  ASSERT_EQ(hydroid_res_table_add_package(table.table, dir.path().u8string().c_str(), "com.example",
+                                          0x7f),
+            1)
+      << hydroid_res_table_error(table.table);
+  const CResources r(table.table);
+  hydroid_res_typed_array* sizes = nullptr;
+  ASSERT_EQ(hydroid_res_resources_obtain_typed_array(
+                r.resources, hydroid_res_table_find(table.table, "@array/sizes", "com.example"),
+                &sizes, nullptr),
+            1);
+  const CTypedArray owned(sizes);
+  ASSERT_EQ(hydroid_res_typed_array_length(sizes), 6u);
+
+  for (const float scale : {0.0f, 0.85f, 1.0f, 1.02f, 1.03f, 1.15f, 1.27f, 2.0f, 2.5f}) {
+    SCOPED_TRACE(scale);
+    const DisplayMetrics cpp = DisplayMetrics::forDensity(240, scale);
+    const hydroid_res_scaled_metrics m = {cpp.density, scale, cpp.xdpi};
+    for (uint32_t unit = 0; unit <= 5; unit++) {
+      SCOPED_TRACE(unit);
+      for (const float value : {30.0f, 14.3f, -0.1f, 0.0f, 250.0f}) {
+        EXPECT_EQ(hydroid_res_apply_dimension_scaled(unit, value, &m),
+                  applyDimension(static_cast<DimUnit>(unit), value, cpp));
+        EXPECT_EQ(hydroid_res_derive_dimension_scaled(unit, value, &m),
+                  deriveDimension(static_cast<DimUnit>(unit), value, cpp));
+        const uint32_t data = floatToComplex(value, unit).value();
+        EXPECT_EQ(hydroid_res_complex_to_dimension_scaled(data, &m), complexToDimension(data, cpp));
+        EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_offset_scaled(data, &m),
+                  complexToDimensionPixelOffset(data, cpp));
+        EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_size_scaled(data, &m),
+                  complexToDimensionPixelSize(data, cpp));
+      }
+    }
+    for (size_t i = 0; i < 4; i++) {
+      SCOPED_TRACE(i);
+      hydroid_res_value v{};
+      ASSERT_EQ(hydroid_res_typed_array_value(sizes, i, &v, nullptr, nullptr), 1);
+      ASSERT_EQ(v.kind, HYDROID_RES_VALUE_DIMENSION);
+      float f = 0;
+      int32_t px = 0;
+      EXPECT_EQ(hydroid_res_typed_array_dimension_scaled(sizes, i, &m, &f), 1);
+      EXPECT_EQ(f, complexToDimension(v.data, cpp));
+      EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_offset_scaled(sizes, i, &m, &px), 1);
+      EXPECT_EQ(px, complexToDimensionPixelOffset(v.data, cpp));
+      EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_size_scaled(sizes, i, &m, &px), 1);
+      EXPECT_EQ(px, complexToDimensionPixelSize(v.data, cpp));
+      px = 0;
+      EXPECT_EQ(hydroid_res_typed_array_layout_dimension_scaled(sizes, i, &m, &px), 1);
+      EXPECT_EQ(px, complexToDimensionPixelSize(v.data, cpp));
+    }
+  }
+
+  const hydroid_res_scaled_metrics twice = {1, 2, 160};
+  const hydroid_res_display_metrics alike = {1, 2, 160};
+  float f = 5;
+  EXPECT_EQ(hydroid_res_typed_array_dimension_scaled(sizes, 0, &twice, &f), 1);
+  EXPECT_EQ(f, 38.0f);
+  EXPECT_EQ(hydroid_res_typed_array_dimension(sizes, 0, &alike, &f), 1);
+  EXPECT_EQ(f, 60.0f);
+  EXPECT_EQ(hydroid_res_apply_dimension_scaled(6, 30, &twice), 0.0f);
+  EXPECT_EQ(hydroid_res_derive_dimension_scaled(6, 30, &twice), 0.0f);
+
+  // A whole number is a layout_dimension alone, a text is none, and nor is what is past the end.
+  int32_t px = 5;
+  f = 5;
+  EXPECT_EQ(hydroid_res_typed_array_layout_dimension_scaled(sizes, 4, &twice, &px), 1);
+  EXPECT_EQ(px, -1);
+  px = 5;
+  for (size_t i = 4; i <= 6; i++) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_scaled(sizes, i, &twice, &f), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_offset_scaled(sizes, i, &twice, &px), 0);
+    EXPECT_EQ(hydroid_res_typed_array_dimension_pixel_size_scaled(sizes, i, &twice, &px), 0);
+    if (i > 4) {
+      EXPECT_EQ(hydroid_res_typed_array_layout_dimension_scaled(sizes, i, &twice, &px), 0);
+    }
+  }
+  EXPECT_EQ(f, 5.0f);
+  EXPECT_EQ(px, 5);
 }
 
 // What failed is in hydroid_res_table_error until the next load, and the table holds what it did.
@@ -1280,6 +1377,7 @@ TEST(CApi, DestroysNothingOfNull) {
   hydroid_res_typed_array_destroy(nullptr);
   hydroid_res_color_state_list_destroy(nullptr);
   hydroid_res_font_family_destroy(nullptr);
+  hydroid_res_locale_config_destroy(nullptr);
 }
 
 // An app of a theme, two styles and a value of each kind an attribute converts to.
@@ -2449,6 +2547,324 @@ TEST(CApi, KeepsColorsAndFontsAfterTheirTable) {
   ASSERT_EQ(count, 1u);
   EXPECT_EQ(states[0], static_cast<int32_t>(pressed));
   hydroid_res_color_state_list_destroy(list);
+}
+
+// The languages of `config`, then the default one after a '*', if there is one.
+std::vector<std::string> languagesOf(const hydroid_res_locale_config* config) {
+  std::vector<std::string> out;
+  const size_t count = hydroid_res_locale_config_count(config);
+  for (size_t i = 0; i < count; i++) {
+    const char* tag = hydroid_res_locale_config_locale(config, i);
+    out.push_back(tag ? tag : "(null)");
+  }
+  EXPECT_EQ(hydroid_res_locale_config_locale(config, count), nullptr);
+  EXPECT_EQ(hydroid_res_locale_config_locale(config, static_cast<size_t>(-1)), nullptr);
+  if (const char* tag = hydroid_res_locale_config_default_locale(config)) {
+    out.push_back(std::string("*") + tag);
+  }
+  return out;
+}
+
+// A golden app replayed by the C API, with the LocaleConfig `config`.
+class CLifecycleApp : public test::LifecycleApp {
+ public:
+  CLifecycleApp(const hydroid_res_table* table, const char* package,
+                const hydroid_res_locale_config* config)
+      : table_(table), package_(package), config_(config), resources_(table) {}
+  void setConfiguration(const test::GoldenDevice& device,
+                        const std::vector<std::string>& languages) override {
+    const hydroid_res_config c = toC(device.config);
+    std::vector<const char*> tags;
+    for (const std::string& language : languages) tags.push_back(language.c_str());
+    EXPECT_EQ(
+        hydroid_res_resources_set_configuration(resources_.resources, &c, tags.data(), tags.size()),
+        1);
+  }
+  void setLocaleConfig() override {
+    EXPECT_EQ(hydroid_res_resources_set_locale_config(resources_.resources, config_), 1);
+  }
+  Config configuration() const override {
+    const hydroid_res_config c = configurationOf(resources_.resources);
+    Config out;  // the locale alone, which is what is compared
+    std::memcpy(out.lang.data(), c.lang, sizeof c.lang);
+    std::memcpy(out.region.data(), c.region, sizeof c.region);
+    std::memcpy(out.script.data(), c.script, sizeof c.script);
+    std::memcpy(out.variant.data(), c.variant, sizeof c.variant);
+    return out;
+  }
+  std::string text(const std::string& name) const override {
+    const uint32_t id =
+        hydroid_res_table_find(table_, ("@string/" + name).c_str(), package_.c_str());
+    hydroid_res_value value{};
+    if (hydroid_res_resources_value(resources_.resources, id, &value, nullptr) != 1) return "none";
+    return res::text(value);
+  }
+
+ private:
+  const hydroid_res_table* table_;
+  std::string package_;
+  const hydroid_res_locale_config* config_;
+  CResources resources_;
+};
+
+// The res/ folder of a golden app and the .hrt file made of it, each after the package android of
+// GoldenLifecycle.h in a table of the C API.
+struct GoldenAppTables {
+  GoldenAppTables(const char* res, const char* package) {
+    ResourceTable table;
+    test::addFrameworkPackage(table, dir);
+    EXPECT_TRUE(table.addPackage(res, package, kAppPackageId));
+    if (table.packages().size() != 2) return;
+    names = test::stringNames(*table.package(package));
+    dir.write("app.hrt", toHrt(*table.package(package)));
+    const std::string android = (dir.path() / "android").u8string();
+    const std::string file = (dir.path() / "app.hrt").u8string();
+    for (const CTable* c : {&folder, &hrt}) {
+      EXPECT_EQ(hydroid_res_table_add_package(c->table, android.c_str(), "android", 0x01), 1)
+          << hydroid_res_table_error(c->table);
+    }
+    EXPECT_EQ(hydroid_res_table_add_package(folder.table, res, package, 0x7f), 1)
+        << hydroid_res_table_error(folder.table);
+    EXPECT_EQ(hydroid_res_table_add_hrt(hrt.table, file.c_str()), 1)
+        << hydroid_res_table_error(hrt.table);
+  }
+
+  TempDir dir;  // before the tables, which have a file in it mapped
+  std::set<std::string> names;
+  CTable folder;
+  CTable hrt;
+};
+
+// What Android picked for an app with a default language, as GoldenLocaleConfigTest checks the C++
+// API: with the app and its LocaleConfig from the res/ folder, and with both from a .hrt file.
+TEST(CApiLocaleConfig, PicksWhatAndroidPicked) {
+  constexpr const char* kPackage = "com.itechnika.hydroid.golden.localeconfig";
+  const GoldenAppTables app(HYDROID_LOCALECONFIG_RES_DIR, kPackage);
+  for (const CTable* c : {&app.folder, &app.hrt}) {
+    const CResources resources(c->table);
+    const uint32_t id = hydroid_res_table_find(c->table, "@xml/locales_config", kPackage);
+    for (const bool ofFile : {true, false}) {
+      SCOPED_TRACE(std::string(c == &app.hrt ? ".hrt" : "res/") + (ofFile ? ", file" : ", table"));
+      const CLocaleConfig config;
+      const int read =
+          ofFile ? hydroid_res_locale_config_read_file(
+                       config.config, HYDROID_LOCALECONFIG_RES_DIR "/xml/locales_config.xml")
+                 : hydroid_res_locale_config_read_resource(config.config, resources.resources, id);
+      ASSERT_EQ(read, 1) << hydroid_res_locale_config_error(config.config);
+      EXPECT_EQ(languagesOf(config.config),
+                (std::vector<std::string>{"en-US", "fr", "es", "*en-US"}));
+      test::expectLifecyclesMatch(HYDROID_GOLDEN_LOCALECONFIG_DIR, app.names, [&] {
+        return std::make_unique<CLifecycleApp>(c->table, kPackage, config.config);
+      });
+    }
+  }
+}
+
+// And for one without a LocaleConfig, which one of no languages is too.
+TEST(CApiLocaleConfig, PicksWhatAndroidPickedWithoutOne) {
+  constexpr const char* kPackage = "com.itechnika.hydroid.golden.nolocale";
+  const GoldenAppTables app(HYDROID_NOLOCALE_RES_DIR, kPackage);
+  const CLocaleConfig none;
+  EXPECT_TRUE(languagesOf(none.config).empty());
+  for (const CTable* c : {&app.folder, &app.hrt}) {
+    for (const bool given : {false, true}) {
+      SCOPED_TRACE(std::string(c == &app.hrt ? ".hrt" : "res/") + (given ? ", given none" : ""));
+      test::expectLifecyclesMatch(HYDROID_GOLDEN_NOLOCALE_DIR, app.names, [&] {
+        auto replayed = std::make_unique<CLifecycleApp>(c->table, kPackage, none.config);
+        if (given) replayed->setLocaleConfig();
+        return replayed;
+      });
+    }
+  }
+}
+
+// An app of a string in es too and some LocaleConfigs, with no package android.
+struct AppOfLanguages {
+  AppOfLanguages() {
+    const std::string open =
+        "<locale-config xmlns:android='http://schemas.android.com/apk/res/android'";
+    dir.write("res/values/v.xml",
+              "<resources><string name='s'>default</string><string name='fr'>fr</string>"
+              "</resources>");
+    dir.write("res/values-es/v.xml", "<resources><string name='s'>es</string></resources>");
+    dir.write("res/xml/a.xml",
+              open +
+                  " android:defaultLocale='es'><locale android:name='es'/>"
+                  "<locale android:name='zh-Hant-TW'/><locale android:name='de-DE-1996'/>"
+                  "<locale android:name='es-419'/><locale android:name='ca-valencia'/>"
+                  "<locale android:name='he'/><locale android:name='iw'/>"
+                  "<locale android:name='not a tag'/><locale android:name='es'/>"
+                  "<locale android:name='fr'/></locale-config>");
+    dir.write("res/xml/b.xml", open + "><locale android:name='@string/fr'/></locale-config>");
+    dir.write("res/xml/und.xml", open +
+                                     " android:defaultLocale='no tag'><locale "
+                                     "android:name='no tag'/></locale-config>");
+    dir.write("res/xml/wrong.xml",
+              open + "\n android:defaultLocale='de'><locale android:name='fr'/></locale-config>");
+    dir.write("res/xml/other.xml", "<other/>");
+    EXPECT_EQ(hydroid_res_table_add_package(table.table, path("res").c_str(), "com.example", 0x7f),
+              1)
+        << hydroid_res_table_error(table.table);
+    resources = std::make_unique<CResources>(table.table);
+  }
+
+  std::string path(const char* relative) const {
+    return (dir.path() / std::filesystem::u8path(relative)).u8string();
+  }
+  int read(const CLocaleConfig& config, const char* name) const {
+    return hydroid_res_locale_config_read_resource(
+        config.config, resources->resources,
+        hydroid_res_table_find(table.table, name, "com.example"));
+  }
+  // @string/s for a user of fr, then es, as an app has it whose configuration was set before.
+  std::string picked() const {
+    const hydroid_res_config device{};
+    const char* languages[] = {"fr-FR", "es-ES"};
+    EXPECT_EQ(hydroid_res_resources_set_configuration(resources->resources, &device, languages, 2),
+              1);
+    hydroid_res_value value{};
+    EXPECT_EQ(hydroid_res_resources_value(
+                  resources->resources,
+                  hydroid_res_table_find(table.table, "@string/s", "com.example"), &value, nullptr),
+              1);
+    return text(value);
+  }
+
+  TempDir dir;
+  CTable table;
+  std::unique_ptr<CResources> resources;
+};
+
+// Its languages as tags, which stay when the table has gone, and which set_configuration takes.
+TEST(CApiLocaleConfig, GivesTheLanguagesOfTheApp) {
+  const std::vector<std::string> want = {"es", "zh-Hant-TW", "de-DE-1996", "es-419", "ca-valencia",
+                                         "he", "iw",         "fr",         "*es"};
+  const CLocaleConfig ofFile;
+  const CLocaleConfig ofTable;
+  const CLocaleConfig other;
+  {
+    const AppOfLanguages app;
+    ASSERT_EQ(hydroid_res_locale_config_read_file(ofFile.config, app.path("res/xml/a.xml").c_str()),
+              1)
+        << hydroid_res_locale_config_error(ofFile.config);
+    ASSERT_EQ(app.read(ofTable, "@xml/a"), 1) << hydroid_res_locale_config_error(ofTable.config);
+
+    // One with no default, and a reference, which only the table follows.
+    ASSERT_EQ(app.read(other, "@xml/b"), 1) << hydroid_res_locale_config_error(other.config);
+    EXPECT_EQ(languagesOf(other.config), std::vector<std::string>{"fr"});
+    ASSERT_EQ(hydroid_res_locale_config_read_file(other.config, app.path("res/xml/b.xml").c_str()),
+              1);
+    EXPECT_TRUE(languagesOf(other.config).empty());
+    // A default of no language.
+    ASSERT_EQ(app.read(other, "@xml/und"), 1);
+    EXPECT_EQ(languagesOf(other.config), std::vector<std::string>{"*und"});
+  }
+  EXPECT_EQ(languagesOf(ofFile.config), want);
+  EXPECT_EQ(languagesOf(ofTable.config), want);
+
+  const CTable table;
+  const CResources resources(table.table);
+  for (size_t i = 0; i < hydroid_res_locale_config_count(ofTable.config); i++) {
+    const char* tag = hydroid_res_locale_config_locale(ofTable.config, i);
+    const hydroid_res_config device{};
+    EXPECT_EQ(hydroid_res_resources_set_configuration(resources.resources, &device, &tag, 1), 1)
+        << tag;
+  }
+}
+
+// The tags are of what the resources are picked by, which is not always what is written, as
+// hydroid_res.h says.
+TEST(CApiLocaleConfig, GivesATagOfWhatTheResourcesArePickedBy) {
+  const TempDir dir;
+  std::string file =
+      "<locale-config xmlns:android='http://schemas.android.com/apk/res/android' "
+      "android:defaultLocale='zh-yue-HK'>";
+  for (const char* name : {"zh-yue-HK", "ar-EG-u-nu-latn", "ar-EG", "sl-rozaj-biske",
+                           "ca-ES-valencia-1996", "und", "not a tag"}) {
+    file += std::string("<locale android:name='") + name + "'/>";
+  }
+  dir.write("a.xml", file + "</locale-config>");
+  const CLocaleConfig config;
+  ASSERT_EQ(
+      hydroid_res_locale_config_read_file(config.config, (dir.path() / "a.xml").u8string().c_str()),
+      1)
+      << hydroid_res_locale_config_error(config.config);
+  EXPECT_EQ(languagesOf(config.config),
+            (std::vector<std::string>{"zh", "ar-EG", "sl-biske", "ca-ES-1996ncia", "und", "*zh"}));
+}
+
+// One that cannot be read is 0, with why, and leaves the languages that were read before.
+TEST(CApiLocaleConfig, KeepsWhatItHasIfAReadFails) {
+  const AppOfLanguages app;
+  const CLocaleConfig config;
+  EXPECT_STREQ(hydroid_res_locale_config_error(config.config), "");
+  ASSERT_EQ(app.read(config, "@xml/a"), 1);
+  EXPECT_STREQ(hydroid_res_locale_config_error(config.config), "");
+  const std::vector<std::string> before = languagesOf(config.config);
+
+  const std::string why = "default locale 'de' is not one of the <locale> names\n";
+  const std::string none = "the resource of the LocaleConfig is not there, or is no XML file\n";
+  for (const auto& [name, error] : std::vector<std::pair<const char*, std::string>>{
+           {"@xml/wrong", ":1: " + why},
+           {"@xml/other", ":1: expected <locale-config>, not <other>\n"},
+           {"@string/s", none},
+           {"@xml/none", none},
+       }) {
+    SCOPED_TRACE(name);
+    EXPECT_EQ(app.read(config, name), 0);
+    const std::string said = hydroid_res_locale_config_error(config.config);
+    ASSERT_GE(said.size(), error.size()) << said;
+    EXPECT_EQ(said.substr(said.size() - error.size()), error);
+    if (error != none) {
+      EXPECT_EQ(said.rfind("xml", 0), 0u) << said;
+    }
+    EXPECT_EQ(languagesOf(config.config), before);
+  }
+
+  EXPECT_EQ(
+      hydroid_res_locale_config_read_file(config.config, app.path("res/xml/wrong.xml").c_str()), 0);
+  const std::string said = hydroid_res_locale_config_error(config.config);
+  EXPECT_NE(said.find("wrong.xml:1: " + why), std::string::npos) << said;
+  EXPECT_EQ(hydroid_res_locale_config_read_file(config.config, app.path("none.xml").c_str()), 0);
+  EXPECT_STRNE(hydroid_res_locale_config_error(config.config), "");
+  EXPECT_EQ(hydroid_res_locale_config_read_file(config.config, "\xff\xfe.xml"), 0);
+#ifdef _WIN32
+  EXPECT_STREQ(hydroid_res_locale_config_error(config.config),
+               "the path of the LocaleConfig is not UTF-8\n");
+#else
+  EXPECT_STRNE(hydroid_res_locale_config_error(config.config), "");
+#endif
+  EXPECT_EQ(languagesOf(config.config), before);
+
+  // And one that is read takes the error away.
+  app.dir.write("한글.xml", "<locale-config/>");
+  EXPECT_EQ(hydroid_res_locale_config_read_file(config.config, app.path("한글.xml").c_str()), 1)
+      << hydroid_res_locale_config_error(config.config);
+  EXPECT_STREQ(hydroid_res_locale_config_error(config.config), "");
+  EXPECT_TRUE(languagesOf(config.config).empty());
+}
+
+// The resources have a copy of it from the next configuration on, until they are given another.
+TEST(CApiLocaleConfig, IsTakenInByTheNextConfiguration) {
+  const AppOfLanguages app;
+  EXPECT_EQ(app.picked(), "es");  // of es, the only one the table has
+  {
+    const CLocaleConfig config;
+    ASSERT_EQ(app.read(config, "@xml/a"), 1);
+    EXPECT_EQ(hydroid_res_resources_set_locale_config(app.resources->resources, config.config), 1);
+  }
+  const auto language = [&] {
+    return std::string(configurationOf(app.resources->resources).lang, 2);
+  };
+  EXPECT_EQ(language(), "es");
+  EXPECT_EQ(app.picked(), "es");
+  EXPECT_EQ(language(), "fr");  // both are read in now, fr first
+
+  const CLocaleConfig none;
+  EXPECT_EQ(hydroid_res_resources_set_locale_config(app.resources->resources, none.config), 1);
+  EXPECT_EQ(language(), "fr");
+  EXPECT_EQ(app.picked(), "default");  // of fr alone, the first of the configuration
+  EXPECT_EQ(language(), "fr");
 }
 
 }  // namespace

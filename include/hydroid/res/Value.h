@@ -4,6 +4,7 @@
 #include <iosfwd>
 #include <type_traits>
 
+#include "hydroid/res/AbiGuard.h"
 #include "hydroid/res/Export.h"
 #include "hydroid/res/ResId.h"
 

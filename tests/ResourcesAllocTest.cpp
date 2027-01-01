@@ -835,6 +835,86 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
 #endif
 }
 
+// The LocaleConfig of an app through the C API (#466), for each allocation it makes, failing it: a
+// read that fails says why and leaves the languages that were there, whole.
+TEST(ResourcesAllocations, TheCApiKeepsALocaleConfigWithoutMemoryForAnother) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  // Tags longer than a std::string holds in itself, so that each allocates.
+  const std::string open =
+      "<locale-config xmlns:android=\"http://schemas.android.com/apk/res/android\" ";
+  dir.write("res/xml/a.xml", open +
+                                 "android:defaultLocale=\"@string/a\"><locale "
+                                 "android:name=\"zzz-Latn-US-abcdefgh\"/></locale-config>");
+  dir.write("res/xml/b.xml", open +
+                                 "android:defaultLocale=\"yyy-Latn-US-abcdefgh\"><locale "
+                                 "android:name=\"yyy-Latn-US-abcdefgh\"/></locale-config>");
+  dir.write("res/values/v.xml",
+            "<resources><string name=\"a\">zzz-Latn-US-abcdefgh</string></resources>");
+  const std::string res = (dir.path() / "res").u8string();
+  const std::string file = (dir.path() / "res" / "xml" / "b.xml").u8string();
+  hydroid_res_table* table = hydroid_res_table_create();
+  ASSERT_NE(table, nullptr);
+  ASSERT_EQ(hydroid_res_table_add_package(table, res.c_str(), "com.example", 0x7f), 1)
+      << hydroid_res_table_error(table);
+  const uint32_t id = hydroid_res_table_find(table, "com.example:xml/a", nullptr);
+
+  int failures = 0;  // in one run
+  int notCreated = 0;
+  int notRead = 0;
+  int notSet = 0;
+  const auto run = [&] {
+    failures = 0;
+    hydroid_res_resources* resources = hydroid_res_resources_create(table);
+    hydroid_res_locale_config* config = hydroid_res_locale_config_create();
+    if (resources && config) {
+      const char* language = nullptr;  // of the last that was read
+      const auto check = [&](int read, const char* next) {
+        if (read == 1) {
+          language = next;
+          EXPECT_STREQ(hydroid_res_locale_config_error(config), "");
+        } else {
+          failures++;
+          notRead++;
+          EXPECT_EQ(read, 0);
+          EXPECT_STREQ(hydroid_res_locale_config_error(config), "out of memory\n");
+        }
+        ASSERT_EQ(hydroid_res_locale_config_count(config), language ? 1u : 0u);
+        EXPECT_STREQ(hydroid_res_locale_config_locale(config, 0), language);
+        EXPECT_STREQ(hydroid_res_locale_config_default_locale(config), language);
+      };
+      check(hydroid_res_locale_config_read_resource(config, resources, id), "zzz-Latn-US-abcdefgh");
+      check(hydroid_res_locale_config_read_file(config, file.c_str()), "yyy-Latn-US-abcdefgh");
+      const int set = hydroid_res_resources_set_locale_config(resources, config);
+      if (set != 1) {
+        failures++;
+        notSet++;
+        EXPECT_EQ(set, -1);
+      }
+    } else {
+      failures++;
+      notCreated += config == nullptr;
+    }
+    hydroid_res_locale_config_destroy(config);
+    hydroid_res_resources_destroy(resources);
+  };
+  const long all = allocationsOf(run);
+  EXPECT_EQ(failures, 0) << "a call fails with no allocation failing";
+  if (all == 0) hydroid_res_table_destroy(table);
+  REQUIRE_COUNTED(all);
+  for (long failAt = 0; failAt < all; failAt++) {
+    SCOPED_TRACE(failAt);
+    EXPECT_NO_THROW(allocationsOf(run, failAt));
+  }
+  EXPECT_GT(notCreated, 0);
+  EXPECT_GT(notRead, 0);
+  EXPECT_GT(notSet, 0);
+  hydroid_res_table_destroy(table);
+#endif
+}
+
 // hydroid_res_table_add_package of a folder with a string too large for an APK, for each allocation
 // it makes, failing it (#394): it is 1 if the table holds the package, though there was no memory
 // for the text that tells of the string, and 0 if not. That text is given whole or not at all.
