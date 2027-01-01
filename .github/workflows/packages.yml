@@ -20,12 +20,12 @@ jobs:
         include:
           # The oldest Ubuntu there is a runner of, as a library made with a newer glibc or
           # libstdc++ does not link on an older one.
-          - { platform: linux-x64, os: ubuntu-22.04, options: --framework }
-          - { platform: linux-arm64, os: ubuntu-22.04-arm, options: "" }
-          - { platform: windows-x64, os: windows-2022, options: "" }
+          - { platform: linux-x64, os: ubuntu-22.04, options: --shared --framework }
+          - { platform: linux-arm64, os: ubuntu-22.04-arm, options: --shared }
+          - { platform: windows-x64, os: windows-2022, options: --shared }
     steps:
       - uses: actions/checkout@v5
-      - name: Make the package, and build a project with it
+      - name: Make the packages, static and shared, and build projects with them
         run: python3 scripts/package/package.py ${{ matrix.platform }} --out dist ${{ matrix.options }}
         shell: bash
       - uses: actions/upload-artifact@v5
@@ -43,22 +43,27 @@ jobs:
         run: python3 scripts/package/package.py macos-universal --out dist
       - name: Make the XCFramework
         run: python3 scripts/package/xcframework.py --out dist
-      - name: Use the XCFramework from Swift in a simulator
+      - name: Make the artifact bundle
+        run: |
+          rc=$(ls build/package-trial/hydroid-res-*/bin/hydroid-rc)
+          python3 scripts/package/artifactbundle.py "$rc" --out dist
+      - name: Use the XCFramework from Swift in simulators and Mac Catalyst
         run: |
           rc=$(ls build/package-trial/hydroid-res-*/bin/hydroid-rc)
           scripts/package/test_swift.sh dist/CHydroidRes.xcframework.zip "$rc"
-      - name: Archive an app with the XCFramework
+      - name: Archive apps with the XCFramework
         # By the newest Xcode there is as well, as each has its own way with a static framework.
         run: |
           python3 scripts/package/test_archive.py dist/CHydroidRes.xcframework.zip
           newest=$(ls -d /Applications/Xcode_[0-9]*.app | grep -vi beta | sort -V | tail -1)
           DEVELOPER_DIR=$newest python3 scripts/package/test_archive.py dist/CHydroidRes.xcframework.zip
-      - name: Check the XCFramework as before a release
-        # With its own checksum in Package.swift, which has that of a release only before its tag.
+      - name: Compile the resources of an app by the plugin in Xcode
+        run: scripts/package/test_xcode.sh dist
+      - name: Check the files of Package.swift as before a release
+        # With their own checksums in it, which has those of a release only before its tag.
         run: |
-          sum=$(swift package compute-checksum dist/CHydroidRes.xcframework.zip)
-          sed -i '' -E "s/checksum: \"[0-9a-f]+\"/checksum: \"$sum\"/" Package.swift
-          python3 scripts/package/check_release.py dist/CHydroidRes.xcframework.zip
+          python3 scripts/package/check_release.py --write dist
+          swift package dump-package > /dev/null
           git checkout Package.swift
       - uses: actions/upload-artifact@v5
         with:

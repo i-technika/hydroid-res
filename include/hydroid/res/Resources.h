@@ -47,7 +47,11 @@ struct LocaleConfig {
 // language, and as if not there if @null or @empty. But for a reference:
 // Android resolves @string/x, which takes a table, and here it is taken for its text, a name of no
 // language. So a <locale> of one is left out, and a default of one is "und" if a <locale> has the
-// same text, or else fails, though Android may have a default then.
+// same text, or else fails, though Android may have a default then. getLocaleConfig, below, reads
+// the file from a table, and follows them.
+// Nor does it take feature flags: a <locale> with an android:featureFlag is read whatever that is,
+// though aapt2 leaves it out of the app where the flag is off. An app that has one is to be read by
+// getLocaleConfig, whose table is without it.
 // nullopt, with what and where in `errors` if given, if the file cannot be read, is no XML, has
 // another root, or has a default that is not, letter for letter, one of the names: but for that
 // reference, Android has no default for an app then, and the locales without one change nothing.
@@ -76,7 +80,9 @@ struct ResolvedValue {
 // Every member may be called from any thread at any time, but not while the table changes. A
 // candidate it returns, or a ResolvedValue points to, is of the table: it stays what it is as the
 // configuration changes and the table adds packages, though another may be picked then
-// (generation()), and is good for as long as any pointer into the table (ResourceTable).
+// (generation()), and is good for as long as any pointer into the table (ResourceTable). That ends
+// as the table takes out or replaces a package, which each Resources of it takes in at its next
+// call as any other change.
 class Resources {
  public:
   // For `table`, which must outlive this, and the default configuration, which takes the values
@@ -135,7 +141,7 @@ class Resources {
   //   - The longer side of the screen in pixels is its width, so a phone held upright, of
   //     1080x2400, is 2400x1080 and takes values-2000x1000/, not values-800x480/.
   //   - navHidden is Any, as Android tells its resources nothing of it.
-  // The generation goes up if that changes what is picked (generation()). Each Resources looks for
+  // The generation changes if that changes what is picked (generation()). Each Resources looks for
   // the locales of the table in all its values once for each revision of it, and chooses the locale
   // again only when `locales`, the table or the LocaleConfig have changed, so a call that changes
   // the rest of the device, as a window is resized, costs little however many values the table
@@ -163,9 +169,10 @@ class Resources {
   // worst is older than they are, and has them thrown away at the next look. Not by one read
   // after them: setConfiguration may have been called in between, on another thread, and the
   // values of the configuration before would be kept as those of the new one.
-  // Each Resources counts its own, so only two of the same one can be compared. One that another is
-  // assigned to, or moved into, goes on with the number of that one, which may be what it was
-  // before with other values: throw away what is kept, and read the number again.
+  // No other Resources of the program has or had the same, but for one that was moved into this one
+  // or assigned to it, whose number it goes on with. So what is kept by the number is never taken
+  // for that of another Resources, as one of a changed copy of the table (ResourceTable). That is
+  // from 1.2 on: before, each counted its own.
   HYDROID_RES_API uint32_t generation() const;
 
   // The value of the resource `id` for the configuration, or nullptr if the table has no such
@@ -230,5 +237,18 @@ class Resources {
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
+
+// The LocaleConfig of the resource `id` of the table, the @xml/locales_config that the manifest of
+// the app names, as Android's LocaleConfig reads it. It is what parseLocaleConfig gives of the file
+// in the res/ folder, but of the tree that the table has of it, so an app that ships a .hrt file
+// and no folder has it too. That makes two differences. An element that the feature flags of the
+// package leave out (LoadOptions::featureFlags) is not in it, as in an app that aapt2 makes. And a
+// reference in it is followed, as getValue follows one, for the configuration of `resources`:
+// @string/x is its text, up to a NUL, or as if not there if that is @null or @empty. One that leads
+// to no text, and ?attr/x, is a name of no language.
+// nullopt, with what and where in `errors` if given, if the table has no such resource for the
+// configuration, it is no XML file, or that has what parseLocaleConfig fails for.
+HYDROID_RES_API std::optional<LocaleConfig> getLocaleConfig(
+    const Resources& resources, ResId id, std::vector<Diagnostic>* errors = nullptr);
 
 }  // namespace hydroid::res

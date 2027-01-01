@@ -1,0 +1,80 @@
+Package name=com.app id=7f
+  type bool id=01 entryCount=1
+    resource 0x7f010000 bool/more
+      () true
+  type color id=02 entryCount=2
+    resource 0x7f020000 color/a
+      () #ffffffff
+    resource 0x7f020001 color/accent
+      () #ff654321
+  type attr id=03 entryCount=4
+    resource 0x7f030000 attr/tint PUBLIC
+      () (attr) type=reference|color
+    resource 0x7f030001 attr/size PUBLIC
+      () (attr) type=dimension
+    resource 0x7f030002 attr/mode PUBLIC
+      () (attr) type=enum size=3
+        auto(0x7f040000)=0x00000002
+        off(0x7f040002)=0x00000000
+        on(0x7f040003)=0x00000001
+    resource 0x7f030003 attr/edge PUBLIC
+      () (attr) type=flags size=3
+        left(0x7f040001)=0x00000001
+        right(0x7f040004)=0x00000004
+        top(0x7f040005)=0x00000002
+  type id id=04 entryCount=6
+    resource 0x7f040000 id/auto
+      () (id)
+    resource 0x7f040001 id/left
+      () (id)
+    resource 0x7f040002 id/off
+      () (id)
+    resource 0x7f040003 id/on
+      () (id)
+    resource 0x7f040004 id/right
+      () (id)
+    resource 0x7f040005 id/top
+      () (id)
+  type string id=05 entryCount=3
+    resource 0x7f050000 string/a
+      () "new"
+    resource 0x7f050001 string/hidden
+      () "hidden 2"
+    resource 0x7f050002 string/title
+      () "App 2"
+  type style id=06 entryCount=2
+    resource 0x7f060000 style/Base
+      () (style) size=0
+    resource 0x7f060001 style/Theme
+      () (style) size=1 parent=style/Base (0x7f060000)
+        tint(0x7f030000)=@color/accent
+5
+ more 0 0 12
+6
+ a 0 0 7:31
+ accent 0 0 7:29
+3
+ tint 0 0 17
+ size 0 0 17
+ mode 0 0 17
+ edge 0 0 17
+11
+ auto 0 0 2
+ left 0 0 2
+ off 0 0 2
+ on 0 0 2
+ right 0 0 2
+ top 0 0 2
+20
+ a 0 0 5
+ hidden 0 0 5
+ title 0 0 5
+21
+ Base 0 0 14
+ Theme 0 0 14
+style
+style 3
+attr 131072 -2147483648 2147483647 16 16 17
+attr 65536 -2147483648 2147483647 16 16 17
+attr 64 -2147483648 2147483647
+attr 17 -2147483648 2147483647

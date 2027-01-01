@@ -745,6 +745,72 @@ CASES = {
     # so named is found, as overlayable, which it does not read in one, is text (#142).
     "ref-config-varying": values("<string name='s'>@configVarying/c</string>"),
     "ref-attr-private": values("<string name='s'>@^attr-private/c</string>"),
+    # Link reads what a macro holds in place of each reference to it, as what may be there. Its type
+    # takes a type id, as that of any resource, though the table has none of it (#470).
+    "macro-values": values(
+        "<macro name='size'>12dp</macro><macro name='color'>#123</macro><macro name='text'>a\\nb  c</macro>"
+        "<macro name='quoted'>\"  q \"</macro><macro name='tags'>a<b>b</b></macro><macro name='none'/>"
+        "<macro name='null'>@null</macro><macro name='ref'>@string/s</macro><macro name='macro'>@macro/size</macro>"
+        "<string name='s'>s</string><dimen name='size'>@macro/size</dimen><dimen name='twice'>@macro/macro</dimen>"
+        "<color name='color'>@macro/color</color><color name='none'>@macro/none</color>"
+        "<color name='ref'>@macro/ref</color><string name='size'>@macro/size</string>"
+        "<string name='text'>@macro/text</string><string name='quoted'>@macro/quoted</string>"
+        "<string name='tags'>@macro/tags</string><string name='none'>@macro/none</string>"
+        "<string name='own'>@com.probe:macro/text</string><string name='private'>@*macro/text</string>"
+        "<array name='a'><item>@macro/size</item><item>@macro/text</item><item>@macro/ref</item></array>"
+        "<string-array name='sa'><item>@macro/size</item></string-array>"
+        "<integer-array name='ia'><item>@macro/null</item></integer-array>"
+        "<plurals name='p'><item quantity='other'>@macro/text</item></plurals>"
+        "<item type='layout' name='l'>@macro/null</item>"),
+    "macro-style": values(
+        "<attr name='any'/><attr name='dim' format='dimension'/><attr name='str' format='string'/>"
+        "<attr name='col' format='color'/><attr name='one' format='integer'><enum name='x' value='1'/></attr>"
+        "<macro name='size'>12dp</macro><macro name='x'>x</macro><macro name='text'>a\\nb  c</macro>"
+        "<macro name='tags'>a<b>b</b></macro><macro name='attr'>?attr/col</macro><macro name='none'/>"
+        "<style name='S'><item name='any'>@macro/size</item><item name='dim'>@macro/size</item>"
+        "<item name='str'>@macro/size</item><item name='col'>@macro/attr</item><item name='one'>@macro/x</item></style>"
+        "<style name='T'><item name='any'>@macro/text</item><item name='str'>@macro/text</item></style>"
+        "<style name='U'><item name='any'>@macro/tags</item><item name='str'>@macro/none</item></style>"),
+    "macro-xml": layout(
+        "app:any='@macro/size' app:dim='@macro/size' app:str='@macro/text' app:col='@macro/attr' "
+        "app:one='@macro/null' size='@macro/size' text='@macro/text' "
+        "color='@macro/color' none='@macro/none'",
+        "<attr name='any'/><attr name='dim' format='dimension'/><attr name='str' format='string'/>"
+        "<attr name='col' format='color'/>"
+        "<attr name='one' format='integer'><enum name='x' value='1'/></attr>"
+        "<macro name='size'>12dp</macro><macro name='color'>#123</macro><macro name='text'>a\\nb  c</macro>"
+        "<macro name='attr'>?attr/col</macro><macro name='none'/>"
+        "<macro name='null'>@null</macro>"),
+    "macro-xml-enum": layout("app:one='@macro/x'", "<attr name='one'><enum name='x' value='1'/></attr>"
+                                                   "<macro name='x'>x</macro>"),
+    "macro-xml-text": layout("app:col='@macro/t'", "<attr name='col' format='color'/><macro name='t'>t</macro>"),
+    "macro-type-id": {"layout/l.xml": "<a/>", "menu/m.xml": "<menu/>",
+                      **values("<macro name='m'>#123</macro><string name='s'>s</string>")},
+    "macro-type-id-last": {"layout/l.xml": "<a/>", **values("<macro name='m'>#123</macro>")},
+    "macro-type-id-public": {"menu/m.xml": "<menu/>", **values(
+        "<macro name='m'>#123</macro><string name='s'>s</string>"
+        "<public type='string' name='s' id='0x7f010000'/><color name='c'>#123</color>")},
+    "macro-item": values("<item type='macro' name='m'>#123</item><bag type='macro' name='n'>#456</bag>"
+                         "<color name='c'>@macro/m</color><color name='d'>@macro/n</color>"),
+    "macro-flag-off": values("<macro name='m' android:featureFlag='com.probe.off'>#123</macro>"
+                             "<color name='c'>@macro/m</color>"),
+    "macro-default-product": values("<macro name='m' product='default'>#123</macro><color name='c'>@macro/m</color>"),
+    "macro-namespace": values("<macro name='m' xmlns:p='http://schemas.android.com/apk/res/com.probe'>@p:string/s</macro>"
+                              "<string name='s'>s</string><string name='r'>@macro/m</string>"),
+    "macro-unused-missing": values("<macro name='m'>@string/missing</macro>"),
+    "macro-missing": values("<macro name='m'>@string/missing</macro><string name='s'>@macro/m</string>"),
+    "macro-macro-missing": values("<macro name='m'>@macro/missing</macro><string name='s'>@macro/m</string>"),
+    "macro-makes-no-id": values("<macro name='m'>@+id/i</macro><string name='s'>@macro/m</string>"),
+    "macro-wrong-type": values("<macro name='m'>t</macro><dimen name='d'>@macro/m</dimen>"),
+    "macro-wrong-style": values("<macro name='m'>t</macro><attr name='a' format='dimension'/>"
+                                "<style name='S'><item name='a'>@macro/m</item></style>"),
+    "macro-apostrophe": values("<macro name='m'>it's</macro>"),
+    "macro-no-name": values("<macro>t</macro>"),
+    "macro-bad-name": values("<macro name='1m'>t</macro>"),
+    "macro-twice": values("<macro name='m'>t</macro><macro name='m'>t</macro>"),
+    "macro-twice-files": {**values("<macro name='m'>t</macro>"),
+                          "values/w.xml": "<resources><macro name='m'>t</macro></resources>"},
+    "macro-land": values("<macro name='m'>t</macro>", "values-land"),
     "ref-macro": values("<string name='s'>@macro/m</string>"),
     "ref-macro-private": values("<string name='s'>@*macro/m</string>"),
     "ref-macro-in-style": values("<attr name='a' format='string'/>"
@@ -2937,10 +3003,10 @@ def digest(dump: str) -> str:
     return "\n".join(out) + "\n"
 
 
-def write_dump(path: Path, dump: str) -> None:
+def write_dump(path: Path, dump: str, header: str = HEADER) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as out:
-        out.write(f"# {HEADER}\n")
+        out.write(f"# {header}\n")
         out.write(dump)
 
 

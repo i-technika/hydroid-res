@@ -1,0 +1,67 @@
+#!/bin/sh
+# Compiles a res/ folder into a folder hydroid-res, for an app to have among its resources:
+#
+#   hydroid-res-build <path>/hydroid-res [--with-framework] <res-folder> <of hydroid-rc compile>
+#
+#   app.hrt                the resources
+#   files/res/...          the images, fonts and raw files, where it has any
+#   framework.hrt, NOTICE  the framework it was compiled with, and AOSP's notice, --with-framework
+#
+# It is in hydroid-rc.artifactbundle.zip of a release, beside the hydroid-rc and the framework.hrt
+# it uses. HydroidResPlugin runs it, and a Run Script phase of Xcode can (README.md, "In Xcode").
+#
+# The folder is made anew each time, as a file that is no longer in res/ is to go. This removes
+# nothing but what it makes, and nothing at all from a folder that has anything else in it, or that
+# a folder it is to read is in.
+set -eu
+
+fail() {
+  echo "error: hydroid-res-build: $*" >&2
+  exit 1
+}
+
+[ $# -ge 3 ] || fail "needs <path>/hydroid-res [--with-framework] <res-folder> and a package"
+out=$1
+shift
+framework=
+if [ "$1" = --with-framework ]; then
+  framework=yes
+  shift
+fi
+res=$1
+shift
+here=$(cd "$(dirname "$0")" && pwd)
+
+case $out in
+  /?*/hydroid-res) ;;
+  *) fail "makes a folder whose whole path ends in /hydroid-res, not '$out'" ;;
+esac
+if [ -L "$out" ] || { [ -e "$out" ] && [ ! -d "$out" ]; }; then
+  fail "$out is there, and is no folder"
+fi
+for entry in "$out"/* "$out"/.[!.]* "$out"/..?*; do
+  # A pattern that nothing matches stays as it is.
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  case ${entry##*/} in
+    app.hrt | files | framework.hrt | NOTICE | hydroid-rc-*.tmp | .DS_Store) ;;
+    *) fail "$entry is there, which this did not make, so nothing is removed from $out" ;;
+  esac
+done
+# That of res/, and those after --library and -I, wherever a link to them leads.
+for path in "$res" "$@"; do
+  [ -d "$path" ] || continue
+  folder=$(CDPATH= cd -- "$path" && pwd -P)
+  while [ "$folder" != / ]; do
+    [ ! "$folder" -ef "$out" ] || fail "$path is in $out, so nothing is removed from there"
+    folder=$(dirname "$folder")
+  done
+done
+
+mkdir -p "$out"
+rm -rf "$out/files"
+rm -f "$out/app.hrt" "$out/framework.hrt" "$out/NOTICE" "$out"/hydroid-rc-*.tmp
+if [ "$framework" ]; then
+  cp "$here/framework.hrt" "$here/NOTICE" "$out"
+  set -- --framework "$here/framework.hrt" "$@"
+fi
+"$here/hydroid-rc" compile "$res" -o "$out/app.hrt" --files "$out/files" "$@"

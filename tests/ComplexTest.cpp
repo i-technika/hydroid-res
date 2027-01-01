@@ -169,11 +169,66 @@ TEST(DisplayMetrics, ZeroFontScaleMeansOne) {
   EXPECT_EQ(complexToDimension(0xe02, DisplayMetrics::forDensity(320, 0)), 28.0f);  // 14sp
 }
 
+TEST(DisplayMetrics, FontScaleConverterIsFrom103) {
+  for (const float fontScale : {0.0f, 0.85f, 1.0f, std::nextafter(1.03f, 0.0f)}) {
+    EXPECT_FALSE(DisplayMetrics::forDensity(320, fontScale).fontScaleConverter) << fontScale;
+  }
+  EXPECT_TRUE(DisplayMetrics::forDensity(320, 1.03f).fontScaleConverter);
+  EXPECT_FALSE(FontScaleConverter::forScale(std::numeric_limits<float>::quiet_NaN()));
+}
+
+// Metrics filled in without a converter scale every size in sp alike, as Android's do.
+TEST(DisplayMetrics, WithoutAConverterSpIsLinear) {
+  const DisplayMetrics linear{2, 4, 320};
+  EXPECT_FALSE(linear.fontScaleConverter);
+  DisplayMetrics curve = linear;
+  curve.fontScaleConverter = FontScaleConverter::forScale(2);
+  for (const float sp : {12.0f, 30.0f, 100.0f, 200.0f}) {
+    EXPECT_EQ(applyDimension(DimUnit::Sp, sp, linear), sp * 4);
+    EXPECT_EQ(deriveDimension(DimUnit::Sp, sp * 4, linear), sp);
+  }
+  EXPECT_EQ(applyDimension(DimUnit::Sp, 12, curve), 48.0f);
+  EXPECT_EQ(applyDimension(DimUnit::Sp, 30, curve), 76.0f);
+  EXPECT_EQ(applyDimension(DimUnit::Sp, 100, curve), 200.0f);
+  EXPECT_EQ(applyDimension(DimUnit::Sp, 200, curve), 400.0f);
+}
+
+TEST(FontScaleConverter, SpToDpAndBack) {
+  const auto at = [](float fontScale) { return FontScaleConverter::forScale(fontScale).value(); };
+  EXPECT_EQ(at(2).convertSpToDp(14), 26.0f);
+  EXPECT_EQ(at(2).convertDpToSp(26), 14.0f);
+  EXPECT_EQ(at(2).convertSpToDp(16), 28.0f);  // half way from 14sp to 18sp
+  EXPECT_EQ(at(2).convertDpToSp(28), 16.0f);
+  EXPECT_EQ(at(2).convertSpToDp(4), 8.0f);  // below the first size, from 0
+  EXPECT_EQ(at(2).convertSpToDp(-14), -26.0f);
+  EXPECT_EQ(at(2).convertSpToDp(0), 0.0f);
+  EXPECT_TRUE(std::isnan(at(2).convertSpToDp(std::numeric_limits<float>::quiet_NaN())));
+  // The third decimal does not count where there is a table: 1.155 is 1.15.
+  EXPECT_EQ(at(1.155f).convertSpToDp(14), 16.4f);
+  // Past the last table every size is scaled alike.
+  EXPECT_EQ(at(2.5f).convertSpToDp(100), 250.0f);
+  EXPECT_EQ(at(2.5f).convertDpToSp(250), 100.0f);
+}
+
+TEST(DeriveDimension, UndoesApplyDimension) {
+  DisplayMetrics m = DisplayMetrics::forDensity(320);
+  EXPECT_EQ(deriveDimension(DimUnit::Px, 5, m), 5.0f);
+  EXPECT_EQ(deriveDimension(DimUnit::Dp, 32, m), 16.0f);
+  EXPECT_EQ(deriveDimension(DimUnit::Sp, 28, m), 14.0f);
+  EXPECT_EQ(deriveDimension(DimUnit::In, 640, m), 2.0f);
+  EXPECT_EQ(deriveDimension(static_cast<DimUnit>(6), 5, m), 0.0f);  // no unit
+  // Nothing is divided by 0.
+  m = {0, 0, 0};
+  for (const DimUnit unit : {DimUnit::Dp, DimUnit::Sp, DimUnit::Pt, DimUnit::In, DimUnit::Mm}) {
+    EXPECT_EQ(deriveDimension(unit, 5, m), 0.0f);
+  }
+}
+
 TEST(ComplexToDimension, Units) {
   const DisplayMetrics m = DisplayMetrics::forDensity(320, 1.5f);
   EXPECT_EQ(complexToDimension(0x100, m), 1.0f);    // 1px
   EXPECT_EQ(complexToDimension(0x1001, m), 32.0f);  // 16dp × 2
-  EXPECT_EQ(complexToDimension(0xe02, m), 42.0f);   // 14sp × 3
+  EXPECT_EQ(complexToDimension(0xe02, m), 44.0f);   // 14sp is 22dp at a fontScale of 1.5
   // pt and mm in TypedValue.applyDimension's order: value * xdpi * (1.0f/72). For 5pt and 7mm
   // at xdpi 320, value * xdpi / 72 (or / 25.4f) differs in the last bit.
   EXPECT_EQ(complexToDimension(0x503, m), 5.0f * 320.0f * (1.0f / 72));  // 5pt

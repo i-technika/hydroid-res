@@ -108,7 +108,9 @@ The Android Open Source Project (https://source.android.com)
 
 The tables of src/core/LocaleDataTables.inc and src/core/XidTables.inc, and code that follows that of
 libs/androidfw, tools/aapt2 and core/java in frameworks/base. src/core/Cam16.cpp is a port of
-core/java/com/android/internal/graphics/cam there. All of it is changed from what it was made from.
+core/java/com/android/internal/graphics/cam there, and src/core/FontScaleConverter.cpp one of
+FontScaleConverterFactory.java and FontScaleConverterImpl.java in core/java/android/content/res, with
+their tables. All of it is changed from what it was made from.
 
 Copyright (C) 2005-2025 The Android Open Source Project
 

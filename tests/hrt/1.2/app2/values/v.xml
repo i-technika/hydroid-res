@@ -1,0 +1,10 @@
+<resources>
+  <public type="attr" name="tint" id="0x7f030000"/><public type="attr" name="size" id="0x7f030001"/>
+  <public type="attr" name="mode" id="0x7f030002"/><public type="attr" name="edge" id="0x7f030003"/>
+  <attr name="tint" format="color|reference"/><attr name="size" format="dimension"/>
+  <attr name="mode"><enum name="auto" value="2"/><enum name="off" value="0"/><enum name="on" value="0x1"/></attr>
+  <attr name="edge"><flag name="left" value="1"/><flag name="right" value="4"/><flag name="top" value="0x2"/></attr>
+  <bool name="more">true</bool><color name="a">#fff</color><color name="accent">#654321</color>
+  <string name="a">new</string><string name="title">App 2</string><string name="hidden">hidden 2</string>
+  <style name="Base"/><style name="Theme" parent="Base"><item name="tint">@color/accent</item></style>
+</resources>

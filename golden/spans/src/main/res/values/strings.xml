@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts with tags, which SpanDumpTest reads with getText. -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="app_name">Spans</string>
+
+    <!-- The tags Android knows, and those it does not. -->
+    <string name="known"><b>b</b> <i>i</i> <u>u</u> <big>big</big> <small>small</small> <sup>sup</sup> <sub>sub</sub> <strike>strike</strike> <tt>tt</tt> <marquee>marquee</marquee> <nobreak>nobreak</nobreak> <nohyphen>nohyphen</nohyphen></string>
+    <string name="unknown"><em>em</em> <strong>strong</strong> <B>B</B> <s>s</s> <font>font</font> <a>a</a> <annotation>annotation</annotation> <lineBreakConfig>lineBreakConfig</lineBreakConfig></string>
+    <string name="known_with_attributes"><b x="1">b</b> <i x="1">i</i> <u x="">u</u> <tt x="1">tt</tt> <li x="1">li</li> <marquee x="1">marquee</marquee> <nobreak x="1">nobreak</nobreak></string>
+    <!-- Android has one object for every marquee, which a text has in one place alone. -->
+    <string name="marquees">a <marquee>b</marquee> <b>c</b> <marquee>d</marquee> e</string>
+
+    <!-- Characters of one to four bytes of UTF-8, the last of which are two units of UTF-16. -->
+    <string name="korean">한국어 <b>굵은 글자</b>와 <i>기울인</i> 글자</string>
+    <string name="emoji">😀<b>😀</b>😀<i>a😀b</i><u>👨‍👩‍👧</u>é<tt>é한</tt>🇰🇷<sub>🇰🇷</sub></string>
+    <string name="combining">e\u0301<b>\u0301e</b>\u1112<i>\u1161\u11ab</i></string>
+
+    <!-- Tags with nothing in them. -->
+    <string name="empty_only"><b></b></string>
+    <string name="empty_start"><b></b><i/>한</string>
+    <string name="empty_middle">😀<b/><i></i>😀</string>
+    <string name="empty_end">한😀<b/><u></u></string>
+    <string name="empty_each">1<b/>2<i/>3<u/>4<big/>5<small/>6<sup/>7<sub/>8<strike/>9<tt/>10<marquee/>11<nobreak/>12<nohyphen/>13<font size="3" color="#ff0000" bgcolor="#00ff00" face="serif"/>14<a href="x"/>15<annotation k="v"/>16</string>
+    <string name="empty_within"><b><i></i>한<u/></b></string>
+
+    <!-- Tags in tags, and after one another. -->
+    <string name="nested"><b>가<i>나<u>다</u>라</i>마</b></string>
+    <string name="nested_alike"><b>가<b>나<b>다</b></b></b><b>라</b></string>
+    <string name="nested_exactly"><b><i><u><font color="#ff0000"><a href="x">😀</a></font></u></i></b></string>
+    <string name="adjacent"><b>가</b><i>나</i><b>다</b><i>라</i></string>
+    <string name="placeholders"><b>%1$d</b> of <i><xliff:g id="count" example="2">%2$s</xliff:g></i> <xliff:g id="x">a<u>b</u></xliff:g></string>
+
+    <!-- Whitespace that is collapsed, and that is not. -->
+    <string name="whitespace">   가   <b>   나   </b>   다
+        <i>
+            라
+        </i>   </string>
+    <string name="whitespace_quoted">"  가  "<b>"  나  "</b>"  "<i>  " 다"  </i></string>
+    <string name="whitespace_escaped">\u0020가\n<b>\t나\u0020</b>\u0020 <i>\n</i></string>
+    <string name="whitespace_only"> <b> </b> <i> </i> </string>
+    <string name="escapes">\'<b>\"\@\?</b>\\<i>&lt;b&gt;&amp;</i><![CDATA[<u>]]><tt><![CDATA[ & ]]></tt></string>
+
+    <!-- What Android widens to whole paragraphs. -->
+    <string name="li"><li>한</li></string>
+    <string name="li_within">가나<li>다</li>라마</string>
+    <string name="li_paragraphs">1가\n2<li>나</li>2\n3다\n<li>4라\n</li><li>5마</li>\n6<li>바\n7</li>사\n8</string>
+    <string name="li_at_ends"><li>가</li>나\n다<li>라</li></string>
+    <string name="li_empty"><li/>가<li/>나\n<li/>다\n라<li/></string>
+    <string name="li_emoji">😀😀\n😀<li>😀</li>😀\n😀</string>
+    <string name="li_nested"><li>가\n<li>나</li>다</li>라\n마</string>
+    <string name="height">가<font height="20">나</font>다\n라<font height="30" size="12">마\n바</font>사\n아</string>
+
+    <!-- The attributes of <font>, in any order, and others. -->
+    <string name="font"><font height="20">height</font>\n<font size="12">size</font> <font color="#ff0000">color</font> <font face="monospace">face</font> <font fgcolor="#00ff00">fgcolor</font> <font bgcolor="#0000ff">bgcolor</font></string>
+    <string name="font_all"><font bgcolor="#0000ff" color="#ff0000" face="serif" fgcolor="#00ff00" height="20" size="12" other="x">모두😀</font></string>
+    <string name="font_colors"><font color="#80ff0000">argb</font> <font color="#f00">rgb</font> <font color="red">name</font> <font color="@android:color/holo_blue_dark">resource</font> <font bgcolor="@android:color/holo_blue_dark">resource</font> <font color="">empty</font> <font color="nothing">nothing</font></string>
+    <!-- A value ends at its first ;, and what follows is taken for more attributes. -->
+    <string name="font_semicolon"><font face="a;size=3">1</font> <font color="#ff0000;color=#00ff00">2</font> <font face="a;b" size="4">3</font> <font face="x=y">4</font> <font face="">5</font></string>
+
+    <string name="links"><a href="https://example.com/?a=1&amp;b=2">link</a> <a href="x;y=z">semicolon</a> <a title="t">no href</a> <a class="c" href="h" title="t">링크😀</a> <a href="">empty</a></string>
+    <string name="annotations"><annotation font="title">one</annotation> <annotation a="1" b="2" c="">세 개</annotation> <annotation a="1;a=2">twice</annotation> <annotation a="x;y" b="z">semicolon</annotation> <annotation a="=">equals</annotation></string>
+    <string name="line_breaks"><lineBreakConfig style="strict">1</lineBreakConfig> <lineBreakConfig wordStyle="phrase">2</lineBreakConfig> <lineBreakConfig style="loose" wordStyle="none">3</lineBreakConfig> <lineBreakConfig x="y">4</lineBreakConfig></string>
+
+    <!-- Android's text ends at the first NUL. -->
+    <string name="nul_before_end"><b>가\u0000나</b></string>
+    <string name="nul_before_start">가\u0000<i>나</i></string>
+    <string name="nul_after"><b>가</b>\u0000나</string>
+    <string name="nul_unknown">가\u0000<em>나</em></string>
+
+    <string name="alias">@string/korean</string>
+</resources>

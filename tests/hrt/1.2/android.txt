@@ -1,0 +1,33 @@
+Package name=android id=01
+  type attr id=01 entryCount=3
+    resource 0x010101a5 attr/color PUBLIC
+      () (attr) type=color
+    resource 0x010101a6 attr/text PUBLIC
+      () (attr) type=string
+    resource 0x010101a7 attr/final PUBLIC STAGED_ID=0x01fe0000
+      () (attr) type=integer
+  type ^attr-private id=02 entryCount=1
+    resource 0x01020000 ^attr-private/secret
+      () (attr) type=integer
+  type string id=04 entryCount=1
+    resource 0x01040000 string/ok PUBLIC
+      () "OK"
+Package name=android id=01
+  type attr id=ff entryCount=1
+    resource 0x01ff0000 attr/staged PUBLIC STAGED
+      () (attr) type=integer
+3
+ color 0 0 17
+ text 0 0 17
+ final 33423360 0 17
+4
+ secret 0 0 17
+20
+ ok 0 0 5
+3
+ staged 0 1 17
+attr 16 -2147483648 2147483647
+attr 4 -2147483648 2147483647
+attr 4 -2147483648 2147483647
+attr 2 -2147483648 2147483647
+attr 4 -2147483648 2147483647

@@ -76,9 +76,12 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
     EXPECT_GT(steps, 0) << "no golden JSON in " << dir;
   }
 
-  // And every condition in the files of the app of styles (#99), and of that of colors, fonts and
-  // plurals (#100).
-  for (const char* dir : {HYDROID_GOLDEN_STYLES_DIR, HYDROID_GOLDEN_TREES_DIR}) {
+  // And every condition in the files of the app of styles (#99), in those of its font scales
+  // (#465), and in those of the apps of colors, fonts and plurals (#100), of tags (#477), and of
+  // AppCompat and Material Components (#470).
+  for (const char* dir :
+       {HYDROID_GOLDEN_STYLES_DIR, HYDROID_GOLDEN_FONTSCALE_DIR, HYDROID_GOLDEN_TREES_DIR,
+        HYDROID_GOLDEN_SPANS_DIR, HYDROID_LIBRARIES_DIR}) {
     int files = 0;
     for (const auto& file : std::filesystem::directory_iterator(dir)) {
       if (file.path().extension() != ".json") continue;
@@ -93,7 +96,8 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
 
 TEST(SdkBaseline, GoldenAppBuildsForEmulatedLevel) {
   for (const char* file : {HYDROID_GOLDEN_APP_GRADLE, HYDROID_GOLDEN_LOCALECONFIG_GRADLE,
-                           HYDROID_GOLDEN_NOLOCALE_GRADLE, HYDROID_GOLDEN_TREES_GRADLE}) {
+                           HYDROID_GOLDEN_NOLOCALE_GRADLE, HYDROID_GOLDEN_SPANS_GRADLE,
+                           HYDROID_GOLDEN_TREES_GRADLE, HYDROID_LIBRARIES_GRADLE}) {
     SCOPED_TRACE(file);
     std::ifstream in(file);
     ASSERT_TRUE(in) << "cannot open " << file;
@@ -168,7 +172,8 @@ TEST(SdkBaseline, Aapt2GoldenComesFromScriptPins) {
   for (const char* path :
        {HYDROID_AAPT2_VALUES, HYDROID_AAPT2_CONFIGS, HYDROID_AAPT2_TABLE, HYDROID_AAPT2_APP_TABLE,
         HYDROID_AAPT2_TABLE_CASES, HYDROID_AAPT2_STRINGS, HYDROID_AAPT2_FRAMEWORK,
-        HYDROID_AAPT2_TABLE_TREES, HYDROID_AAPT2_APP_TREES, HYDROID_AAPT2_FRAMEWORK_TREES}) {
+        HYDROID_AAPT2_TABLE_TREES, HYDROID_AAPT2_APP_TREES, HYDROID_AAPT2_FRAMEWORK_TREES,
+        HYDROID_AAPT2_R}) {
     std::ifstream in(path);
     ASSERT_TRUE(in) << "cannot open " << path;
     std::string header;

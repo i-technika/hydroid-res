@@ -38,7 +38,7 @@ class ResourcesLock {
 
   // A number of what `resources` holds now, a table and its configuration, that no other
   // Resources has or had. It moves with that, so an assignment to `resources`, or a swap, changes
-  // it, where the generation, which each counts from 0, may be the same.
+  // it. Of 64 bits, it never comes again, as a generation may.
   uint64_t serial() const;
   uint32_t generation() const;
 

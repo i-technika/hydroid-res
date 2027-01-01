@@ -1,6 +1,7 @@
-// hydroid-rc: compiles an Android res/ folder into a .hrt file (ResourceTable::addHrt), and prints
-// such a folder or file as `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does,
-// or the values of it that a device picks.
+// hydroid-rc: compiles an Android res/ folder into a .hrt file (ResourceTable::addHrt), writes the
+// constants that code names its resources by (Constants.h), and prints such a folder or file as
+// `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does, the values of it that a
+// device picks, or what a file names of other packages.
 
 #include "core/FileOffsetBits.h"
 
@@ -35,6 +36,8 @@
 #include <unistd.h>
 #endif
 
+#include "Constants.h"
+#include "core/Formats.h"
 #include "core/FullPath.h"
 #include "core/PackageImage.h"
 #include "hydroid/res/Config.h"
@@ -50,6 +53,7 @@
 namespace {
 
 namespace fs = std::filesystem;
+namespace rc = hydroid::rc;
 namespace res = hydroid::res;
 using res::detail::extended;
 using res::detail::fullPath;
@@ -60,26 +64,35 @@ int usage() {
       "usage: hydroid-rc --version\n"
       "       hydroid-rc compile <res-folder> -o <file.hrt> [--files <folder>]\n"
       "                       [--package-id <id>] [--min-sdk <api>]\n"
-      "                       [--framework <res>] [-I <res>]...\n"
+      "                       [--library <res-folder>]... [--framework <res>] [-I <res>]...\n"
+      "                       [--feature-flags <flag=true|false,...>]... [<R>] [<package>]\n"
+      "       hydroid-rc constants <res> <R> [--package-id <id>]\n"
+      "                       [--library <res-folder>]... [--framework <res>] [-I <res>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
       "       hydroid-rc dump <res> [--package-id <id>] [--framework <res>] [-I <res>]...\n"
+      "                       [--library <res-folder>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
       "       hydroid-rc xmltree <res> [--file <path>]... [--package-id <id>]\n"
       "                       [--min-sdk <api>] [--framework <res>] [-I <res>]...\n"
+      "                       [--library <res-folder>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
       "       hydroid-rc pick <res> <qualifiers> [--locales <tag,...>]\n"
       "                       [--locale-config <file>] [--package-id <id>]\n"
-      "                       [--framework <res>] [-I <res>]...\n"
+      "                       [--library <res-folder>]... [--framework <res>] [-I <res>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
       "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
+      "       hydroid-rc needs <file.hrt>\n"
       "  <res>  a res/ folder, or a .hrt file that compile made of one, which has its\n"
-      "        package, --package-id, --min-sdk and --feature-flags in it, so that none\n"
-      "        is given.\n"
+      "        package, --package-id, --min-sdk, --feature-flags and --library in it, so\n"
+      "        that none is given.\n"
       "        This and any other path that starts with - is given as ./-name\n"
+      "  <R>  [--r-swift <file>] [--r-cpp <file>] [--r-csharp <file>]\n"
+      "        [--r-namespace <name>] [--r-public]\n"
       "  compile  loads the folder as <package> (com.example by default), and writes it\n"
       "        to the .hrt file, which loads at once. The package android is the\n"
       "        framework, which is loaded with the id 01 and its feature flags. Neither\n"
-      "        this nor --files writes to a res/ folder or .hrt file that it is made from.\n"
+      "        this nor what follows writes to a res/ folder or .hrt file that it is made\n"
+      "        from.\n"
       "        A run that is killed can leave a hydroid-rc-*.tmp file beside what it was\n"
       "        writing, in the folder of --files too. That file can be deleted\n"
       "    --files  the folder to copy the images, fonts and raw files to, which the .hrt\n"
@@ -87,6 +100,18 @@ int usage() {
       "        (res/drawable-hdpi-v4/icon.png), but as it is in <res-folder>: aapt2 packs\n"
       "        PNGs anew, and takes the border off a .9.png. What is there already stays,\n"
       "        but for those files\n"
+      "    --r-swift, --r-cpp, --r-csharp  a file to write the ids to, as constants of that\n"
+      "        language: R.string.title, R::string::title and R.String.title, and of a\n"
+      "        <declare-styleable> its attributes and the place of each, as Android's R has\n"
+      "        them. They are good with this .hrt file alone, and not where it is linked\n"
+      "        again as it loads (relink). In a name, what an identifier cannot have is an\n"
+      "        underscore (Theme_App). A file that has them already is left as it is, with\n"
+      "        its time\n"
+      "    --r-namespace  what R is put in, as app or app.views: a namespace, and in Swift\n"
+      "        an enum\n"
+      "    --r-public  R is public, in Swift and C#, and not of its module alone\n"
+      "  constants  loads it so too, and writes the files of <R> alone, one at least. Those\n"
+      "        of the package android have what is public in it, as android.R\n"
       "  dump  loads the folder so too, and prints it as `aapt2 dump resources` prints\n"
       "        an APK\n"
       "  xmltree  loads it so too, and prints its XML files as `aapt2 dump xmltree` prints\n"
@@ -106,6 +131,11 @@ int usage() {
       "        the resources are given after the first device, as Android gives it, if\n"
       "        that has more than one language: with a default locale, the devices\n"
       "        after it may read them in more than one\n"
+      "    --library  the res/ folder of an Android library that the app uses, unpacked\n"
+      "        from its .aar file, as AppCompat's, whose resources become the package's\n"
+      "        own, as the Android Gradle plugin merges them. Each --library adds one, and\n"
+      "        what it has is taken over that of those after it, and what the folder has\n"
+      "        over that of all. Not for the package android\n"
       "    --framework  the res/ folder of the Android framework (framework/res), whose\n"
       "        resources the folder may name as @android:, or a .hrt file of it. A .hrt\n"
       "        file needs the one it was compiled with\n"
@@ -128,7 +158,16 @@ int usage() {
       "        the one before, its --locales and the locale of its qualifiers, unless\n"
       "        it names others: a language in its qualifiers, which drops the --locales\n"
       "        before, or --locales. pick prints the lines of each device in turn,\n"
-      "        each starting with its locale\n",
+      "        each starting with its locale\n"
+      "  needs  prints the resources of other packages that a .hrt file names, which must\n"
+      "        be there for it to be linked again as it loads (relink): a line for each,\n"
+      "        as com.example:string/title, with PUBLIC if it was public as the file was\n"
+      "        compiled, and of an <attr> the formats it took. Under that is each <enum>\n"
+      "        or <flag> of it that the file uses, with its value, and where it takes a\n"
+      "        text too, each that the file gives it, as a string of JSON. Where such a\n"
+      "        text is the name of an <enum> or <flag> now, the file is not linked again\n"
+      "        either. None of the packages has to be there, so no --framework or -I is\n"
+      "        given\n",
       res::kEmulatedSdkVersion, res::kEmulatedMinorVersion);
   return 2;
 }
@@ -140,7 +179,8 @@ std::string utf8(const fs::path& p) {
 }
 
 // A package that is loaded before another, which may name what is in it: the res/ folder of the
-// framework or a .hrt file, and the option that gives it, --framework or -I.
+// framework or a .hrt file, and the option that gives it, --framework or -I. To mayWrite also the
+// folder of a --library.
 struct Given {
   fs::path path;
   const char* option;
@@ -164,6 +204,15 @@ struct PackageArgs {
   std::vector<fs::path> featureFlags;
   std::optional<fs::path> framework;
   std::vector<fs::path> includes;  // of each -I
+  std::vector<fs::path> libraries;
+
+  // That of the option `arg`, which may be given more than once, or nullptr.
+  std::vector<fs::path>* listOf(const fs::path& arg) {
+    return arg == "--feature-flags" ? &featureFlags
+           : arg == "-I"            ? &includes
+           : arg == "--library"     ? &libraries
+                                    : nullptr;
+  }
 };
 
 // Whether `path` is taken for a .hrt file: any file is, and what is named as one, that an error may
@@ -201,20 +250,26 @@ std::optional<uint8_t> packageIdOf(const fs::path& arg) {
 }
 
 // Gives `input` what the arguments say of its package and of those before it: its name, its id, the
-// flags of each --feature-flags in turn, as aapt2 reads them, and its --min-sdk. False, said on
-// stderr, for an id or flags that are none, and for what a .hrt file has in it, or the package
-// android of its own.
+// flags of each --feature-flags in turn, as aapt2 reads them, its --min-sdk and libraries. False,
+// said on stderr, for an id or flags that are none, and for what a .hrt file has in it, or the
+// package android of its own.
 bool setPackage(Input& input, const PackageArgs& args) {
   if (args.framework) input.with.push_back({*args.framework, "--framework"});
   for (const fs::path& path : args.includes) input.with.push_back({path, "-I"});
   const std::vector<fs::path>& featureFlags = args.featureFlags;
   const std::optional<int> minSdk = args.minSdk;
-  if (isHrt(input.from) && (args.package || args.id || !featureFlags.empty() || minSdk)) {
-    std::cerr << "error: a .hrt file has its package, package id, feature flags and minSdkVersion "
-                 "in it\n";
+  if (isHrt(input.from) &&
+      (args.package || args.id || !featureFlags.empty() || minSdk || !args.libraries.empty())) {
+    std::cerr << "error: a .hrt file has its package, package id, feature flags, minSdkVersion and "
+                 "libraries in it\n";
     return false;
   }
   if (args.package) input.package = *args.package;
+  if (!args.libraries.empty() && input.package == "android") {
+    std::cerr << "error: the package android is loaded with no libraries\n";
+    return false;
+  }
+  input.options.libraries = args.libraries;
   if (args.id) {
     if (input.package == "android") {
       std::cerr << "error: the package android is loaded with its own package id\n";
@@ -554,33 +609,58 @@ std::optional<fs::path> copyOf(const res::FileRef& file, const fs::path& to) {
   return (to / fs::u8path(file.path.view())).make_preferred();
 }
 
-// Whether compile may write `package` to `to` and its files to `files`: not over what it is made
+// A file that compile or constants writes: what it is, for an error, and the option that gives it.
+struct Output {
+  fs::path path;
+  std::string what;
+  std::string option;
+};
+
+// Whether `package` may be written to `outputs` and its files to `files`: not over what it is made
 // from, nor into a res/ folder it is made from, where the next compile would find another resource,
 // nor the one over the other (#409, #423). If not, why is said on stderr.
-bool mayWrite(const res::Package& package, const Input& input, const fs::path& to,
+bool mayWrite(const res::Package& package, const Input& input, const std::vector<Output>& outputs,
               const std::optional<fs::path>& files) {
   const auto refuse = [](const fs::path& path, const std::string& why) {
     std::cerr << "error: " << res::Diagnostic{path, 0, why} << '\n';
     return false;
   };
-  if (isIn(folderOf(to), input.from)) {
-    return refuse(to, "the .hrt file would be put in the folder it is made from: give -o another");
-  }
+  // Why `output` is not written, after its name: "would <why>: give <its option> another".
+  const auto refuseOutput = [&](const Output& output, const std::string& why) {
+    return refuse(output.path,
+                  output.what + " would " + why + ": give " + output.option + " another");
+  };
   std::vector<Given> withFiles;
   std::vector<Given> withFolders;
   for (const Given& given : input.with) {
-    const std::string of = given.option;
-    if (isHrt(given.path)) {
-      if (isSame(to, given.path)) {
-        return refuse(to, "the .hrt file would replace that of " + of + ": give -o another");
+    (isHrt(given.path) ? withFiles : withFolders).push_back(given);
+  }
+  for (const fs::path& library : input.options.libraries) {
+    withFolders.push_back({library, "--library"});
+  }
+  for (const Output& output : outputs) {
+    if (isHrt(input.from)) {
+      if (isSame(output.path, input.from)) {
+        return refuseOutput(output, "replace the file it is made from");
       }
-      withFiles.push_back(given);
-    } else {
-      if (isIn(folderOf(to), given.path)) {
-        return refuse(to,
-                      "the .hrt file would be put in the folder of " + of + ": give -o another");
+    } else if (isIn(folderOf(output.path), input.from)) {
+      return refuseOutput(output, "be put in the folder it is made from");
+    }
+    for (const Given& given : withFiles) {
+      if (isSame(output.path, given.path)) {
+        return refuseOutput(output, std::string("replace that of ") + given.option);
       }
-      withFolders.push_back(given);
+    }
+    for (const Given& given : withFolders) {
+      if (isIn(folderOf(output.path), given.path)) {
+        return refuseOutput(output, std::string("be put in the folder of ") + given.option);
+      }
+    }
+    for (const Output& other : outputs) {
+      if (&other == &output) break;
+      if (isSame(output.path, other.path)) {
+        return refuseOutput(output, "replace that of " + other.option);
+      }
     }
   }
   if (!files) return true;
@@ -589,8 +669,10 @@ bool mayWrite(const res::Package& package, const Input& input, const fs::path& t
     const std::optional<fs::path> copy = copyOf(file, *files);
     if (!copy) continue;
     folders.insert(copy->parent_path());
-    if (isSame(*copy, to)) {
-      return refuse(to, "the .hrt file would replace a file that --files copies: give -o another");
+    for (const Output& output : outputs) {
+      if (isSame(*copy, output.path)) {
+        return refuseOutput(output, "replace a file that --files copies");
+      }
     }
     for (const Given& given : withFiles) {
       if (isSame(*copy, given.path)) {
@@ -615,10 +697,24 @@ bool mayWrite(const res::Package& package, const Input& input, const fs::path& t
   return true;
 }
 
-// Copies the files of `package`, which is of the folder `from`, that a .hrt file has only the paths
-// of, each to its path in the APK under `to`. They are copied as they are in the folder, which is
-// not all that aapt2 does: it packs PNGs anew, and makes the border of a .9.png a chunk of its own.
-bool copyFiles(const res::Package& package, const fs::path& from, const fs::path& to) {
+// Where `file` is: in the folder of `input`, or else in the first of its libraries that has it.
+fs::path sourceOf(const res::FileRef& file, const Input& input) {
+  const fs::path source = fs::u8path(file.source.view());
+  const fs::path own = input.from / source;
+  std::error_code error;
+  if (fs::exists(extended(own, res::detail::kLongestFile), error)) return own;
+  for (const fs::path& library : input.options.libraries) {
+    fs::path path = library / source;
+    if (fs::exists(extended(path, res::detail::kLongestFile), error)) return path;
+  }
+  return own;  // gone since it was read, which the copy tells of
+}
+
+// Copies the files of `package`, which is of the folder of `input`, that a .hrt file has only the
+// paths of, each to its path in the APK under `to`. They are copied as they are in the folder,
+// which is not all that aapt2 does: it packs PNGs anew, and makes the border of a .9.png a chunk of
+// its own.
+bool copyFiles(const res::Package& package, const Input& input, const fs::path& to) {
   for (const res::FileRef& file : package.files) {
     const std::optional<fs::path> target = copyOf(file, to);
     if (!target) continue;
@@ -627,26 +723,112 @@ bool copyFiles(const res::Package& package, const fs::path& from, const fs::path
     std::error_code error;
     fs::create_directories(extended(target->parent_path(), res::detail::kLongestFolder), error);
     if (error) return failed("copy the file here", *target, error);
-    if (!copyFile(from / fs::u8path(file.source.view()), *target)) return false;
+    if (!copyFile(sourceOf(file, input), *target)) return false;
+  }
+  return true;
+}
+
+// The files of constants to write, as the arguments give them.
+struct RArgs {
+  std::optional<fs::path> swift;
+  std::optional<fs::path> cpp;
+  std::optional<fs::path> csharp;
+  std::optional<fs::path> in;  // --r-namespace
+  bool isPublic = false;
+};
+
+// A file of constants, and its text.
+struct CodeFile {
+  rc::Language language;
+  Output output;
+  std::string text;
+};
+
+// The files that `args` gives, with no text yet.
+std::vector<CodeFile> codeFilesOf(const RArgs& args) {
+  std::vector<CodeFile> files;
+  const auto add = [&](rc::Language language, const std::optional<fs::path>& path,
+                       const char* option) {
+    if (path) files.push_back({language, {*path, "the file of constants", option}, {}});
+  };
+  add(rc::Language::Swift, args.swift, "--r-swift");
+  add(rc::Language::Cpp, args.cpp, "--r-cpp");
+  add(rc::Language::CSharp, args.csharp, "--r-csharp");
+  return files;
+}
+
+// Gives each of `files` the constants of the last package of `table`. False, said on stderr, for a
+// --r-namespace that is no name, and for two resources that would have one.
+bool makeCode(const res::ResourceTable& table, const RArgs& args, std::vector<CodeFile>& files) {
+  if (files.empty()) return true;
+  rc::CodeOptions options;
+  options.isPublic = args.isPublic;
+  if (args.in) {
+    std::optional<std::vector<std::string>> in;
+    try {
+      in = rc::parseNamespace(utf8(*args.in));
+    } catch (const std::system_error&) {
+      // Not Unicode text, and so none.
+    }
+    if (!in) {
+      std::cerr << "error: --r-namespace takes a name, as app or app.views\n";
+      return false;
+    }
+    options.in = std::move(*in);
+  }
+  const rc::Constants constants = rc::constantsOf(table, table.packages().back());
+  for (CodeFile& file : files) {
+    std::vector<std::string> errors;
+    std::optional<std::string> text = rc::codeOf(constants, file.language, options, errors);
+    for (const std::string& error : errors) std::cerr << "error: " << error << '\n';
+    if (!text) return false;
+    file.text = std::move(*text);
+  }
+  return true;
+}
+
+// Whether the file at `path` is there, with `text` in it and no more.
+bool hasText(const fs::path& path, std::string_view text) {
+  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> in(openFile(extended(path)), &std::fclose);
+  if (!in) return false;
+  // One byte more than there should be, to see that there is none.
+  std::string there(text.size() + 1, '\0');
+  there.resize(std::fread(there.data(), 1, there.size(), in.get()));
+  return !std::ferror(in.get()) && there == text;
+}
+
+// Puts `bytes` at `to`, whole or not at all.
+bool writeFile(const fs::path& to, std::string_view bytes) {
+  NewFile out(to);
+  out.write(bytes.data(), bytes.size());
+  const std::error_code error = out.place();
+  return !error || failed("write the file", to, error);
+}
+
+// Writes those that are not there as they should be. The others keep their time, so that a build
+// does not compile again all that includes them.
+bool writeFiles(const std::vector<CodeFile>& files) {
+  for (const CodeFile& file : files) {
+    if (!hasText(file.output.path, file.text) && !writeFile(file.output.path, file.text)) {
+      return false;
+    }
   }
   return true;
 }
 
 // The .hrt file goes last, so that where it is, the files are too. One that is likely of no use is
 // told of, but no error, as it may be meant so (#412).
-int compile(const Input& input, const fs::path& to, const std::optional<fs::path>& files) {
+int compile(const Input& input, const fs::path& to, const std::optional<fs::path>& files,
+            const RArgs& r) {
   const std::optional<res::ResourceTable> table = load(input);
   if (!table) return 1;
   const res::Package& package = table->packages().back();
-  if (!mayWrite(package, input, to, files)) return 1;
-  if (files && !copyFiles(package, input.from, *files)) return 1;
-  const std::string_view bytes = res::toHrt(package);
-  NewFile out(to);
-  out.write(bytes.data(), bytes.size());
-  if (const std::error_code error = out.place()) {
-    failed("write the file", to, error);
-    return 1;
-  }
+  std::vector<CodeFile> code = codeFilesOf(r);
+  std::vector<Output> outputs = {{to, "the .hrt file", "-o"}};
+  for (const CodeFile& file : code) outputs.push_back(file.output);
+  if (!mayWrite(package, input, outputs, files) || !makeCode(*table, r, code)) return 1;
+  if (files && !copyFiles(package, input, *files)) return 1;
+  if (!writeFiles(code) || !writeFile(to, res::toHrt(package))) return 1;
   if (package.types.empty()) warn(input.from, "no resources; expected a res/ folder");
   if ((res::detail::headerOf(package).flags & res::detail::kLeftAndroidAlone) != 0) {
     warn(to,
@@ -654,6 +836,17 @@ int compile(const Input& input, const fs::path& to, const std::optional<fs::path
          "loaded: compile it with --framework or -I for that");
   }
   return 0;
+}
+
+// Writes the files of constants of a folder or a .hrt file.
+int constants(const Input& input, const RArgs& r) {
+  const std::optional<res::ResourceTable> table = load(input);
+  if (!table) return 1;
+  std::vector<CodeFile> code = codeFilesOf(r);
+  std::vector<Output> outputs;
+  for (const CodeFile& file : code) outputs.push_back(file.output);
+  if (!mayWrite(table->packages().back(), input, outputs, std::nullopt)) return 1;
+  return makeCode(*table, r, code) && writeFiles(code) ? 0 : 1;
 }
 
 int dump(const Input& input) {
@@ -822,6 +1015,95 @@ int pick(const Input& input, const std::vector<Device>& devices,
   return 0;
 }
 
+// `text` as a string of JSON, so that it is on one line, whatever reads that: a control character
+// is escaped, as are U+2028 and U+2029, which end a line to some too.
+std::string quoted(std::string_view text) {
+  std::string out = "\"";
+  const auto escape = [&out](unsigned codePoint) {
+    char escaped[16];
+    std::snprintf(escaped, sizeof escaped, "\\u%04x", codePoint);
+    out += escaped;
+  };
+  for (size_t i = 0; i < text.size(); i++) {
+    const auto at = [&](size_t place) {
+      return place < text.size() ? static_cast<unsigned char>(text[place]) : 0u;
+    };
+    const unsigned c = at(i);
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += text[i];
+    } else if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else if (c < 0x20 || c == 0x7f) {
+      escape(c);
+    } else if (c == 0xc2 && at(i + 1) >= 0x80 && at(i + 1) < 0xa0) {  // U+0080 to U+009F
+      escape(at(i + 1));
+      i++;
+    } else if (c == 0xe2 && at(i + 1) == 0x80 && (at(i + 2) == 0xa8 || at(i + 2) == 0xa9)) {
+      escape(at(i + 2) == 0xa8 ? 0x2028 : 0x2029);
+      i += 2;
+    } else {
+      out += text[i];
+    }
+  }
+  return out + '"';
+}
+
+// Prints what the .hrt file `from` names of other packages, as the file itself says it, so that
+// none of them has to be there: in the order of the packages, and of each in that of the types and
+// then of the names. So files that name the same print the same, whatever the ids are. With that
+// are the texts that may have become names, as relink() fails for them too.
+int needs(const fs::path& from) {
+  std::error_code error;
+  if (fs::is_directory(extended(from, res::detail::kLongestFile), error)) {
+    std::cerr << "error: needs takes a .hrt file, not a folder\n";
+    return 1;
+  }
+  std::string why;
+  const std::shared_ptr<const res::Package> package = res::detail::openHrt(from, false, &why);
+  if (!package) {
+    std::cerr << "error: " << res::Diagnostic{from, 0, why} << '\n';
+    return 1;
+  }
+  // It may name more than this version knows of.
+  why = res::detail::whyNotRelinked(*package);
+  if (!why.empty()) {
+    std::cerr << "error: " << res::Diagnostic{from, 0, why} << '\n';
+    return 1;
+  }
+  std::map<res::ResId, std::set<std::string_view>> texts;
+  for (const res::detail::GivenText& given : res::detail::textsGiven(*package)) {
+    texts[given.attr].insert(given.text);
+  }
+  const res::detail::ImageHeader& header = res::detail::headerOf(*package);
+  for (const res::detail::Dependency& of : header.dependencies) {
+    for (const res::detail::Needed& needed : of.needs) {
+      std::cout << of.name << ':' << res::toString(needed.type) << '/' << needed.name
+                << (needed.isPublic ? " PUBLIC" : "");
+      if (needed.formats != 0) {
+        std::cout << " type=" << res::detail::formatsToString(needed.formats);
+      }
+      std::cout << '\n';
+      for (const res::detail::NeededSymbol& symbol : needed.symbols) {
+        const auto value = res::Value::integer(static_cast<int32_t>(symbol.value), symbol.format);
+        std::cout << "  " << symbol.name << '='
+                  << res::describe(*package, res::ResType::Attr, value) << '\n';
+      }
+      for (const std::string_view text : texts[needed.id]) {
+        std::cout << "  " << quoted(text) << '\n';
+      }
+    }
+  }
+  if ((header.flags & res::detail::kLeftAndroidAlone) != 0) {
+    warn(from,
+         "its XML files name something in the package android that is not in the list, as it was "
+         "compiled without that: compile it with --framework or -I for that");
+  }
+  return 0;
+}
+
 // Whether `arg` is written as an option is. Nothing else that an argument gives starts so: a path
 // that does can be given as ./-name.
 bool isOption(const fs::path& arg) { return !arg.empty() && arg.native()[0] == '-'; }
@@ -839,31 +1121,42 @@ int run(const std::vector<fs::path>& args) {
   // Whether the option args[i] has a value after it, and not another option.
   const auto hasValue = [&](size_t i) { return i + 1 < args.size() && !isOption(args[i + 1]); };
   if (args.size() >= 3 && isOption(args[2])) return usage();
-  if (args.size() >= 3 && (args[1] == "compile" || args[1] == "dump" || args[1] == "xmltree")) {
+  if (args.size() == 3 && args[1] == "needs") return needs(args[2]);
+  if (args.size() >= 3 && (args[1] == "compile" || args[1] == "constants" || args[1] == "dump" ||
+                           args[1] == "xmltree")) {
     const bool compiles = args[1] == "compile";
     const bool trees = args[1] == "xmltree";
+    const bool hasR = compiles || args[1] == "constants";
     std::vector<std::string> files;
     std::optional<fs::path> output;
     std::optional<fs::path> copies;
+    RArgs r;
     Input input;
     input.from = args[2];
     PackageArgs of;
     for (size_t i = 3; i < args.size(); i++) {
       // The one path after an option that is given once.
-      std::optional<fs::path>* const path = args[i] == "--framework"           ? &of.framework
-                                            : args[i] == "--package-id"        ? &of.id
-                                            : compiles && args[i] == "-o"      ? &output
-                                            : compiles && args[i] == "--files" ? &copies
-                                                                               : nullptr;
+      std::optional<fs::path>* const path = args[i] == "--framework"             ? &of.framework
+                                            : args[i] == "--package-id"          ? &of.id
+                                            : compiles && args[i] == "-o"        ? &output
+                                            : compiles && args[i] == "--files"   ? &copies
+                                            : hasR && args[i] == "--r-swift"     ? &r.swift
+                                            : hasR && args[i] == "--r-cpp"       ? &r.cpp
+                                            : hasR && args[i] == "--r-csharp"    ? &r.csharp
+                                            : hasR && args[i] == "--r-namespace" ? &r.in
+                                                                                 : nullptr;
       if (path != nullptr) {
         if (*path || !hasValue(i)) return usage();
         *path = args[++i];
         continue;
       }
-      if (args[i] == "--feature-flags" || args[i] == "-I") {
+      if (hasR && args[i] == "--r-public") {
+        r.isPublic = true;
+        continue;
+      }
+      if (std::vector<fs::path>* const list = of.listOf(args[i])) {
         if (!hasValue(i)) return usage();
-        std::vector<fs::path>& to = args[i] == "-I" ? of.includes : of.featureFlags;
-        to.push_back(args[++i]);
+        list->push_back(args[++i]);
         continue;
       }
       try {
@@ -890,20 +1183,27 @@ int run(const std::vector<fs::path>& args) {
       }
     }
     if (compiles && (!output || output->empty() || (copies && copies->empty()))) return usage();
+    for (const std::optional<fs::path>* const path : {&r.swift, &r.cpp, &r.csharp}) {
+      if (*path && (*path)->empty()) return usage();
+    }
+    // constants has nothing else to write, and what is said of R is of a file.
+    const bool hasFile = r.swift || r.cpp || r.csharp;
+    if (!hasFile && ((hasR && !compiles) || r.in || r.isPublic)) return usage();
     if (compiles && isHrt(input.from)) {
       std::cerr << "error: compile takes a res/ folder, not a file\n";
       return 1;
     }
     if (!setPackage(input, of)) return 1;
     // addPackage throws nothing about the folder, which it reports among its errors (#85).
-    if (compiles) return compile(input, *output, copies);
+    if (compiles) return compile(input, *output, copies, r);
+    if (hasR) return constants(input, r);
     return trees ? xmltree(input, files) : dump(input);
   }
   if (args.size() >= 4 && args[1] == "pick" && !isOption(args[3])) {
     // The qualifiers, then --locales, --locale-config, --package-id, --framework, -I,
-    // --feature-flags, --resolve and the package in any order, then each --then with its qualifiers
-    // and the --locales of those. The file of --locale-config and what --framework and -I give stay
-    // paths, as the folder does.
+    // --library, --feature-flags, --resolve and the package in any order, then each --then with its
+    // qualifiers and the --locales of those. The file of --locale-config and what --framework and
+    // -I give stay paths, as the folder does.
     struct Step {
       std::string qualifiers;
       std::optional<std::string> tags;
@@ -927,10 +1227,9 @@ int run(const std::vector<fs::path>& args) {
           to = args[++i];
           continue;
         }
-        if (args[i] == "--feature-flags" || args[i] == "-I") {
+        if (std::vector<fs::path>* const list = of.listOf(args[i])) {
           if (last) return usage();
-          std::vector<fs::path>& to = args[i] == "-I" ? of.includes : of.featureFlags;
-          to.push_back(args[++i]);
+          list->push_back(args[++i]);
           continue;
         }
         if (args[i] == "--resolve") {

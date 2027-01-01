@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <new>
 #include <optional>
 #include <string>
@@ -32,6 +33,7 @@ std::atomic<bool> counting{false};
 std::atomic<long> allocations{0};
 std::atomic<long> failing{-1};
 std::atomic<size_t> allocatedBytes{0};  // of all those counted, freed since or not
+std::atomic<long> live{0};  // of all that operator new gave, counted or not, and not freed
 
 // pugixml's allocations, which it makes with malloc but for these (#263): counted while
 // `counting`, apart from operator new's, and the one of the count `pugiFailing` given no memory,
@@ -67,16 +69,27 @@ HYDROID_OUT_OF_LINE void* operator new(std::size_t size) {
     if (allocations.fetch_add(1) == failing.load()) throw std::bad_alloc();
     allocatedBytes += size;
   }
-  if (void* p = std::malloc(size == 0 ? 1 : size)) return p;
+  if (void* p = std::malloc(size == 0 ? 1 : size)) {
+    live++;
+    return p;
+  }
   throw std::bad_alloc();
 }
 // Not counted: what asks for memory so does without it where there is none, as std::stable_sort
 // does for its buffer in libstdc++, sorting in place instead, so that failing it fails nothing.
 HYDROID_OUT_OF_LINE void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
-  return std::malloc(size == 0 ? 1 : size);
+  void* const p = std::malloc(size == 0 ? 1 : size);
+  if (p) live++;
+  return p;
 }
-HYDROID_OUT_OF_LINE void operator delete(void* p) noexcept { std::free(p); }
-HYDROID_OUT_OF_LINE void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+HYDROID_OUT_OF_LINE void operator delete(void* p) noexcept {
+  if (p) live--;
+  std::free(p);
+}
+HYDROID_OUT_OF_LINE void operator delete(void* p, std::size_t) noexcept {
+  if (p) live--;
+  std::free(p);
+}
 
 namespace hydroid::res {
 namespace {
@@ -546,7 +559,7 @@ TEST(ResourcesAllocations, AFailedAllocationAsAPackageLoadsThrows) {
     for (const auto& [name, id] : names) EXPECT_FALSE(table.find(name)) << name;
 
     ASSERT_TRUE(table.addPackage(res, "com.example", kAppPackageId));
-    EXPECT_EQ(table.revision(), revision + 1);
+    EXPECT_NE(table.revision(), revision);
     for (const auto& [name, id] : names) EXPECT_EQ(table.find(name), id) << name;
   }
   // addPackage recovers from none.
@@ -555,7 +568,7 @@ TEST(ResourcesAllocations, AFailedAllocationAsAPackageLoadsThrows) {
 }
 
 // And addHrt, for each allocation it makes, failing it: the table is as it was, and takes the file
-// after.
+// after. Also as it links the file again, to the library with another id.
 TEST(ResourcesAllocations, AddHrtThatFailsLeavesTheTableAsItWas) {
 #if HYDROID_NOEXCEPT_ALLOCATES
   GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
@@ -576,32 +589,294 @@ TEST(ResourcesAllocations, AddHrtThatFailsLeavesTheTableAsItWas) {
     const std::string_view bytes = toHrt(*compiled.package("com.example"));
     dir.write("app.hrt", bytes);
   }
-  long all = 0;
-  {
-    ResourceTable table = first;
-    bool added = false;
-    all = allocationsOf([&] { added = table.addHrt(file); });
-    ASSERT_TRUE(added);
-  }
-  REQUIRE_COUNTED(all);
-  long threw = 0;
-  for (long failAt = 0; failAt < all; failAt++) {
-    SCOPED_TRACE(failAt);
-    ResourceTable table = first;
-    const uint64_t revision = table.revision();
-    try {
-      allocationsOf([&] { table.addHrt(file); }, failAt);
-    } catch (const std::bad_alloc&) {
-      threw++;
+  ResourceTable another;
+  ASSERT_TRUE(another.addPackage(lib, "com.example.lib", 0x7d));
+  HrtOptions options;
+  for (const bool relink : {false, true}) {
+    SCOPED_TRACE(relink);
+    options.relink = relink;
+    const ResourceTable& before = relink ? another : first;
+    long all = 0;
+    {
+      ResourceTable table = before;
+      bool added = false;
+      all = allocationsOf([&] { added = table.addHrt(file, options); });
+      ASSERT_TRUE(added);
     }
-    ASSERT_EQ(table.packages().size(), 1u);
-    EXPECT_EQ(table.revision(), revision);
-    EXPECT_FALSE(table.find("com.example:string/a"));
-    ASSERT_TRUE(table.addHrt(file));
-    EXPECT_TRUE(table.find("com.example:string/a"));
+    REQUIRE_COUNTED(all);
+    long threw = 0;
+    for (long failAt = 0; failAt < all; failAt++) {
+      SCOPED_TRACE(failAt);
+      ResourceTable table = before;
+      const uint64_t revision = table.revision();
+      try {
+        allocationsOf([&] { table.addHrt(file, options); }, failAt);
+      } catch (const std::bad_alloc&) {
+        threw++;
+      }
+      ASSERT_EQ(table.packages().size(), 1u);
+      EXPECT_EQ(table.revision(), revision);
+      EXPECT_FALSE(table.find("com.example:string/a"));
+      ASSERT_TRUE(table.addHrt(file, options));
+      EXPECT_TRUE(table.find("com.example:string/a"));
+    }
+    EXPECT_EQ(threw, all);
   }
-  EXPECT_EQ(threw, all);
 #endif
+}
+
+// The same of a .hrt file in memory, added and in the place of a package, in C++ and in C. Its
+// bytes are released once, whatever fails, and are as they were.
+TEST(ResourcesAllocations, BytesOfAHrtFileAreReleasedOnceWhateverFails) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  const std::filesystem::path lib = writePackage(dir, {}, "com.example.lib");
+  dir.write("app/values/v.xml",
+            "<resources><string name='a'>@*com.example.lib:string/where</string></resources>");
+  std::string bytes;
+  {
+    ResourceTable compiled;
+    ASSERT_TRUE(compiled.addPackage(lib, "com.example.lib", 0x7e));
+    ASSERT_TRUE(compiled.addPackage(dir.path() / "app", "com.example", kAppPackageId));
+    bytes = toHrt(*compiled.package("com.example"));
+  }
+  struct Owner {
+    ~Owner() { hydroid_res_table_destroy(table); }
+    hydroid_res_table* table;
+  };
+
+  const auto failEach = [&](bool replace, bool relink, size_t off) {
+    const std::string given = std::string(off, ' ') + bytes;
+    const char* const data = given.data() + off;
+    ASSERT_EQ(reinterpret_cast<uintptr_t>(data) % 8, off);
+    const bool inPlace = off == 0 && !relink;
+    const uint8_t id = relink ? 0x7d : 0x7e;  // 0x7e is the one that it was compiled with
+    HrtOptions options;
+    options.relink = relink;
+    ResourceTable before;
+    ASSERT_TRUE(before.addPackage(lib, "com.example.lib", id));
+    const Owner beforeInC{hydroid_res_table_create()};
+    ASSERT_NE(beforeInC.table, nullptr);
+    ASSERT_EQ(hydroid_res_table_add_package(beforeInC.table, lib.u8string().c_str(),
+                                            "com.example.lib", id),
+              1);
+    if (replace) {
+      const std::shared_ptr<const void> lent(data, [](const void*) {});
+      ASSERT_TRUE(before.addHrt(lent, bytes.size(), options));
+      ASSERT_EQ(hydroid_res_table_add_hrt_data(beforeInC.table, data, bytes.size(), relink, nullptr,
+                                               nullptr),
+                1);
+    }
+
+    // Each makes the change once, with the allocation `failAt` failing if it is not -1, and returns
+    // how many there are.
+    const auto inCpp = [&](long failAt) {
+      int released = 0;
+      long made = 0;
+      {
+        ResourceTable table = before;
+        const uint64_t revision = table.revision();
+        std::shared_ptr<const void> mine(data, [&](const void*) { released++; });
+        bool done = false;
+        bool threw = false;
+        try {
+          made = allocationsOf(
+              [&] {
+                done = replace ? table.replaceHrt(std::move(mine), bytes.size(), options)
+                               : table.addHrt(std::move(mine), bytes.size(), options);
+              },
+              failAt);
+        } catch (const std::bad_alloc&) {
+          threw = true;
+        }
+        EXPECT_EQ(done, failAt < 0);
+        EXPECT_EQ(threw, failAt >= 0);
+        EXPECT_EQ(table.revision() != revision, done);
+        EXPECT_EQ(table.packages().size(), before.packages().size() + (done && !replace ? 1 : 0));
+        EXPECT_EQ(released, done && inPlace ? 0 : 1);
+      }
+      EXPECT_EQ(released, 1);
+      return made;
+    };
+    const auto inC = [&](long failAt, bool release) {
+      int released = 0;
+      long made = 0;
+      {
+        const Owner copy{hydroid_res_table_copy(beforeInC.table)};
+        EXPECT_NE(copy.table, nullptr);
+        if (!copy.table) return made;
+        const auto change =
+            replace ? hydroid_res_table_replace_hrt_data : hydroid_res_table_add_hrt_data;
+        void (*const count)(void*) = [](void* n) { ++*static_cast<int*>(n); };
+        int done = 0;
+        made = allocationsOf(
+            [&] {
+              done = change(copy.table, data, bytes.size(), relink, release ? count : nullptr,
+                            &released);
+            },
+            failAt);
+        EXPECT_EQ(done, failAt < 0 ? 1 : 0);
+        EXPECT_STREQ(hydroid_res_table_error(copy.table), done ? "" : "out of memory\n");
+        EXPECT_EQ(hydroid_res_table_find(copy.table, "com.example:string/a", nullptr) != 0,
+                  done || replace);
+        EXPECT_EQ(released, !release || (done && inPlace) ? 0 : 1);
+      }
+      EXPECT_EQ(released, release ? 1 : 0);
+      return made;
+    };
+
+    const long all = inCpp(-1);
+    REQUIRE_COUNTED(all);
+    for (long failAt = 0; failAt < all; failAt++) {
+      SCOPED_TRACE(failAt);
+      inCpp(failAt);
+    }
+    for (const bool release : {false, true}) {
+      SCOPED_TRACE(release ? "in C" : "in C, copied");
+      const long allInC = inC(-1, release);
+      for (long failAt = 0; failAt < allInC; failAt++) {
+        SCOPED_TRACE(failAt);
+        inC(failAt, release);
+      }
+    }
+    EXPECT_TRUE(given.compare(off, std::string::npos, bytes) == 0) << "the bytes were written to";
+  };
+  for (const bool replace : {false, true}) {
+    for (const bool relink : {false, true}) {
+      for (const size_t off : {0u, 1u}) {
+        SCOPED_TRACE(std::string(replace ? "replace" : "add") + (relink ? ", relinked" : "") +
+                     (off ? ", not aligned" : ""));
+        failEach(replace, relink, off);
+      }
+    }
+  }
+#endif
+}
+
+// A library, an app that names it, and the .hrt file of another library to take its place.
+struct Replacing {
+  explicit Replacing(const TempDir& dir) : file(dir.path() / "lib.hrt") {
+    const std::filesystem::path lib = writePackage(dir, {}, "com.example.lib");
+    dir.write("app/values/v.xml",
+              "<resources><string name='a'>@*com.example.lib:string/where</string></resources>");
+    EXPECT_TRUE(before.addPackage(lib, "com.example.lib", 0x7e));
+    EXPECT_TRUE(before.addPackage(dir.path() / "app", "com.example", kAppPackageId));
+    dir.write("other/values/v.xml",
+              "<resources><bool name='first'>true</bool><string name='where'>other</string>"
+              "</resources>");
+    ResourceTable other;
+    EXPECT_TRUE(other.addPackage(dir.path() / "other", "com.example.lib", 0x7e));
+    dir.write("lib.hrt", toHrt(*other.package(0x7e)));
+  }
+
+  ResourceTable before;
+  std::filesystem::path file;
+};
+
+// And replaceHrt, removePackage and a copy in C, for each allocation they make.
+TEST(ResourcesAllocations, ReplacingThatFailsLeavesTheTableAsItWas) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  const Replacing of(dir);
+  const auto failEach = [&](const auto& change, size_t packages) {
+    long all = 0;
+    {
+      ResourceTable table = of.before;
+      bool changed = false;
+      all = allocationsOf([&] { changed = change(table); });
+      ASSERT_TRUE(changed);
+      EXPECT_EQ(table.packages().size(), packages);
+    }
+    REQUIRE_COUNTED(all);
+    long threw = 0;
+    for (long failAt = 0; failAt < all; failAt++) {
+      SCOPED_TRACE(failAt);
+      ResourceTable table = of.before;
+      const uint64_t revision = table.revision();
+      try {
+        allocationsOf([&] { change(table); }, failAt);
+      } catch (const std::bad_alloc&) {
+        threw++;
+      }
+      ASSERT_EQ(table.packages().size(), 2u);
+      EXPECT_EQ(table.revision(), revision);
+      for (size_t i = 0; i < 2; i++) EXPECT_EQ(&table.packages()[i], &of.before.packages()[i]);
+      EXPECT_TRUE(change(table));
+      EXPECT_EQ(table.packages().size(), packages);
+    }
+    EXPECT_EQ(threw, all);
+  };
+  {
+    SCOPED_TRACE("replaceHrt");
+    failEach([&](ResourceTable& table) { return table.replaceHrt(of.file); }, 2);
+  }
+  {
+    SCOPED_TRACE("removePackage");
+    failEach([&](ResourceTable& table) { return table.removePackage("com.example"); }, 1);
+  }
+
+  struct Owner {
+    ~Owner() { hydroid_res_table_destroy(table); }
+    hydroid_res_table* table;
+  };
+  const Owner made{hydroid_res_table_create()};
+  hydroid_res_table* const table = made.table;
+  ASSERT_NE(table, nullptr);
+  const std::string file = of.file.u8string();
+  ASSERT_EQ(hydroid_res_table_add_hrt(table, file.c_str()), 1) << hydroid_res_table_error(table);
+  Owner copy{nullptr};
+  const long all = allocationsOf([&] { copy.table = hydroid_res_table_copy(table); });
+  ASSERT_NE(copy.table, nullptr);
+  REQUIRE_COUNTED(all);
+  for (long failAt = 0; failAt < all; failAt++) {
+    hydroid_res_table* failed = nullptr;
+    allocationsOf([&] { failed = hydroid_res_table_copy(table); }, failAt);
+    EXPECT_EQ(failed, nullptr) << failAt;
+  }
+  int removed = -1;
+  allocationsOf([&] { removed = hydroid_res_table_remove_package(table, "com.example.lib"); }, 0);
+  EXPECT_EQ(removed, 0);
+  EXPECT_STREQ(hydroid_res_table_error(table), "out of memory\n");
+  EXPECT_NE(hydroid_res_table_find(table, "com.example.lib:string/where", nullptr), 0u);
+  EXPECT_EQ(hydroid_res_table_remove_package(table, "com.example.lib"), 1);
+  EXPECT_STREQ(hydroid_res_table_error(table), "");
+#endif
+}
+
+// A table whose package is replaced over and over, with a Resources and a Theme that read on, and
+// one that goes from copy to copy, have no more in memory than after the first times.
+TEST(ResourcesAllocations, ReplacingAgainAndAgainKeepsNothing) {
+  TempDir dir;
+  const Replacing of(dir);
+  ResourceTable table = of.before;
+  const Resources resources(table);
+  Theme theme(resources);
+  bool first = false;
+  const long counted = allocationsOf([&] { first = table.replaceHrt(of.file); });
+  ASSERT_TRUE(first);
+  REQUIRE_COUNTED(counted);
+  long after[2] = {};
+  for (int i = 0; i < 100; i++) {
+    bool replaced = false;
+    {
+      replaced = table.replaceHrt(of.file);
+      ResourceTable copy = table;
+      replaced = copy.replaceHrt(of.file) && replaced;
+      table = copy;
+    }
+    ASSERT_TRUE(replaced);
+    const std::optional<ResId> id = table.find("com.example:string/a");
+    ASSERT_TRUE(id);
+    EXPECT_TRUE(resources.getValue(*id));
+    theme.attr(*id);
+    if (i == 9) after[0] = live;
+    if (i == 99) after[1] = live;
+  }
+  EXPECT_EQ(after[0], after[1]);
 }
 
 // What pugixml has no memory for as expat reads a file, which it says by an empty node or false,
@@ -824,6 +1099,86 @@ TEST(ResourcesAllocations, NoExceptionLeavesTheCApi) {
   EXPECT_GT(noGeneration, 0);
   EXPECT_GT(noClear, 0);
   EXPECT_GT(noArray, 0);
+#endif
+}
+
+// The LocaleConfig of an app through the C API (#466), for each allocation it makes, failing it: a
+// read that fails says why and leaves the languages that were there, whole.
+TEST(ResourcesAllocations, TheCApiKeepsALocaleConfigWithoutMemoryForAnother) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  // Tags longer than a std::string holds in itself, so that each allocates.
+  const std::string open =
+      "<locale-config xmlns:android=\"http://schemas.android.com/apk/res/android\" ";
+  dir.write("res/xml/a.xml", open +
+                                 "android:defaultLocale=\"@string/a\"><locale "
+                                 "android:name=\"zzz-Latn-US-abcdefgh\"/></locale-config>");
+  dir.write("res/xml/b.xml", open +
+                                 "android:defaultLocale=\"yyy-Latn-US-abcdefgh\"><locale "
+                                 "android:name=\"yyy-Latn-US-abcdefgh\"/></locale-config>");
+  dir.write("res/values/v.xml",
+            "<resources><string name=\"a\">zzz-Latn-US-abcdefgh</string></resources>");
+  const std::string res = (dir.path() / "res").u8string();
+  const std::string file = (dir.path() / "res" / "xml" / "b.xml").u8string();
+  hydroid_res_table* table = hydroid_res_table_create();
+  ASSERT_NE(table, nullptr);
+  ASSERT_EQ(hydroid_res_table_add_package(table, res.c_str(), "com.example", 0x7f), 1)
+      << hydroid_res_table_error(table);
+  const uint32_t id = hydroid_res_table_find(table, "com.example:xml/a", nullptr);
+
+  int failures = 0;  // in one run
+  int notCreated = 0;
+  int notRead = 0;
+  int notSet = 0;
+  const auto run = [&] {
+    failures = 0;
+    hydroid_res_resources* resources = hydroid_res_resources_create(table);
+    hydroid_res_locale_config* config = hydroid_res_locale_config_create();
+    if (resources && config) {
+      const char* language = nullptr;  // of the last that was read
+      const auto check = [&](int read, const char* next) {
+        if (read == 1) {
+          language = next;
+          EXPECT_STREQ(hydroid_res_locale_config_error(config), "");
+        } else {
+          failures++;
+          notRead++;
+          EXPECT_EQ(read, 0);
+          EXPECT_STREQ(hydroid_res_locale_config_error(config), "out of memory\n");
+        }
+        ASSERT_EQ(hydroid_res_locale_config_count(config), language ? 1u : 0u);
+        EXPECT_STREQ(hydroid_res_locale_config_locale(config, 0), language);
+        EXPECT_STREQ(hydroid_res_locale_config_default_locale(config), language);
+      };
+      check(hydroid_res_locale_config_read_resource(config, resources, id), "zzz-Latn-US-abcdefgh");
+      check(hydroid_res_locale_config_read_file(config, file.c_str()), "yyy-Latn-US-abcdefgh");
+      const int set = hydroid_res_resources_set_locale_config(resources, config);
+      if (set != 1) {
+        failures++;
+        notSet++;
+        EXPECT_EQ(set, -1);
+      }
+    } else {
+      failures++;
+      notCreated += config == nullptr;
+    }
+    hydroid_res_locale_config_destroy(config);
+    hydroid_res_resources_destroy(resources);
+  };
+  const long all = allocationsOf(run);
+  EXPECT_EQ(failures, 0) << "a call fails with no allocation failing";
+  if (all == 0) hydroid_res_table_destroy(table);
+  REQUIRE_COUNTED(all);
+  for (long failAt = 0; failAt < all; failAt++) {
+    SCOPED_TRACE(failAt);
+    EXPECT_NO_THROW(allocationsOf(run, failAt));
+  }
+  EXPECT_GT(notCreated, 0);
+  EXPECT_GT(notRead, 0);
+  EXPECT_GT(notSet, 0);
+  hydroid_res_table_destroy(table);
 #endif
 }
 

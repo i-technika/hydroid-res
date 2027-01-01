@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <string name="app_name">Golden Libraries</string>
+
+    <!-- What the libraries define too: a string that has translations in theirs, a color that is a
+         file in Material Components, a dimension and a style, which goes as a whole. -->
+    <string name="abc_action_bar_up_description">Golden up</string>
+    <color name="mtrl_btn_text_color_selector">#ff102030</color>
+    <dimen name="mtrl_btn_padding_left">21dp</dimen>
+    <style name="TextAppearance.AppCompat.Button">
+        <item name="android:textSize">17sp</item>
+    </style>
+
+    <!-- An <attr> more for a styleable of a library, and a view of the app's own that uses theirs. -->
+    <declare-styleable name="MaterialButton">
+        <attr name="goldenBadge" format="color" />
+    </declare-styleable>
+    <declare-styleable name="GoldenButton">
+        <attr name="goldenBadge" />
+        <attr name="cornerRadius" />
+        <attr name="android:text" />
+    </declare-styleable>
+
+    <style name="Theme.Golden.Material3" parent="Theme.Material3.DayNight">
+        <item name="colorPrimary">@color/golden_primary</item>
+        <item name="colorOnPrimary">@color/mtrl_btn_text_color_selector</item>
+        <item name="materialButtonStyle">@style/Widget.Golden.Button</item>
+    </style>
+    <style name="Widget.Golden.Button" parent="Widget.Material3.Button">
+        <item name="cornerRadius">3dp</item>
+        <item name="goldenBadge">?attr/colorError</item>
+    </style>
+    <color name="golden_primary">#ff6a1b9a</color>
+</resources>

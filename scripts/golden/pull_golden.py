@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Run the golden dump on a connected device/emulator and copy the JSON into golden/data/, and that
-of its themes and views into golden/styles/data/.
+"""Run the golden dump on a connected device/emulator and copy the JSON into golden/data/, that of
+its themes and views into golden/styles/data/, and that of its font scales into golden/fontscale/data/.
 
 Usage: python scripts/golden/pull_golden.py [--serial SERIAL] [--skip-run] [--app APP]
 Needs adb on PATH (or ANDROID_HOME set) and a debuggable build of the golden app.
 --app localeconfig dumps the app with a LocaleConfig into golden/localeconfig/data/ (#249),
---app nolocale the app with no locales but the pseudo-locales into golden/nolocale/data/ (#252), and
---app trees the app of colors, fonts and plurals into golden/trees/data/ (#100).
+--app nolocale the app with no locales but the pseudo-locales into golden/nolocale/data/ (#252),
+--app trees the app of colors, fonts and plurals into golden/trees/data/ (#100), --app spans the app
+of texts with tags into golden/spans/data/ (#477), and --app libraries the app of AppCompat and
+Material Components into golden/libraries/data/ (#470).
 localeconfig needs an emulator whose AVD has hw.keyboard=no, which is checked first (#289). All
-four first wait for the device to have an mcc and mnc, which it has not just after it boots (#322).
+first wait for the device to have an mcc and mnc, which it has not just after it boots (#322).
 """
 
 import argparse
@@ -25,13 +27,18 @@ GOLDEN_PROJECT = ROOT / "golden"
 # By --app: the Gradle module, its package, and where the JSON of each folder of its files/ goes.
 APPS = {
     "app": ("app", "com.itechnika.hydroid.golden",
-            {"golden": GOLDEN_PROJECT / "data", "golden-styles": GOLDEN_PROJECT / "styles" / "data"}),
+            {"golden": GOLDEN_PROJECT / "data", "golden-styles": GOLDEN_PROJECT / "styles" / "data",
+             "golden-fontscale": GOLDEN_PROJECT / "fontscale" / "data"}),
     "localeconfig": ("localeconfig", "com.itechnika.hydroid.golden.localeconfig",
                      {"golden": GOLDEN_PROJECT / "localeconfig" / "data"}),
     "nolocale": ("nolocale", "com.itechnika.hydroid.golden.nolocale",
                  {"golden": GOLDEN_PROJECT / "nolocale" / "data"}),
+    "spans": ("spans", "com.itechnika.hydroid.golden.spans",
+              {"golden": GOLDEN_PROJECT / "spans" / "data"}),
     "trees": ("trees", "com.itechnika.hydroid.golden.trees",
               {"golden": GOLDEN_PROJECT / "trees" / "data"}),
+    "libraries": ("libraries", "com.itechnika.hydroid.golden.libraries",
+                  {"golden": GOLDEN_PROJECT / "libraries" / "data"}),
 }
 # How long to wait for the mcc and mnc; an emulator has them some seconds after sys.boot_completed.
 MCC_TIMEOUT_SECONDS = 60
@@ -157,7 +164,8 @@ def main() -> None:
             subprocess.run(adb + ["shell", "cmd", "locale", "set-app-locales", package, "--locales", "''"],
                            check=True)
         result = subprocess.run(
-            # StyleDumpTest and TreeDumpTest call what is hidden from apps.
+            # The StyleDumpTests, FontScaleDumpTest, SpanDumpTest and TreeDumpTest call what is
+            # hidden from apps.
             adb + ["shell", "am", "instrument", "-w", "--no-hidden-api-checks",
                    f"{package}.test/androidx.test.runner.AndroidJUnitRunner"],
             check=True, capture_output=True, text=True)
@@ -169,7 +177,7 @@ def main() -> None:
         pull(adb, package, folder, out_dir)
     if args.app == "app":
         pull_overlaid(adb, folders["golden-styles"])
-    elif args.app == "trees":
+    elif args.app in ("trees", "libraries"):
         pull_overlaid(adb, *folders.values())
 
 

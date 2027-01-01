@@ -1,10 +1,15 @@
 #include "hydroid_res.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <locale>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -43,7 +48,7 @@ struct TypedArrayAccess {
 
 struct hydroid_res_table {
   res::ResourceTable table;
-  std::string error;  // what the last addTo has to tell, even of a folder that loaded
+  std::string error;  // what the last change has to tell, even of a folder that loaded
 };
 
 struct hydroid_res_resources {
@@ -51,6 +56,14 @@ struct hydroid_res_resources {
 
   const res::ResourceTable& table;
   res::Resources resources;
+};
+
+struct hydroid_res_locale_config {
+  res::LocaleConfig config;
+  // Its locales as language tags.
+  std::vector<std::string> supported;
+  std::optional<std::string> defaultLocale;
+  std::string error;  // why the last read failed
 };
 
 struct hydroid_res_theme {
@@ -115,7 +128,10 @@ constexpr bool k64Bit = sizeof(void*) == 8;
 static_assert(sizeof(hydroid_res_value_kind) == 4);
 static_assert(sizeof(hydroid_res_config) == 56);
 static_assert(sizeof(hydroid_res_display_metrics) == 12);
+static_assert(sizeof(hydroid_res_scaled_metrics) == 12);
 static_assert(!k64Bit || sizeof(hydroid_res_value) == 64);
+static_assert(!k64Bit || sizeof(hydroid_res_span) == 72);
+static_assert(!k64Bit || sizeof(hydroid_res_span_attribute) == 32);
 static_assert(!k64Bit || sizeof(hydroid_res_attribute) == 72);
 static_assert(!k64Bit || sizeof(hydroid_res_attribute_set) == 88);
 static_assert(!k64Bit || sizeof(hydroid_res_xml_node) == 24);
@@ -124,6 +140,20 @@ static_assert(!k64Bit || sizeof(hydroid_res_xml_attribute) == 104);
 static_assert(!k64Bit || sizeof(hydroid_res_xml_namespace) == 40);
 static_assert(!k64Bit || sizeof(hydroid_res_font) == 64);
 static_assert(!k64Bit || sizeof(hydroid_res_font_provider) == 72);
+
+// And on 32-bit targets, as an Apple Watch of arm64_32 is, which the XCFramework is for too. No
+// field is larger than a pointer there, so those all lay them out the same as well.
+static_assert(k64Bit || sizeof(hydroid_res_value) == 36);
+static_assert(k64Bit || sizeof(hydroid_res_span) == 36);
+static_assert(k64Bit || sizeof(hydroid_res_span_attribute) == 16);
+static_assert(k64Bit || sizeof(hydroid_res_attribute) == 40);
+static_assert(k64Bit || sizeof(hydroid_res_attribute_set) == 48);
+static_assert(k64Bit || sizeof(hydroid_res_xml_node) == 12);
+static_assert(k64Bit || sizeof(hydroid_res_xml_info) == 40);
+static_assert(k64Bit || sizeof(hydroid_res_xml_attribute) == 56);
+static_assert(k64Bit || sizeof(hydroid_res_xml_namespace) == 20);
+static_assert(k64Bit || sizeof(hydroid_res_font) == 40);
+static_assert(k64Bit || sizeof(hydroid_res_font_provider) == 36);
 
 template <size_t N>
 void copyChars(const char (&from)[N], std::array<char, N>& to) {
@@ -236,6 +266,135 @@ void setString(hydroid_res_value& out, std::string_view s) {
   out.string_length = s.size();
 }
 
+// The spans of a StyledString are where a File has its `inlined`, which mean nothing for its kind:
+// so a value has them itself, whichever function gave it, and the struct is that of 1.0. A program
+// that reads them as numbers all the same reads nothing past them.
+static_assert(alignof(res::Span) == alignof(uint32_t) && sizeof(res::Span) >= sizeof(uint32_t));
+
+void setSpans(hydroid_res_value& out, const res::List<res::Span>& spans) {
+  if (spans.empty()) return;
+  out.inlined = reinterpret_cast<const uint32_t*>(spans.data());
+  out.inlined_count = spans.size();
+}
+
+// The span at `index` of `value`, or nullptr.
+const res::Span* spanOf(const hydroid_res_value& value, size_t index) {
+  if (index >= hydroid_res_value_span_count(&value)) return nullptr;
+  return reinterpret_cast<const res::Span*>(value.inlined) + index;
+}
+
+// A place in a text, in both units.
+struct Place {
+  size_t utf16 = 0;
+  size_t utf8 = 0;
+};
+
+// Sets `at`, a place in `text` between two characters, to the next, unless that is past `units`
+// UTF-16 units or `at` is the end. Whether it did. A .hrt file may have a text that is no UTF-8,
+// of which a character is a byte and all of 0x80 to 0xbf that follow, however many.
+bool nextCharacter(std::string_view text, size_t units, Place& at) {
+  if (at.utf8 >= text.size()) return false;
+  // A character of 4 bytes is past U+FFFF, and so two units.
+  const size_t more = static_cast<unsigned char>(text[at.utf8]) >= 0xf0 ? 2 : 1;
+  if (at.utf16 + more > units) return false;
+  at.utf16 += more;
+  do {
+    at.utf8++;
+  } while (at.utf8 < text.size() && (static_cast<unsigned char>(text[at.utf8]) & 0xc0) == 0x80);
+  return true;
+}
+
+// The place `units` UTF-16 units into `text`, or the last one before it that is between two
+// characters, or at the end of the text. It counts from `at`, which is not after it.
+Place placeAt(std::string_view text, size_t units, Place at = {}) {
+  while (nextCharacter(text, units, at)) {
+  }
+  return at;
+}
+
+// How often a table may have changed, which takes the memory of its texts for others (addTo).
+std::atomic<uint64_t> tableChanges{0};
+
+// What this thread read last of a styled string, so that to read one tag or attribute after another
+// does not count through all the text, or all the tag, for each (#477). Both are known by where
+// they are, which is of the same bytes until a table changes: what is there after one went was put
+// there by adding to another.
+struct LastRead {
+  // A text of no more bytes than this is counted through each time, and leaves here what is.
+  static constexpr size_t kStride = 256;
+
+  const char* text = nullptr;
+  uint64_t textChanges = 0;
+  size_t length = 0;  // up to its first NUL
+  // The start of the text, each first place that is kStride bytes or more after the one before, and
+  // the end. By bytes, and not by units, so that from one on to any place before the next there are
+  // fewer bytes than that, also of a character of very many.
+  std::vector<Place> places;
+
+  const char* tag = nullptr;
+  uint64_t tagChanges = 0;
+  size_t index = 0;  // of an attribute of the tag
+  size_t at = 0;     // where readAttribute reads it from
+};
+thread_local LastRead lastRead;
+
+// Where a tag is from `first` up to and not with `end`, in UTF-16 units, in the text at `string`,
+// whose end is at its first NUL, as that of Android's String is.
+std::pair<Place, Place> placesOf(const char* string, uint32_t first, uint32_t end) {
+  LastRead& last = lastRead;
+  const uint64_t changes = tableChanges.load();
+  if (last.text != string || last.textChanges != changes) {
+    const std::string_view text = string;
+    const auto count = [&] {
+      const Place from = placeAt(text, first);
+      return std::pair(from, end > first ? placeAt(text, end, from) : from);
+    };
+    if (text.size() <= LastRead::kStride) return count();
+    last.text = nullptr;
+    last.places.clear();
+    try {
+      Place at;
+      last.places.push_back(at);
+      while (nextCharacter(text, SIZE_MAX, at)) {
+        if (at.utf8 - last.places.back().utf8 >= LastRead::kStride || at.utf8 == text.size()) {
+          last.places.push_back(at);
+        }
+      }
+    } catch (...) {
+      return count();  // there is no memory for them
+    }
+    last.text = string;
+    last.textChanges = changes;
+    last.length = text.size();
+  }
+  const auto place = [&](uint32_t units) {
+    // The last that is not after it, which there is, as the first is 0.
+    const auto after = std::upper_bound(last.places.begin(), last.places.end(), units,
+                                        [](uint32_t of, const Place& at) { return of < at.utf16; });
+    return placeAt({string, last.length}, units, *(after - 1));
+  };
+  const Place from = place(first);
+  return {from, end > first ? place(end) : from};
+}
+
+// Reads the attribute of `tag`, a Span::name, that the ';' at `at` starts into `out`, and sets `at`
+// to the ';' after it, or to npos. False if there is none.
+bool readAttribute(std::string_view tag, size_t& at, hydroid_res_span_attribute& out) {
+  if (at == std::string_view::npos) return false;
+  const size_t equals = tag.find('=', at);
+  if (equals == std::string_view::npos) return false;
+  // As Android's StringBlock, which looks for ";color=" in a tag, so that a name starts at the last
+  // ';' before the '='. Of an <annotation> alone it takes all that is before the '='.
+  constexpr std::string_view annotation = "annotation;";
+  if (tag.substr(0, annotation.size()) != annotation) at = tag.rfind(';', equals);
+  const std::string_view name = tag.substr(at + 1, equals - at - 1);
+  at = tag.find(';', equals);
+  const std::string_view value =
+      tag.substr(equals + 1, at == std::string_view::npos ? at : at - equals - 1);
+  out = {name.data(), name.size(), value.data(), value.size()};
+  return true;
+}
+
 // `value`, which points into the pools of `package`.
 hydroid_res_value toC(const res::Package* package, const res::Value& value) {
   hydroid_res_value out{};
@@ -264,7 +423,11 @@ hydroid_res_value toC(const res::Package* package, const res::Value& value) {
       if (package) setString(out, package->strings[value.index()]);
       break;
     case ValueKind::StyledString:
-      if (package) setString(out, package->styledStrings[value.index()].text);
+      if (package) {
+        const res::StyledString& styled = package->styledStrings[value.index()];
+        setString(out, styled.text);
+        setSpans(out, styled.spans);
+      }
       break;
     case ValueKind::File:
       if (package) {
@@ -330,6 +493,12 @@ std::optional<res::Value> fromC(const hydroid_res_value& v) {
 
 res::DisplayMetrics fromC(const hydroid_res_display_metrics& m) {
   return {m.density, m.scaled_density, m.xdpi};
+}
+
+// As DisplayMetrics::forDensity.
+res::DisplayMetrics fromC(const hydroid_res_scaled_metrics& m) {
+  return {m.density, m.density * (m.font_scale != 0 ? m.font_scale : 1.0f), m.xdpi,
+          res::FontScaleConverter::forScale(m.font_scale)};
 }
 
 // Writes what `get`, a get function of TypedArray, gives for `index` and `args` to `out`, if there
@@ -419,36 +588,108 @@ std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
   return out.str();
 }
 
-// Loads `what`, the res/ folder or .hrt file at `from`, into `table` by `add`, which is given its
-// path and where its errors go: 1 if it loads, and 0 if not, with why in `table->error`, which also
-// has what `add` tells of a folder that loads. Once `add` has loaded it, it is 1 whatever fails
-// after.
+// Loads something by `load`, which is given where its errors go: 1 if it loads, and 0 if not, with
+// why in `error`, which also has what `load` tells of a folder that loads. Once `load` has loaded
+// it, it is 1 whatever fails after.
 template <typename F>
-int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
-  table->error.clear();
+int loadTelling(std::string& error, F&& load) {
+  error.clear();
   bool loaded = false;
   try {
+    std::vector<res::Diagnostic> errors;
+    loaded = load(&errors);
+    if (!errors.empty()) error = describeErrors(errors);
+  } catch (...) {
+    // Out of memory, for the load or for the text of what it tells, so the error may not fit
+    // either; one that does says so.
+    try {
+      error = "out of memory\n";
+    } catch (...) {
+    }
+  }
+  return loaded ? 1 : 0;
+}
+
+// The same of `what`, the folder or file at `from`, whose path `load` is given too.
+template <typename F>
+int loadFrom(std::string& error, const char* what, const char* from, F&& load) {
+  return loadTelling(error, [&](std::vector<res::Diagnostic>* errors) {
     // A path that is not UTF-8 names nothing: u8path throws on it on Windows, and elsewhere
     // takes its bytes as they are, which is a path of its own.
     std::filesystem::path path;
     try {
       path = std::filesystem::u8path(from);
     } catch (const std::system_error&) {
-      table->error = std::string("the path of the ") + what + " is not UTF-8\n";
-      return 0;
+      errors->push_back({{}, 0, std::string("the path of the ") + what + " is not UTF-8"});
+      return false;
     }
-    std::vector<res::Diagnostic> errors;
-    loaded = add(path, &errors);
-    if (!errors.empty()) table->error = describeErrors(errors);
-  } catch (...) {
-    // Out of memory, for the load or for the text of what it tells, so the error may not fit
-    // either; one that does says so.
-    try {
-      table->error = "out of memory\n";
-    } catch (...) {
+    return load(path, errors);
+  });
+}
+
+// The same into `table`, whose error it is, to add to what is there or to replace some of it. Every
+// text of a table is made here or in changeData, so that LastRead is of none that was before.
+template <typename F>
+int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
+  const int added = loadFrom(table->error, what, from, std::forward<F>(add));
+  tableChanges++;
+  return added;
+}
+
+// The same of a .hrt file in memory: `change` is given the bytes at `data`, which hold `release`,
+// or a copy of them if that is null.
+template <typename F>
+int changeData(hydroid_res_table* table, const void* data, size_t size, int relink,
+               void (*release)(void*), void* context, F&& change) {
+  const int changed = loadTelling(table->error, [&](std::vector<res::Diagnostic>* errors) {
+    res::HrtOptions options;
+    options.relink = relink != 0;
+    if (release) {
+      // That calls it too where there is no memory for the shared_ptr, and where `data` is null.
+      std::shared_ptr<const void> given(data,
+                                        [release, context](const void*) { release(context); });
+      return change(std::move(given), size, options, errors);
     }
-  }
-  return loaded ? 1 : 0;
+    // Not of more than a .hrt file may have, which is refused by its size alone, as by a -1.
+    const bool read = data && size <= std::numeric_limits<int32_t>::max();
+    const auto* const bytes = static_cast<const char*>(data);
+    const auto copy = std::make_shared<const std::vector<char>>(bytes, bytes + (read ? size : 0));
+    std::shared_ptr<const void> given(copy, data ? copy->data() : nullptr);
+    return change(std::move(given), size, options, errors);
+  });
+  tableChanges++;
+  return changed;
+}
+
+// The language tag that parseLanguageTag makes `locale` of, a locale alone.
+std::string languageTag(const Config& locale) {
+  std::string tag;
+  const auto add = [&](const auto& chars) {
+    const std::string_view part(chars.data(), chars.size());
+    if (part[0] == '\0') return;
+    if (!tag.empty()) tag += '-';
+    tag += part.substr(0, part.find('\0'));
+  };
+  add(locale.lang);
+  add(locale.script);
+  add(locale.region);
+  add(locale.variant);
+  return tag;
+}
+
+// Puts what was read in `into`, all of it or, if there is no memory for it, nothing: whether there
+// is any.
+bool take(std::optional<res::LocaleConfig> read, hydroid_res_locale_config* into) {
+  if (!read) return false;
+  std::vector<std::string> supported;
+  supported.reserve(read->supported.size());
+  for (const Config& locale : read->supported) supported.push_back(languageTag(locale));
+  std::optional<std::string> defaultLocale;
+  if (read->defaultLocale) defaultLocale = languageTag(*read->defaultLocale);
+  into->config = std::move(*read);
+  into->supported = std::move(supported);
+  into->defaultLocale = std::move(defaultLocale);
+  return true;
 }
 
 }  // namespace
@@ -515,7 +756,64 @@ int hydroid_res_table_add_hrt(hydroid_res_table* table, const char* file) {
                });
 }
 
+int hydroid_res_table_add_hrt_relinked(hydroid_res_table* table, const char* file) {
+  return addTo(table, ".hrt file", file,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 res::HrtOptions options;
+                 options.relink = true;
+                 return table->table.addHrt(path, options, errors);
+               });
+}
+
+int hydroid_res_table_add_hrt_data(hydroid_res_table* table, const void* data, size_t size,
+                                   int relink, void (*release)(void*), void* context) {
+  return changeData(table, data, size, relink, release, context,
+                    [&](auto&& bytes, size_t count, const auto& options, auto* errors) {
+                      return table->table.addHrt(std::move(bytes), count, options, errors);
+                    });
+}
+
 const char* hydroid_res_table_error(const hydroid_res_table* table) { return table->error.c_str(); }
+
+int hydroid_res_table_remove_package(hydroid_res_table* table, const char* name) {
+  const int removed = loadTelling(table->error, [&](std::vector<res::Diagnostic>* errors) {
+    return table->table.removePackage(name, errors);
+  });
+  tableChanges++;
+  return removed;
+}
+
+int hydroid_res_table_replace_hrt(hydroid_res_table* table, const char* file) {
+  return addTo(table, ".hrt file", file,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 return table->table.replaceHrt(path, errors);
+               });
+}
+
+int hydroid_res_table_replace_hrt_relinked(hydroid_res_table* table, const char* file) {
+  return addTo(table, ".hrt file", file,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 res::HrtOptions options;
+                 options.relink = true;
+                 return table->table.replaceHrt(path, options, errors);
+               });
+}
+
+int hydroid_res_table_replace_hrt_data(hydroid_res_table* table, const void* data, size_t size,
+                                       int relink, void (*release)(void*), void* context) {
+  return changeData(table, data, size, relink, release, context,
+                    [&](auto&& bytes, size_t count, const auto& options, auto* errors) {
+                      return table->table.replaceHrt(std::move(bytes), count, options, errors);
+                    });
+}
+
+hydroid_res_table* hydroid_res_table_copy(const hydroid_res_table* table) {
+  try {
+    return new hydroid_res_table{table->table, {}};
+  } catch (...) {
+    return nullptr;
+  }
+}
 
 uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name,
                                 const char* default_package) {
@@ -556,6 +854,52 @@ int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id, con
   return 1;
 }
 
+size_t hydroid_res_value_span_count(const hydroid_res_value* value) {
+  return value->kind == HYDROID_RES_VALUE_STYLED_STRING ? value->inlined_count : 0;
+}
+
+int hydroid_res_value_span(const hydroid_res_value* value, size_t index, hydroid_res_span* out) {
+  *out = hydroid_res_span{};
+  const res::Span* span = spanOf(*value, index);
+  if (!span) return 0;
+  const std::string_view tag = span->name;
+  setString(out->tag, out->tag_length, tag);
+  setString(out->name, out->name_length, tag.substr(0, tag.find(';')));
+  hydroid_res_span_attribute attribute;
+  for (size_t at = tag.find(';'); readAttribute(tag, at, attribute);) out->attribute_count++;
+
+  // The last unit is in it: a tag with nothing in it at the start of the text has 0xffffffff.
+  const auto [from, to] = placesOf(value->string, span->firstChar, span->lastChar + 1);
+  out->utf16_start = from.utf16;
+  out->utf16_end = to.utf16;
+  out->utf8_start = from.utf8;
+  out->utf8_end = to.utf8;
+  return 1;
+}
+
+int hydroid_res_value_span_attribute(const hydroid_res_value* value, size_t span, size_t index,
+                                     hydroid_res_span_attribute* out) {
+  *out = hydroid_res_span_attribute{};
+  const res::Span* of = spanOf(*value, span);
+  if (!of) return 0;
+  const std::string_view tag = of->name;
+  LastRead& last = lastRead;
+  const uint64_t changes = tableChanges.load();
+  if (last.tag != tag.data() || last.tagChanges != changes || last.index > index) {
+    last.tag = tag.data();
+    last.tagChanges = changes;
+    last.index = 0;
+    last.at = tag.find(';');
+  }
+  hydroid_res_span_attribute attribute;
+  for (size_t at = last.at; readAttribute(tag, at, attribute); last.index++, last.at = at) {
+    if (last.index < index) continue;
+    *out = attribute;
+    return 1;
+  }
+  return 0;
+}
+
 float hydroid_res_complex_to_dimension(uint32_t data, const hydroid_res_display_metrics* metrics) {
   return res::complexToDimension(data, fromC(*metrics));
 }
@@ -568,6 +912,33 @@ int32_t hydroid_res_complex_to_dimension_pixel_offset(uint32_t data,
 int32_t hydroid_res_complex_to_dimension_pixel_size(uint32_t data,
                                                     const hydroid_res_display_metrics* metrics) {
   return res::complexToDimensionPixelSize(data, fromC(*metrics));
+}
+
+float hydroid_res_complex_to_dimension_scaled(uint32_t data,
+                                              const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimension(data, fromC(*metrics));
+}
+
+int32_t hydroid_res_complex_to_dimension_pixel_offset_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimensionPixelOffset(data, fromC(*metrics));
+}
+
+int32_t hydroid_res_complex_to_dimension_pixel_size_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimensionPixelSize(data, fromC(*metrics));
+}
+
+float hydroid_res_apply_dimension_scaled(uint32_t unit, float value,
+                                         const hydroid_res_scaled_metrics* metrics) {
+  if (unit > static_cast<uint32_t>(res::DimUnit::Mm)) return 0;
+  return res::applyDimension(static_cast<res::DimUnit>(unit), value, fromC(*metrics));
+}
+
+float hydroid_res_derive_dimension_scaled(uint32_t unit, float pixels,
+                                          const hydroid_res_scaled_metrics* metrics) {
+  if (unit > static_cast<uint32_t>(res::DimUnit::Mm)) return 0;
+  return res::deriveDimension(static_cast<res::DimUnit>(unit), pixels, fromC(*metrics));
 }
 
 float hydroid_res_complex_to_fraction(uint32_t data, float base, float parent_base) {
@@ -677,6 +1048,57 @@ int hydroid_res_resources_quantity_text(const hydroid_res_resources* resources, 
   if (resolved_id) *resolved_id = found ? found->id : 0;
   *out = found ? toC(found->package, found->value) : hydroid_res_value{};
   return found ? 1 : 0;
+}
+
+hydroid_res_locale_config* hydroid_res_locale_config_create(void) {
+  try {
+    return new hydroid_res_locale_config();
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+void hydroid_res_locale_config_destroy(hydroid_res_locale_config* config) { delete config; }
+
+int hydroid_res_locale_config_read_file(hydroid_res_locale_config* config, const char* file) {
+  return loadFrom(config->error, "LocaleConfig", file,
+                  [&](const std::filesystem::path& path, std::vector<res::Diagnostic>* errors) {
+                    return take(res::parseLocaleConfig(path, errors), config);
+                  });
+}
+
+int hydroid_res_locale_config_read_resource(hydroid_res_locale_config* config,
+                                            const hydroid_res_resources* resources, uint32_t id) {
+  return loadTelling(config->error, [&](std::vector<res::Diagnostic>* errors) {
+    return take(res::getLocaleConfig(resources->resources, id, errors), config);
+  });
+}
+
+const char* hydroid_res_locale_config_error(const hydroid_res_locale_config* config) {
+  return config->error.c_str();
+}
+
+size_t hydroid_res_locale_config_count(const hydroid_res_locale_config* config) {
+  return config->supported.size();
+}
+
+const char* hydroid_res_locale_config_locale(const hydroid_res_locale_config* config,
+                                             size_t index) {
+  return index < config->supported.size() ? config->supported[index].c_str() : nullptr;
+}
+
+const char* hydroid_res_locale_config_default_locale(const hydroid_res_locale_config* config) {
+  return config->defaultLocale ? config->defaultLocale->c_str() : nullptr;
+}
+
+int hydroid_res_resources_set_locale_config(hydroid_res_resources* resources,
+                                            const hydroid_res_locale_config* config) {
+  try {
+    resources->resources.setLocaleConfig(config->config);
+    return 1;
+  } catch (...) {
+    return -1;
+  }
 }
 
 int hydroid_res_resources_xml(const hydroid_res_resources* resources, uint32_t id, uint16_t density,
@@ -936,6 +1358,33 @@ int hydroid_res_typed_array_dimension_pixel_size(const hydroid_res_typed_array* 
 int hydroid_res_typed_array_layout_dimension(const hydroid_res_typed_array* array, size_t index,
                                              const hydroid_res_display_metrics* metrics,
                                              int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getLayoutDimension, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_scaled(const hydroid_res_typed_array* array, size_t index,
+                                             const hydroid_res_scaled_metrics* metrics,
+                                             float* out) {
+  return give(array, index, out, &res::TypedArray::getDimension, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_pixel_offset_scaled(const hydroid_res_typed_array* array,
+                                                          size_t index,
+                                                          const hydroid_res_scaled_metrics* metrics,
+                                                          int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getDimensionPixelOffset, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_pixel_size_scaled(const hydroid_res_typed_array* array,
+                                                        size_t index,
+                                                        const hydroid_res_scaled_metrics* metrics,
+                                                        int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getDimensionPixelSize, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_layout_dimension_scaled(const hydroid_res_typed_array* array,
+                                                    size_t index,
+                                                    const hydroid_res_scaled_metrics* metrics,
+                                                    int32_t* out) {
   return give(array, index, out, &res::TypedArray::getLayoutDimension, fromC(*metrics));
 }
 
