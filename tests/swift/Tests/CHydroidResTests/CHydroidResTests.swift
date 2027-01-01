@@ -29,6 +29,31 @@ final class CHydroidResTests: XCTestCase {
     XCTAssertEqual(try text(resources, hello), "안녕하세요")
   }
 
+  // The languages the app says it has, for the user to choose one, of the .hrt file.
+  func testGivesTheLanguagesOfTheApp() throws {
+    let file = try XCTUnwrap(Bundle.module.path(forResource: "app", ofType: "hrt"))
+    let table = try XCTUnwrap(hydroid_res_table_create() as OpaquePointer?)
+    defer { hydroid_res_table_destroy(table) }
+    XCTAssertEqual(
+      hydroid_res_table_add_hrt(table, file), 1, String(cString: hydroid_res_table_error(table)))
+    let resources = try XCTUnwrap(hydroid_res_resources_create(table) as OpaquePointer?)
+    defer { hydroid_res_resources_destroy(resources) }
+
+    let app = try XCTUnwrap(hydroid_res_locale_config_create() as OpaquePointer?)
+    defer { hydroid_res_locale_config_destroy(app) }
+    let id = hydroid_res_table_find(table, "@xml/locales_config", "com.example")
+    XCTAssertEqual(
+      hydroid_res_locale_config_read_resource(app, resources, id), 1,
+      String(cString: hydroid_res_locale_config_error(app)))
+    let languages = (0..<hydroid_res_locale_config_count(app)).compactMap {
+      hydroid_res_locale_config_locale(app, $0).map { String(cString: $0) }
+    }
+    XCTAssertEqual(languages, ["en-US", "ko"])
+    let defaultLanguage = hydroid_res_locale_config_default_locale(app)
+    XCTAssertEqual(defaultLanguage.map { String(cString: $0) }, "en-US")
+    XCTAssertEqual(hydroid_res_resources_set_locale_config(resources, app), 1)
+  }
+
   // The places of a tag are those of an NSString, which NSAttributedString takes.
   func testReadsTheTagsOfAString() throws {
     let file = try XCTUnwrap(Bundle.module.path(forResource: "app", ofType: "hrt"))
