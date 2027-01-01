@@ -278,8 +278,13 @@ TEST(ColorStateList, IsNoneWhereAndroidThrows) {
   EXPECT_EQ(getColor(app.resources, app.id("bool/yes")), 0xffffffffu);
 }
 
-// Runs `f` on a thread with a stack of `size` bytes.
+// Runs `f` on a thread with a stack of `size` bytes. WebAssembly has no threads unless it is built
+// with -pthread, so there on the stack of the program, which has 64 KB.
 void runWithStack(size_t size, const std::function<void()>& f) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+  static_cast<void>(size);
+  f();
+#else
   void* const argument = const_cast<std::function<void()>*>(&f);
 #ifdef _WIN32
   const auto run = [](void* of) -> DWORD {
@@ -303,6 +308,7 @@ void runWithStack(size_t size, const std::function<void()>& f) {
   ASSERT_EQ(pthread_create(&thread, &attributes, run, argument), 0);
   EXPECT_EQ(pthread_join(thread, nullptr), 0);
   pthread_attr_destroy(&attributes);
+#endif
 #endif
 }
 

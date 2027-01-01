@@ -1765,7 +1765,7 @@ TEST(ResourceTable, FolderLinkToNothingInATypeFolderFails) {
   expectDataBinFails(res);
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)  // whose mkfifo makes a file
 // A pipe is not opened, which would wait until something wrote to it.
 TEST(ResourceTable, PipeFails) {
   TempDir dir;

@@ -32,6 +32,12 @@ install(TARGETS hydroid-res EXPORT hydroid-res-targets
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT hydroid-res
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT hydroid-res
   INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+if(MSVC AND hydroid_res_type STREQUAL "SHARED_LIBRARY")
+  # What a debugger needs of the DLL, beside it. Not every configuration makes one: Release does not
+  # unless it is asked to (#474).
+  install(FILES $<TARGET_PDB_FILE:hydroid-res>
+    DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT hydroid-res OPTIONAL)
+endif()
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/ ${PROJECT_BINARY_DIR}/include/
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT hydroid-res
   FILES_MATCHING PATTERN "*.h")

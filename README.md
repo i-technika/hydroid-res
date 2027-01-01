@@ -15,7 +15,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests, and `consumer/` and `swift/`, projects that use a package |
+| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/` and `swift/`, projects that use a package; and `consumer-web/`, one for the web ([In a web project](#in-a-web-project)) |
 | `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
@@ -48,7 +48,8 @@ hydroid-res is a static library unless `BUILD_SHARED_LIBS` is on. A shared build
 public API, links the fetched pugixml and expat statically without exporting them, and, as the
 top-level project, puts its DLL next to the executables in `build/<preset>/bin` (`bin/<config>` with
 a multi-config generator such as Visual Studio). A project that uses the shared library without
-CMake must define `HYDROID_RES_SHARED` when it includes the headers.
+CMake must define `HYDROID_RES_SHARED` when it includes the headers. With MSVC, `cmake --install`
+writes the `.pdb` file of the DLL too, where the configuration makes one.
 
 The version is `project()` in `CMakeLists.txt` and nowhere else. CMake generates
 `hydroid/res/VersionNumber.h` from it into `build/<preset>/include`, which a project that uses
@@ -92,6 +93,9 @@ some compiler releases stops every test with "unexpected memory mapping"; CI fir
 `sudo sysctl vm.mmap_rnd_bits=28`, which does for a local run too. Neither preset is offered on
 Windows, where MSVC would ignore their flags.
 
+The `wasm` preset builds the library and its tests for WebAssembly with Emscripten, and `ctest` runs
+them in Node ([WebAssembly](#webassembly)).
+
 With an Android NDK and Python at hand, `ctest` also runs `AConfiguration.MatchesNdk`, which
 checks the values of `Config.h` against the NDK's `android/configuration.h`. It finds the NDK in
 `HYDROID_RES_ANDROID_NDK`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT` or the SDK's `ndk/`, and
@@ -105,6 +109,113 @@ clang-format==23.1.5`); CI fails on any other formatting. To reformat:
 git ls-files -z -- '*.h' '*.cpp' | xargs -0 clang-format -i
 ```
 
+### WebAssembly
+
+The library builds for WebAssembly, whose pointers have 32 bits, and reads there the `.hrt` files
+that a 64-bit `hydroid-rc` makes. No package of a release is for it: add the source to the project.
+CI builds it in its full scope with Emscripten 7.0.5. With an
+[emsdk](https://emscripten.org/docs/getting_started/downloads.html) of that version, on Linux:
+
+```sh
+. <emsdk>/emsdk_env.sh
+cmake --preset release && cmake --build --preset release --target hydroid-rc
+cmake --preset wasm -DHYDROID_RES_HOST_RC="$PWD/build/release/bin/hydroid-rc"
+cmake --build --preset wasm
+ctest --preset wasm --parallel 4
+```
+
+`HYDROID_RES_HOST_RC` is for `Hrt.MadeByHydroidRcAloneIsTheSame`, which compiles the framework, a
+library and an app with that `hydroid-rc`, opens the files, and compares them byte by byte with what
+WebAssembly makes of the folders. Without it the test is left out. What the preset sets, and why:
+
+- **`-fwasm-exceptions`**, for all that is compiled and linked. The library throws and catches
+  exceptions inside, as for a damaged file, and Emscripten catches none unless it is told to: the
+  program would end. An app that uses the library needs this too, or `-fexceptions`, which is slower,
+  in all of its code and in the library.
+- **No `-pthread`.** Threads need a `SharedArrayBuffer`, which a browser gives only to a page served
+  with the headers of cross-origin isolation. The mutex of `Resources` is then nothing to wait for.
+- **`-sNODERAWFS`**, for the tests alone: the files are those of the machine, as the tests read
+  `golden/` and `framework/`. It works only in Node. In a browser files are in Emscripten's own file
+  system, in memory.
+- **`-sALLOW_MEMORY_GROWTH`**, as the 16 MB that a program starts with do not hold the framework.
+- **No `-sSTACK_SIZE`.** The 64 KB that Emscripten gives a program are enough for all the tests.
+- **`-O2` with `assert`** (`CMAKE_BUILD_TYPE` is `Debug`): the optimizer for the time that the
+  framework takes to read, and the asserts of the library that the tests lean on. `-sASSERTIONS` and
+  `-sSTACK_OVERFLOW_CHECK=2` stop a test that runs out of stack, `--profiling-funcs` names the
+  functions where it stops, and `-sEXIT_RUNTIME` ends the program as elsewhere.
+
+`hydroid-rc` and the installation are not built, nor tested there. The tests of several threads are
+skipped, and so are those of a locale with a decimal comma, which Emscripten has none of. Those of an
+`assert` that ends the program, which need a second process, of a pipe in `res/`, which Emscripten
+makes a file, and of a file that opens but cannot be read, for which Linux has `/proc/self/mem`, are
+left out.
+
+WebAssembly maps no file into memory: `addHrt` gets a copy of it there. A file in Emscripten's file
+system is thus in memory twice, until the app deletes it from there, which it may do as soon as
+`addHrt` returns. The files of `--preload-file` are one block, so all of them have to be deleted.
+
+#### In a web project
+
+A web project makes its `.hrt` files with the `hydroid-rc` of the machine that builds it, from the
+package of a release for that machine ([Using a package](#using-a-package)), not with
+`hydroid::rc`: Emscripten would make that WebAssembly too, which does not see the project's `res/`.
+`framework.hrt` is in `hydroid-res-<version>-framework.zip`. Both are of the version of the source.
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(app LANGUAGES C CXX)
+
+# Before hydroid-res is added, as it is to be compiled with this too.
+add_compile_options(-fwasm-exceptions)
+add_link_options(-fwasm-exceptions)
+
+include(FetchContent)
+FetchContent_Declare(hydroid-res
+  GIT_REPOSITORY https://github.com/i-technika/hydroid-res.git
+  GIT_TAG v1.2.0)
+FetchContent_MakeAvailable(hydroid-res)
+
+set(HYDROID_RC "" CACHE FILEPATH "The hydroid-rc of this machine")
+set(FRAMEWORK_HRT "" CACHE FILEPATH "The framework.hrt of the same version")
+
+file(GLOB_RECURSE res CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/*)
+file(CONFIGURE OUTPUT res.txt CONTENT "${res}")
+add_custom_command(OUTPUT app.hrt
+  COMMAND ${HYDROID_RC} compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt
+    --framework ${FRAMEWORK_HRT} com.example
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt ${HYDROID_RC} ${FRAMEWORK_HRT}
+  VERBATIM)
+add_custom_target(app-hrt DEPENDS app.hrt)
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE hydroid::res)
+target_link_options(app PRIVATE -sALLOW_MEMORY_GROWTH
+  "SHELL:--preload-file \"${FRAMEWORK_HRT}@/framework.hrt\""
+  "SHELL:--preload-file \"${CMAKE_CURRENT_BINARY_DIR}/app.hrt@/app.hrt\"")
+set_target_properties(app PROPERTIES
+  LINK_DEPENDS "${FRAMEWORK_HRT};${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
+add_dependencies(app app-hrt)
+```
+
+```sh
+emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release \
+  -DHYDROID_RC=<package>/bin/hydroid-rc -DFRAMEWORK_HRT=<folder>/framework.hrt
+cmake --build build
+```
+
+This makes `app.js`, `app.wasm` and `app.data`, which has the two `.hrt` files. The app opens them
+by the paths after the `@`:
+
+```cpp
+hydroid::res::ResourceTable table;
+if (table.addHrt("/framework.hrt") && table.addHrt("/app.hrt")) {
+  std::remove("/framework.hrt");  // The table has a copy.
+  std::remove("/app.hrt");
+}
+```
+
+`tests/consumer-web/` is such a project, which CI builds and runs in Node.
+
 ## Using a package
 
 Each release has these, made and tried by CI (`.github/workflows/packages.yml`). None needs the
@@ -115,8 +226,14 @@ source of hydroid-res, or pugixml or expat, which are inside the library.
 | `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static framework |
 | `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
 | `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
+| `hydroid-res-<version>-linux-x64-shared.tar.gz`, `-linux-arm64-shared.tar.gz`, `-windows-x64-shared.zip` | The same with a shared library: `libhydroid-res.so`, and on Windows the DLL of Debug and of Release, their import libraries and their `.pdb` files |
 | `hydroid-res-<version>-macos-universal.tar.gz` | macOS 11 and later: a CMake package |
 | `hydroid-res-<version>-framework.zip` | The framework's resources: `framework.hrt`, the `files/` it names, and AOSP's `NOTICE` ([Compiled tables](#compiled-tables)) |
+
+Take a shared one where more than one part of a program uses hydroid-res, as an app and a library of
+views that is a DLL: there is then one hydroid-res in the program, and each part reads the tables of
+the others. With the static one each has a copy of its own, and they may not share a table through
+the C++ API if they are of different versions. An app in C# takes a shared one too.
 
 **CMake.** Unpack the archive, and point `CMAKE_PREFIX_PATH` or `hydroid-res_ROOT` at its folder:
 
@@ -148,9 +265,17 @@ images, fonts or raw files of the framework.
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
 which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
 `1.0...<1.1` those of 1.0 alone. A program of C alone needs `CXX` among its project's languages too,
-as the library links the C++ runtime. `tests/consumer/` is such a project. The library in the
-packages is static; for a shared one, or another compiler, C++ library or C runtime, install a build
-of your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
+as the library links the C++ runtime. `tests/consumer/` is such a project. It is the same with a
+shared package, whose folder is given in place of that of the static one. On Windows its DLL has to
+be beside the program then, which this does:
+
+```cmake
+add_custom_command(TARGET app POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:hydroid::res> $<TARGET_FILE_DIR:app>)
+```
+
+For another compiler, C++ library or C runtime, or a shared library on macOS, install a build of
+your own ([Build and test](#build-and-test)), or add the source with `FetchContent`, which makes
 `hydroid::res` too, and `hydroid::rc` with `HYDROID_RES_BUILD_TOOLS` on. With `BUILD_SHARED_LIBS` on
 Windows, set `CMAKE_RUNTIME_OUTPUT_DIRECTORY` before adding it, so that the DLL is in the folder of
 `hydroid-rc`, which does not run in the build otherwise. As the packages, one of your own links into
@@ -174,6 +299,48 @@ the app's target as well.
 is `hydroid-res.lib` for `/MD` and `hydroid-resd.lib` for `/MDd`. The C++ headers need C++17: with
 MSVC, `/std:c++17` or later.
 
+With a shared package, define `HYDROID_RES_SHARED` too:
+
+```sh
+c++ -std=c++17 -DHYDROID_RES_SHARED -I<folder>/include main.cpp -L<folder>/lib -lhydroid-res -Wl,-rpath,'$ORIGIN' -o app
+cl /std:c++17 /EHsc /MD /DHYDROID_RES_SHARED /I<folder>\include main.cpp /Fe:app.exe /link /LIBPATH:<folder>\lib hydroid-res.lib
+```
+
+With MSVC a program links and runs without `HYDROID_RES_SHARED` too, and nothing warns of it, but
+then no check stops it from running with the DLL of another version
+([Compatibility](#compatibility)). The CMake package defines it by itself.
+
+Beside the program goes, on Linux, `lib/libhydroid-res.so.<major>.<minor>`, the name it is looked
+for by, and on Windows `bin\hydroid-res.dll`. A program of `/MDd` that uses the C++ API takes
+`hydroid-resd.lib` and `hydroid-resd.dll` in their place, as the C++ API is only for a program with
+the C runtime of the DLL. The C API is for any, so a program of the C API alone may take
+`hydroid-res.dll` always. The DLL needs the Microsoft Visual C++ Redistributable, of version 14.44
+or later, on the computer it runs on. `hydroid-resd.dll` needs the C runtime of Debug, which only
+Visual Studio has: do not ship it. Nor the `.pdb` files, which are for debuggers: they show the
+functions and the lines of hydroid-res with them, also in the crash dumps of an app that was shipped
+with the DLL of the same package.
+
+**C#.** Put `bin\hydroid-res.dll` of the Windows shared package beside the app, and declare what the
+app calls of the C API, whose functions are `Cdecl` and take and give UTF-8:
+
+```xml
+<None Include="<folder>\bin\hydroid-res.dll" Link="hydroid-res.dll" CopyToOutputDirectory="PreserveNewest" />
+```
+
+```csharp
+[DllImport("hydroid-res", CallingConvention = CallingConvention.Cdecl)]
+static extern uint hydroid_res_table_find(
+    IntPtr table,
+    [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+    [MarshalAs(UnmanagedType.LPUTF8Str)] string? defaultPackage);
+```
+
+A `size_t` is a `nuint`, an enum an `int`, and a struct is one with `LayoutKind.Sequential` and the
+same fields. A `const char*` that a function returns is of the library, so it is an `IntPtr`, which
+`Marshal.PtrToStringUTF8` copies: as a `string` it would be freed too. `tests/csharp/` is such a
+program, which reads a string of a `.hrt` file. The app is of x64, as the DLL. There is no NuGet
+package.
+
 An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
 with the library has, and one that ships the framework's resources the `NOTICE` in
 `hydroid-res-<version>-framework.zip`.
@@ -183,8 +350,9 @@ with the library has, and one that ships the framework's resources the `NOTICE` 
 From 1.0, and until 2.0:
 
 - **The C API** (`hydroid_res.h`) keeps its ABI: a program that uses it alone need not be compiled
-  again for a later 1.x. On Windows it runs with the DLL of one as it is. On Linux and macOS it is
-  linked again, as the name it finds the shared library by has the minor version in it.
+  again for a later 1.x. On Windows it runs with the DLL of one as it is, as an app in C# does. On
+  Linux and macOS it is linked again, as the name it finds the shared library by has the minor
+  version in it.
   - No function goes, or changes what it takes and gives, but as said of both APIs below.
   - No struct changes its size or its fields, but `hydroid_res_load_options`, which says its own
     size and may get more. Where another needs more, there is a new struct with new functions.
@@ -227,8 +395,30 @@ From 1.0, and until 2.0:
   1.0 to 1.1: with another one it does not load, and says so ([Compiled tables](#compiled-tables)).
 
 The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
-too. A DLL's name has none, so what uses one through the C++ API should compare
-`hydroid_res_version()` with `HYDROID_RES_VERSION` when it starts: major and minor must be the same.
+too, so a program does not start with that of another minor version. A DLL's name has none:
+`hydroid-res.dll`, in all of 1.x. What may be put in place of the DLL that a program was made with:
+
+| The program uses | A later patch release | A later minor release | An earlier minor release |
+| --- | --- | --- | --- |
+| The C API alone (`hydroid_res.h`), C# too | Runs | Runs | Runs if the DLL has all it calls |
+| The C++ API (`hydroid/res/`, but for `ResId.h`) | Runs | Does not start | Does not start |
+
+`ResId.h` only takes ids apart and puts them together, so a program of the C API may use it too. The
+program runs, but a `.hrt` file that 1.0 or 1.1 made does not load with a DLL of 1.2 or later:
+compile it again.
+
+A program or DLL compiled with `HYDROID_RES_SHARED` and a header of the C++ API needs the function
+`hydroid_res_cpp_abi_<major>_<minor>` of its own version, which only a DLL of that version has
+(`hydroid/res/AbiGuard.h`). With another, Windows ends the program as it starts, with the error
+`0xC0000139`, and names this function. So an app and the DLLs it has, a library of views for one,
+are all made with the same minor version where they use the C++ API.
+
+This is so from 1.2 on. A program that uses the C++ API and was made with a DLL of 1.0 or 1.1, which
+no release had but a build of one's own may have made, has no such check: with a later DLL it may
+start, and read wrong memory, so make it again. Nor is there a check in a program that was compiled
+without `HYDROID_RES_SHARED`, that loads the DLL late (`/DELAYLOAD`), or that was made with MinGW.
+Define `HYDROID_RES_SHARED` in the first; in the others compare `hydroid_res_version()` with
+`HYDROID_RES_VERSION`: major and minor must be the same.
 
 A program that includes X11's `Xlib.h`, which makes macros of `None`, `Bool` and `Status`, includes
 the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool`, it has
@@ -756,6 +946,35 @@ folder names it, which in aapt2 one without `:ro` is not everywhere. And `@flags
 reads the flags in a file for, is an error. `parseFeatureFlags` in
 `include/hydroid/res/ResourceTable.h` has the details.
 The framework is loaded with flags of its own.
+
+## The languages of an app
+
+An app says which languages it has in `res/xml/locales_config.xml`, its LocaleConfig, which its
+manifest names by `android:localeConfig`. `getLocaleConfig(resources, id)` reads it from the table,
+so from a `.hrt` file too, and `parseLocaleConfig(file)` from the file, which follows no reference in
+it and knows no [feature flags](#feature-flags). The C API has both:
+
+```c
+hydroid_res_locale_config* app = hydroid_res_locale_config_create();
+uint32_t id = hydroid_res_table_find(table, "@xml/locales_config", "com.example");
+if (hydroid_res_locale_config_read_resource(app, resources, id) != 1) {
+  fprintf(stderr, "%s", hydroid_res_locale_config_error(app));
+}
+/* For the user to choose one: "en-US", "ko". */
+for (size_t i = 0; i < hydroid_res_locale_config_count(app); i++) {
+  puts(hydroid_res_locale_config_locale(app, i));
+}
+/* As Android does it: the resources choose, are given it, and take it in the next time. */
+hydroid_res_resources_set_configuration(resources, &device, languages, language_count);
+hydroid_res_resources_set_locale_config(resources, app);
+hydroid_res_locale_config_destroy(app);
+```
+
+`android:defaultLocale` in it, from Android 15, is the language of the values in `values/`. With it a
+string that is not in the first language of the user is taken from the next that the app has, rather
+than from `values/`. The languages are given as the resources are picked by them, which is not always
+the tag that is written: `include/hydroid_res.h` has where they differ. `Resources::setLocaleConfig`
+in `include/hydroid/res/Resources.h` has the rest.
 
 ## Locale tables
 

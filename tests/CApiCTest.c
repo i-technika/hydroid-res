@@ -42,6 +42,7 @@ int main(int argc, char** argv) {
   hydroid_res_color_state_list* colors = NULL;
   hydroid_res_font_family* family = NULL;
   hydroid_res_font font;
+  hydroid_res_locale_config* languages;
   hydroid_res_span span;
   hydroid_res_span_attribute of_tag;
 
@@ -220,6 +221,18 @@ int main(int argc, char** argv) {
   check(hydroid_res_resources_quantity_text(resources, id, 5, &value, NULL, NULL) == 1,
         "quantity_text");
   check(value.string != NULL, "the text of a quantity");
+
+  /* The languages of an app, of which this one says nothing. */
+  languages = hydroid_res_locale_config_create();
+  if (!languages) return 1;
+  check(hydroid_res_locale_config_read_resource(languages, resources, id) == 0,
+        "a <plurals> is no LocaleConfig");
+  check(strcmp(hydroid_res_locale_config_error(languages), "") != 0, "why it is none");
+  check(hydroid_res_locale_config_count(languages) == 0, "no languages");
+  check(hydroid_res_locale_config_locale(languages, 0) == NULL, "no language");
+  check(hydroid_res_locale_config_default_locale(languages) == NULL, "no default language");
+  check(hydroid_res_resources_set_locale_config(resources, languages) == 1, "set_locale_config");
+  hydroid_res_locale_config_destroy(languages);
   hydroid_res_color_state_list_destroy(NULL);
   hydroid_res_font_family_destroy(NULL);
   hydroid_res_theme_destroy(theme);

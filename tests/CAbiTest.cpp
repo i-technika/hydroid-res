@@ -273,6 +273,19 @@ ABI_FUNCTION(hydroid_res_resources_resolved_value,
 ABI_FUNCTION(hydroid_res_resources_quantity_text,
              int(const hydroid_res_resources*, uint32_t, int32_t, hydroid_res_value*, uint32_t*,
                  uint32_t*));
+ABI_FUNCTION(hydroid_res_locale_config_create, hydroid_res_locale_config*());
+ABI_FUNCTION(hydroid_res_locale_config_destroy, void(hydroid_res_locale_config*));
+ABI_FUNCTION(hydroid_res_locale_config_read_file, int(hydroid_res_locale_config*, const char*));
+ABI_FUNCTION(hydroid_res_locale_config_read_resource,
+             int(hydroid_res_locale_config*, const hydroid_res_resources*, uint32_t));
+ABI_FUNCTION(hydroid_res_locale_config_error, const char*(const hydroid_res_locale_config*));
+ABI_FUNCTION(hydroid_res_locale_config_count, size_t(const hydroid_res_locale_config*));
+ABI_FUNCTION(hydroid_res_locale_config_locale,
+             const char*(const hydroid_res_locale_config*, size_t));
+ABI_FUNCTION(hydroid_res_locale_config_default_locale,
+             const char*(const hydroid_res_locale_config*));
+ABI_FUNCTION(hydroid_res_resources_set_locale_config,
+             int(hydroid_res_resources*, const hydroid_res_locale_config*));
 ABI_FUNCTION(hydroid_res_theme_create, hydroid_res_theme*(const hydroid_res_resources*));
 ABI_FUNCTION(hydroid_res_theme_copy, hydroid_res_theme*(const hydroid_res_theme*));
 ABI_FUNCTION(hydroid_res_theme_destroy, void(hydroid_res_theme*));

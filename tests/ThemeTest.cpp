@@ -1013,6 +1013,9 @@ TEST(TypedArray, ReadsWhatAReferenceLeadsTo) {
 
 // The const members make the theme again, one thread at a time.
 TEST(Theme, IsReadFromManyThreadsAsTheDeviceTurns) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+  GTEST_SKIP() << "WebAssembly has no threads unless it is built with -pthread";
+#endif
   App app("<attr name='a'/><style name='S'><item name='a'>1</item></style>",
           "<style name='S'><item name='a'>2</item></style>");
   const Theme theme = app.theme({"S"});
