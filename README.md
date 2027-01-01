@@ -1634,6 +1634,7 @@ for (size_t i = 0; i < hydroid_res_locale_config_count(app); i++) {
 /* As Android does it: the resources choose, are given it, and take it in the next time. */
 hydroid_res_resources_set_configuration(resources, &device, languages, language_count);
 hydroid_res_resources_set_locale_config(resources, app);
+hydroid_res_resources_set_configuration(resources, &device, languages, language_count);
 hydroid_res_locale_config_destroy(app);
 ```
 
@@ -1649,9 +1650,11 @@ chosen for the whole table, as on Android: the first of the user's that any pack
 has a value in, or that is English. A text that is not in that language is then taken from `values/`.
 So where the app has `values/` in English and `values-ko/`, and a library or a screen has a
 `values-ja/`, a user of Japanese and then Korean reads the app in English, and not in Korean. With
-`android:defaultLocale="en"`, and both languages in the file, the same user reads the app in Korean. A
-table that changes, as when a screen is loaded, is read without the LocaleConfig until the next
-`setConfiguration`, so call that after each.
+`android:defaultLocale="en"`, and both languages in the file, the same user reads the app in Korean.
+
+`setLocaleConfig` counts from the next `setConfiguration` on, so call that after it, as above, also
+where neither the device nor the user's languages changed. And call it after each change of the
+table, as when a screen is loaded: until then the table is read without the LocaleConfig.
 
 ## Locale tables
 

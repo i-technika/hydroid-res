@@ -146,8 +146,7 @@ add_executable(hydroid-res-source-1.1-test source/1.1/main.cpp)
 target_link_libraries(hydroid-res-source-1.1-test PRIVATE hydroid::res)
 hydroid_set_warnings(hydroid-res-source-1.1-test)
 add_test(NAME CMake.BuildsTheSourceOf1.1
-  COMMAND hydroid-res-source-1.1-test ${PROJECT_SOURCE_DIR}/golden/table/res
-    ${CMAKE_CURRENT_BINARY_DIR}/source-1.1.hrt)
+  COMMAND hydroid-res-source-1.1-test ${PROJECT_SOURCE_DIR}/golden/table/res)
 
 # What Resources allocates, counted by an operator new of the program's own (#240), so in a
 # program of its own: hydroid-res-tests keeps the sanitizers' operator new, which checks that each

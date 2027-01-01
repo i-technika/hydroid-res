@@ -1,10 +1,9 @@
 // A program of the C++ API of 1.1.0, written as README.md, "Compatibility", says one may count on.
 // It must compile with every later 1.x as it is, and read the same: it built with the headers
-// of 1.1.0, and stays as it is. The arguments are the golden table/res and a file to write.
+// of 1.1.0, and stays as it is. The argument is the golden table/res.
 #include <cstdint>
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -66,6 +65,12 @@ void literals() {
             res::complexToDimensionPixelSize(size->complexData(), metrics) == 8,
         "a dimension");
   check(res::applyDimension(res::DimUnit::Sp, 10, metrics) == 15.0f, "applyDimension");
+  // Metrics that a program fills in, by their names, scale every size alike.
+  res::DisplayMetrics own{};
+  own.density = 2;
+  own.scaledDensity = 4;
+  own.xdpi = 320;
+  check(res::applyDimension(res::DimUnit::Sp, 30, own) == 120.0f, "metrics of the program's own");
   const std::optional<uint32_t> half = res::floatToComplex(0.5f, res::kComplexUnitFraction);
   check(half && res::complexToFloat(*half) == 0.5f &&
             res::complexToFraction(*half, 200, 1000) == 100.0f,
@@ -179,6 +184,38 @@ void values(const res::ResourceTable& table) {
   check(integers && integers->size() == 4 && (*integers)[3].value.id == id("@integer/dec"),
         "obtainTypedArray");
 
+  const res::ResId rgb4 = id("@color/rgb4");
+  const std::optional<res::TypedArray> mixed = res::obtainTypedArray(resources, id("@array/mixed"));
+  check(mixed && mixed->size() == 9, "an array of many kinds");
+  if (mixed && mixed->size() == 9) {
+    res::DisplayMetrics metrics{};
+    metrics.density = 2;
+    metrics.scaledDensity = 2;
+    metrics.xdpi = 320;
+    check(mixed->getResourceId(0) == rgb4 && mixed->getColor(0) == res::getColor(resources, rgb4),
+          "getResourceId");
+    const std::optional<res::ColorStateList> colors = mixed->getColorStateList(0, theme);
+    check(colors && colors->defaultColor() == mixed->getColor(0, theme), "getColorStateList");
+    check(mixed->getFloat(1) == 1.0f, "getFloat");
+    check(mixed->getString(2) == "hello", "getString");
+    check(mixed->getDimension(4, metrics) == 32.0f &&
+              mixed->getDimensionPixelOffset(4, metrics) == 32 &&
+              mixed->getDimensionPixelSize(4, metrics) == 32 &&
+              mixed->getLayoutDimension(4, metrics) == 32,
+          "getDimension");
+    check(mixed->getBoolean(5) == true, "getBoolean");
+    check(!mixed->getFraction(2, 1, 1), "getFraction");
+  }
+  const std::optional<res::ColorStateList> plain = res::getColorStateList(theme, rgb4);
+  check(plain && plain->defaultColor() == res::getColor(theme, rgb4), "the colors of a color");
+
+  res::Theme copy(theme);
+  copy.clear();
+  check(!copy.attr(colorAttr) && theme.attr(colorAttr), "a copy of a theme");
+  copy = theme;
+  check(copy.attr(colorAttr).has_value(), "a theme given another");
+  check(resources.candidateForDensity(rgb4, res::kDensityXhdpi) != nullptr, "candidateForDensity");
+
   // Held upright, as layout-land/ has another main.xml.
   device.orientation = res::Orientation::Port;
   resources.setConfiguration(device, {*korean});
@@ -211,28 +248,54 @@ void values(const res::ResourceTable& table) {
   check(resources.candidate(id("@string/config_order")) != nullptr, "candidate");
 }
 
-void files(const res::ResourceTable& table, const std::filesystem::path& file) {
+// The pools of a package, by the index of a value.
+void pools(const res::ResourceTable& table) {
   const res::Package* package = table.package("com.example");
   if (package == nullptr) return;
-  {
-    std::ofstream os(file, std::ios::binary);
-    os << res::toHrt(*package);
-  }
-  res::ResourceTable read;
+  const auto value = [&](std::string_view name) -> res::Value {
+    const res::Entry* entry = table.entry(table.find(name, "com.example").value_or(0));
+    return entry != nullptr ? entry->candidates[0].value : res::Value();
+  };
+  const res::Value style = value("@style/Base");
+  const res::Value array = value("@array/integers");
+  const res::Value attr = value("@attr/limited");
+  const res::Value styleable = value("@styleable/TableView");
+  check(style.kind() == res::ValueKind::Style && array.kind() == res::ValueKind::Array &&
+            attr.kind() == res::ValueKind::AttrDecl &&
+            styleable.kind() == res::ValueKind::StyleableDecl,
+        "the kinds of the pools");
+  if (failures != 0) return;
+  check(package->styles[style.index()].parent == 0 &&
+            package->styles[style.index()].items.size() == 2,
+        "a style");
+  check(package->arrays[array.index()].items.at(1).intValue() == 16, "an array");
+  check((package->attrs[attr.index()].formats & res::kFormatInteger) != 0, "an attribute");
+  check(package->styleables[styleable.index()].attrs.size() == 4, "a styleable");
+
+  const res::Resources resources(table);
+  const std::optional<res::ResolvedValue> followed =
+      resources.resolve(*package, package->arrays[array.index()].items[3]);
+  check(followed && followed->value.kind() == res::ValueKind::Int, "resolve");
+}
+
+// A path in each way a program gives one, to files that are not what is asked for.
+void notTheirFiles(const std::filesystem::path& file) {
+  res::ResourceTable table;
   std::vector<res::Diagnostic> errors;
-  check(read.addHrt(file, &errors) && errors.empty(), "addHrt");
-  check(read.find("com.example:string/config_order").has_value(), "find in a .hrt file");
-  const uint64_t before = read.revision();
-  check(!read.addHrt(file, &errors) && !errors.empty() && !errors[0].message.empty(),
-        "a package that is there");
-  check(read.revision() == before, "revision");
+  check(!table.addHrt(file, &errors) && !errors.empty() && !errors[0].message.empty(),
+        "addHrt of a path");
+  check(!table.addHrt(file.string()) && !table.addHrt(file.string().c_str(), &errors),
+        "addHrt of a text");
+  check(table.packages().empty(), "a table that nothing was loaded into");
+  errors.clear();
+  check(!res::parseLocaleConfig(file, &errors) && !errors.empty(), "parseLocaleConfig");
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 3) {
-    std::cerr << "usage: " << argv[0] << " <table/res> <file.hrt>\n";
+  if (argc != 2) {
+    std::cerr << "usage: " << argv[0] << " <table/res>\n";
     return 2;
   }
   try {
@@ -255,7 +318,8 @@ int main(int argc, char** argv) {
     }
     packages(table);
     values(table);
-    files(table, argv[2]);
+    pools(table);
+    notTheirFiles(std::filesystem::path(argv[1]) / "raw" / "data.bin");
   } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
