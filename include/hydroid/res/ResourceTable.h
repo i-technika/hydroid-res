@@ -262,7 +262,8 @@ struct AttrDecl {
   List<Symbol> symbols;  // in the order of their names
 };
 
-// The value of a StyleableDecl: the attributes of a <declare-styleable>, in the order written.
+// The value of a StyleableDecl: the attributes of a <declare-styleable>, in the order written, but
+// of one made of more than one in the order LoadOptions::libraries gives.
 struct StyleableDecl {
   List<ResId> attrs;
 };
@@ -418,16 +419,23 @@ struct LoadOptions {
   //   - The app's is taken over that of any library, and that of a library over that of one after
   //     it. A style is replaced as a whole, not merged. But a value in a values file of any library
   //     is taken over a file of any, as color/x.xml, which the plugin adds before.
-  //   - A <declare-styleable> has the <attr>s of all of the name, those of the last library first,
-  //     each as it is first written there: a format="" given to it only after that is lost, and
-  //     without another definition the attr is then one of any format, not an error.
+  //   - A <declare-styleable> in values/ has the <attr>s of all of the name there, those of
+  //     the last library first, each as it is first written there: a format="" given to it only
+  //     after that is lost, and without another definition the attr is then one of any format, not
+  //     an error. One in a folder with qualifiers, as values-land/, is replaced as a whole.
+  //   - A styleable, as an <attr>, has no configuration. Of the <declare-styleable>s left in
+  //     folders of different qualifiers, in one library or more, it has the <attr>s of all, in the
+  //     order of their names, those of the package android last. Of such <attr>s with different
+  //     formats, the one in values/ is taken, or else that of the folder whose qualifiers sort
+  //     last.
   //   - The ids an XML file makes stay, also those of a file that another is taken over.
   //   - What a library makes <public> is not public.
-  // Two values in one folder conflict as they do without libraries, where the plugin has errors of
-  // its own. So do two <attr>s with different formats, in one folder or two, where one of them is
-  // in a <declare-styleable>, or both are. The errors of reading the folders then come before all
-  // others, and name the file with the folder as it is given here. A folder given twice, or that is
-  // the app's own too, is an error.
+  // Two values in one configuration of one folder conflict as they do without libraries, two
+  // <declare-styleable>s too, where the plugin has errors of its own, but for two that another
+  // folder's is taken over. So do two <attr>s with different formats and the same qualifiers, in
+  // one folder or two, where one of them is in a <declare-styleable>, or both are. The errors of
+  // reading the folders then come before all others, and name the file with the folder as it is
+  // given here. A folder given twice, or that is the app's own too, is an error.
   // With an initializer, so that LoadOptions{flags} gives no warning of a field left out.
   std::vector<std::filesystem::path> libraries = {};
 };

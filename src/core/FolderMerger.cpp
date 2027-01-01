@@ -30,7 +30,8 @@ using Key = std::tuple<std::string, ResType, std::string>;
 // The values of one configuration.
 struct Values {
   std::vector<Family> resources;
-  std::map<std::string, Family> styleables;  // the plugin writes them last, by name
+  // The plugin writes them last, by name. Two of one name are of one folder, which is an error.
+  std::multimap<std::string, Family> styleables;
 };
 
 // The folder of res/ a file is in.
@@ -96,12 +97,15 @@ void dropPublic(ParsedFolder& folder) {
 
 // The plugin's own compiler of values makes an <attr> with no format a resource too, of any format,
 // which any other definition of it is taken over. aapt2 makes none, and fails on the styleable
-// where there is no other. One is lost where two folders name it in one styleable (addAttrs).
-void defineAttrs(std::map<std::string, Values>& values) {
+// where there is no other. One is lost where two folders name it in one styleable (addAttrs). An
+// <attr> of another package than `own`, as android:text, defines nothing in this one.
+void defineAttrs(std::map<std::string, Values>& values, const std::string& own) {
   std::set<std::string> defined;
   const auto define = [&](const Family& family) {
     for (const ParsedResource& r : family) {
-      if (r.type == ResType::Attr) defined.insert(r.name);
+      if (r.type == ResType::Attr && (r.package.empty() || r.package == own)) {
+        defined.insert(r.name);
+      }
     }
   };
   for (const auto& [folder, of] : values) {
@@ -130,7 +134,7 @@ void defineAttrs(std::map<std::string, Values>& values) {
 
 }  // namespace
 
-ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
+ParsedFolder mergeFolders(std::vector<ParsedFolder> folders, const std::string& name) {
   const size_t app = folders.size() - 1;
   for (size_t f = 0; f < app; f++) dropPublic(folders[f]);
   Folders dirs;
@@ -141,8 +145,9 @@ ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
     return Key(toString(dirs.of(r.source.file).config), r.type, r.name);
   };
   // The last folder that has each value, the only one it is taken from: a style too is replaced,
-  // not merged. The files of the app count here, but not those of a library, which the plugin
-  // compiles before it merges the values, so that a value of any library is taken over them.
+  // not merged, and only the styleables of values/ itself are (ResourceMerger of the plugin). The
+  // files of the app count here, but not those of a library, which the plugin compiles before it
+  // merges the values, so that a value of any library is taken over them.
   std::map<Key, size_t> last;
   for (size_t f = 0; f < folders.size(); f++) {
     const std::deque<ParsedResource>& resources = folders[f].resources;
@@ -162,6 +167,7 @@ ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
     ParsedFolder& folder = folders[f];
     std::deque<ParsedResource>& resources = folder.resources;
     std::vector<Family> ids;  // what the @+id/s of the next value make, which are only with it
+    std::set<Key> styleablesHere;
     while (!resources.empty()) {
       const auto end = resources.begin() + static_cast<ptrdiff_t>(1 + resources.front().children);
       Family family(std::move_iterator(resources.begin()), std::move_iterator(end));
@@ -176,14 +182,19 @@ ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
         continue;
       }
       const Config& config = dirs.of(r.source.file).config;
-      const std::string file = (config == Config{} ? "" : "-" + toString(config)) + "_";
+      const bool isDefault = config == Config{};
+      const std::string file = (isDefault ? "" : "-" + toString(config)) + "_";
       if (std::holds_alternative<ParsedStyleable>(r.value)) {
-        std::map<std::string, Family>& styleables = values[file].styleables;
-        if (const auto same = styleables.find(r.name); same != styleables.end()) {
-          addAttrs(same->second, std::move(family));
-        } else {
-          std::string name = r.name;
-          styleables.emplace(std::move(name), std::move(family));
+        if (isDefault || last.at(keyOf(r)) == f) {
+          const bool again = !styleablesHere.insert(keyOf(r)).second;
+          std::multimap<std::string, Family>& styleables = values[file].styleables;
+          const auto same = styleables.lower_bound(r.name);
+          if (!again && same != styleables.end() && same->first == r.name) {
+            addAttrs(same->second, std::move(family));
+          } else {
+            std::string styleable = r.name;
+            styleables.emplace(std::move(styleable), std::move(family));
+          }
         }
       } else if (last.at(keyOf(r)) == f) {
         std::vector<Family>& kept = values[file].resources;
@@ -206,13 +217,13 @@ ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
       if (lastMacro.at(macro.name) == f) out.macros.push_back(std::move(macro));
     }
   }
-  defineAttrs(values);
+  defineAttrs(values, name);
   for (auto& [file, of] : values) {
     out.mergedValues.push_back(out.resources.size());
     for (Family& family : of.resources) {
       std::move(family.begin(), family.end(), std::back_inserter(out.resources));
     }
-    for (auto& [name, family] : of.styleables) {
+    for (auto& [styleable, family] : of.styleables) {
       std::move(family.begin(), family.end(), std::back_inserter(out.resources));
     }
   }

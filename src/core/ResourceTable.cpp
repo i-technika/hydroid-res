@@ -169,7 +169,7 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
         detail::scanResFolder(*it, packageName, options, folders.emplace_back(), diag);
       }
       detail::scanResFolder(res, packageName, options, folders.emplace_back(), diag);
-      folder = detail::mergeFolders(std::move(folders));
+      folder = detail::mergeFolders(std::move(folders), packageName);
     }
     const std::optional<detail::PackageData> built =
         detail::buildPackage(std::move(folder), packageName, id, options, *this, diag);

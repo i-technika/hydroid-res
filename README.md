@@ -943,8 +943,8 @@ and `xmltree` take `--library` too.
   its runtime classpath, which the `printLibraries` task of `golden/libraries/build.gradle.kts`
   prints for that app.
 - **A resource is taken whole**, for each configuration: a style is not merged with that of the same
-  name. Only a `<declare-styleable>` has the attributes of every folder. `LoadOptions::libraries` has
-  the finer rules, which are those of the plugin 9.5.1.
+  name. Only a `<declare-styleable>` in `values/` has the attributes of every folder.
+  `LoadOptions::libraries` has the finer rules, which are those of the plugin 9.5.1.
 - **An error names the file** by the folder it was given as, and so its library. A folder given
   twice is an error.
 - **The C API has no option for libraries.** An app that uses it, from C, Swift or C#, reads the

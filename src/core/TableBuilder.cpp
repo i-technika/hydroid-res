@@ -104,8 +104,10 @@ std::string hex(const char* format, uint32_t x) {
 constexpr int kLastSdkOfAngle = 29;
 
 // Where two values of one configuration and product meet: in one file, which aapt2 compile turns
-// into a table of its own, or in two, whose tables aapt2 link merges.
-enum class Stage : uint8_t { Compile, Link };
+// into a table of its own, or in two, whose tables aapt2 link merges. The Android Gradle plugin
+// gives link the values of each configuration as an overlay (-R) of those before them, whatever
+// folders it has made them of (ParsedFolder::mergedValues).
+enum class Stage : uint8_t { Compile, Link, Overlay };
 
 // Ids and, in the file that defines them, the <attr>s of <declare-styleable>s, which yield to any
 // other value. aapt2 link sees no <attr> as weak (#81): of two that agree, it keeps the first.
@@ -157,9 +159,24 @@ bool inOneFolder(const Source& a, const Source& b) {
   return pathA.parent_path().parent_path() == pathB.parent_path().parent_path();
 }
 
+// Styleable::MergeWith, which aapt2 calls of an overlay: the attributes of both, in the order of
+// package, "" first, and name.
+void addAttrs(ParsedStyleable& into, std::vector<ParsedStyleable::Attr> from) {
+  std::map<std::pair<std::string, std::string>, ParsedStyleable::Attr> byName;
+  for (std::vector<ParsedStyleable::Attr>* attrs : {&into.attrs, &from}) {
+    for (ParsedStyleable::Attr& attr : *attrs) {
+      std::pair<std::string, std::string> name(attr.name.package, attr.name.entry);
+      byName.try_emplace(std::move(name), std::move(attr));
+    }
+  }
+  into.attrs.clear();
+  for (auto& [name, attr] : byName) into.attrs.push_back(std::move(attr));
+}
+
 // Puts `incoming` among the `values` of one entry, as `stage` resolves its collision with the value
 // of its configuration and product. False on a conflict, `incoming` left as it was. Link takes the
-// value of a later res/ folder over one it conflicts with, as aapt2 does of its overlays (-R).
+// value of a later res/ folder over one it conflicts with, as aapt2 does of its overlays (-R). An
+// Overlay is over the values before it, but the plugin fails on a file and a value of one folder.
 bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stage) {
   const auto same = std::find_if(values.begin(), values.end(), [&](const PendingValue& v) {
     return v.config == incoming.config && v.product == incoming.product;
@@ -169,11 +186,23 @@ bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stag
     return true;
   }
   const std::optional<Collision> byFlags = resolveFlags(same->flag.status, incoming.flag.status);
+  if (!byFlags && stage == Stage::Overlay) {
+    auto* styleable = std::get_if<ParsedStyleable>(&same->value);
+    auto* more = std::get_if<ParsedStyleable>(&incoming.value);
+    if (styleable && more) {
+      addAttrs(*styleable, std::move(more->attrs));
+      return true;
+    }
+  }
   switch (byFlags ? *byFlags : resolveCollision(same->value, incoming.value, stage)) {
     case Collision::KeepOriginal: return true;
     case Collision::TakeNew: *same = std::move(incoming); return true;
     case Collision::Conflict:
-      if (stage == Stage::Compile || inOneFolder(same->source, incoming.source)) return false;
+      if (stage == Stage::Compile) return false;
+      if (inOneFolder(same->source, incoming.source) &&
+          (stage == Stage::Link || std::holds_alternative<FileData>(same->value))) {
+        return false;
+      }
       *same = std::move(incoming);
       return true;
   }
@@ -1422,8 +1451,10 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
 
   // Every value of every entry, one for each configuration and product.
   std::map<Key, PendingEntry> entries;
+  const size_t firstMerged = files.size() - folder.mergedValues.size();  // they come last
   for (size_t f = 0; f < files.size(); f++) {
     FileTable& table = files[f];
+    const Stage stage = f < firstMerged ? Stage::Link : Stage::Overlay;
     // Link reads all of a file before it merges any of it, and stops at one it cannot read. The
     // error of an XML file names the resource it is, the first of its table, and not the id.
     if (const auto unnamed = unnamedIds.find(f); unnamed != unnamedIds.end()) {
@@ -1478,7 +1509,7 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
         entry.stagedIdSource = compiled.stagedIdSource;
       }
       for (PendingValue& value : compiled.values) {
-        if (!merge(entry.values, value, Stage::Link)) {
+        if (!merge(entry.values, value, stage)) {
           diag.error(value.source, "resource '" + nameOf(key.first, key.second) +
                                        "' has a conflicting value for configuration (" +
                                        toString(value.config) + ")");

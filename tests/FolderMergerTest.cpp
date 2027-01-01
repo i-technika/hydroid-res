@@ -250,6 +250,122 @@ std::string styleable(const std::string& name, const std::string& attr) {
   return "<declare-styleable name=\"" + name + "\">" + attr + "</declare-styleable>";
 }
 
+// Only those of values/ are merged by folder. Of values-land/ the last folder's is taken, and the
+// <attr>s of the others are gone with it.
+TEST(FolderMerger, ReplacesAStyleableOfAFolderWithQualifiers) {
+  const std::string l = "<attr name=\"l\" format=\"integer\"/>";
+  const std::string h = "<attr name=\"h\" format=\"integer\"/>";
+  for (const char* over : {"high", "app"}) {
+    SCOPED_TRACE(over);
+    const Merged m({{"low/values-land/v.xml", styleable("V", l)},
+                    {std::string(over) + "/values-land/v.xml", styleable("V", h)}});
+    EXPECT_EQ(m.attrsOf("V"), "h");
+    EXPECT_EQ(m["attr/l"], "none");
+  }
+  // What names one of those gone has an attr of any format.
+  const Merged m(
+      {{"low/values-land/v.xml", styleable("V", l) + styleable("W", "<attr name=\"l\"/>")},
+       {"high/values-land/v.xml", styleable("V", h)}});
+  EXPECT_EQ(m.attrsOf("V"), "h");
+  EXPECT_EQ(m.attrsOf("W"), "l");
+  EXPECT_EQ(m["attr/l"], "() (attr) type=any");
+}
+
+std::string attrs(const std::string& names) {
+  std::string out;
+  for (const char name : names) {
+    out += "<attr name=\"" + std::string(1, name) + "\" format=\"integer\"/>";
+  }
+  return out;
+}
+
+// A styleable has no configuration, and aapt2 merges what is left of each, by name.
+TEST(FolderMerger, AddsTheAttrsOfStyleablesOfOtherQualifiers) {
+  const auto of = [](const Files& files) { return Merged(files).attrsOf("V"); };
+  EXPECT_EQ(of({{"low/values/v.xml", styleable("V", attrs("lc"))},
+                {"high/values-land/v.xml", styleable("V", attrs("h"))}}),
+            "c h l");
+  EXPECT_EQ(of({{"low/values-land/v.xml", styleable("V", attrs("l"))},
+                {"high/values/v.xml", styleable("V", attrs("h"))}}),
+            "h l");
+  EXPECT_EQ(of({{"app/values/v.xml", styleable("V", attrs("z"))},
+                {"app/values-land/v.xml", styleable("V", attrs("a"))}}),
+            "a z");
+  EXPECT_EQ(of({{"low/values/v.xml", styleable("V", attrs("b"))},
+                {"low/values-land/v.xml", styleable("V", attrs("a"))},
+                {"high/values/v.xml", styleable("V", attrs("z"))}}),
+            "a b z");
+  EXPECT_EQ(of({{"low/values-land/v.xml", styleable("V", attrs("mb"))},
+                {"high/values-port/v.xml", styleable("V", attrs("ca"))}}),
+            "a b c m");
+  // Of values-land/ only that of high is left, so that no <attr> gives x a format.
+  const Merged m({{"low/values-land/v.xml", styleable("V", attrs("x"))},
+                  {"high/values-land/v.xml", styleable("V", attrs("y"))},
+                  {"app/values/v.xml", styleable("V", attrs("z") + "<attr name=\"x\"/>")}});
+  EXPECT_EQ(m.attrsOf("V"), "x y z");
+  EXPECT_EQ(m["attr/x"], "() (attr) type=any");
+}
+
+// The plugin fails on two in one configuration of one folder, of the app or of a library, whether
+// or not they are alike or another folder has one too.
+TEST(FolderMerger, FailsOnTwoStyleablesOfAFolder) {
+  const std::string a = styleable("V", attrs("a"));
+  const std::string b = styleable("V", attrs("b"));
+  const std::vector<std::pair<Files, std::string>> cases = {
+      {{{"app/values/v.xml", a}, {"app/values/w.xml", b}}, "app/values/w.xml"},
+      {{{"app/values/v.xml", a}, {"app/values/w.xml", a}}, "app/values/w.xml"},
+      {{{"app/values/v.xml", a + b}}, "app/values/v.xml"},
+      {{{"app/values-land/v.xml", a}, {"app/values-land/w.xml", b}}, "app/values-land/w.xml"},
+      {{{"low/values/v.xml", a}, {"low/values/w.xml", b}}, "low/values/w.xml"},
+      {{{"low/values/v.xml", a}, {"low/values/w.xml", b}, {"high/values/v.xml", b}},
+       "low/values/w.xml"},
+      {{{"low/values/v.xml", b}, {"app/values/v.xml", a}, {"app/values/w.xml", b}},
+       "app/values/w.xml"},
+  };
+  for (size_t i = 0; i < cases.size(); i++) {
+    SCOPED_TRACE(i);
+    const Merged m(cases[i].first);
+    EXPECT_FALSE(m.loaded());
+    ASSERT_EQ(m.errors().size(), 1u) << m.messages();
+    EXPECT_EQ(m.errors()[0].file, m.dir().path() / cases[i].second);
+    EXPECT_EQ(m.errors()[0].message, "duplicate value for resource 'styleable/V' with config ''");
+  }
+}
+
+// android:text is no attr of the app, whose own text is then defined by no <attr> with a format.
+TEST(FolderMerger, DefinesNoAttrOfAnotherPackage) {
+  for (const char* format : {" format=\"string\"", ""}) {
+    SCOPED_TRACE(format);
+    TempDir dir;
+    dir.write("low/values/v.xml",
+              "<resources>" +
+                  styleable("V", "<attr name=\"android:text\"" + std::string(format) + "/>") +
+                  "</resources>");
+    dir.write("app/values/v.xml",
+              "<resources>" + styleable("W", "<attr name=\"text\"/>") + "</resources>");
+    LoadOptions options;
+    options.libraries = {dir.path() / "low"};
+    dir.write("android/values/v.xml",
+              "<resources><attr name=\"text\" format=\"string\"/>"
+              "<public type=\"attr\" name=\"text\"/></resources>");
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(table.addPackage(dir.path() / "android", "android", kFrameworkPackageId, &errors))
+        << errors[0];
+    ASSERT_TRUE(table.addPackage(dir.path() / "app", kPackage, kAppPackageId, options, &errors))
+        << errors[0];
+    EXPECT_EQ(Merged::valuesOf(*table.package(kPackage), "attr/text"), "() (attr) type=any");
+    const auto attrOf = [&](const char* name) {
+      const std::optional<ResId> id = table.find(kPackage, ResType::Styleable, name);
+      const Package& package = *table.package(kPackage);
+      const Value& value = package.entry(id.value())->candidates.at(0).value;
+      return package.styleables.at(value.index()).attrs.at(0);
+    };
+    EXPECT_EQ(attrOf("V"), table.find("android", ResType::Attr, "text").value());
+    EXPECT_EQ(attrOf("W"), table.find(kPackage, ResType::Attr, "text").value());
+  }
+}
+
 // Where a styleable is in both, the <attr> of the last library stays, with its format or without.
 TEST(FolderMerger, KeepsTheFirstFormatOfAnAttrInAStyleable) {
   const std::string integer = "<attr name=\"x\" format=\"integer\"/>";
@@ -289,6 +405,19 @@ TEST(FolderMerger, TakesTheAttrOfTheDefaultFolder) {
               "() (attr) type=string")
         << over;
   }
+  // So it is in one folder, where they conflict without a library.
+  const Files one = {{"app/values-land/v.xml", integer}, {"app/values/v.xml", string}};
+  EXPECT_EQ(Merged(one)["attr/x"], "() (attr) type=string");
+  EXPECT_EQ(Merged({{"app/values-land/v.xml", styleable("V", string)},
+                    {"app/values/v.xml", styleable("V", integer)}})["attr/x"],
+            "() (attr) type=integer");
+}
+
+TEST(FolderMerger, FailsOnAFileAndAValueOfAFolder) {
+  const Merged m({{"app/color/x.xml", selector("#222")},
+                  {"app/values-land/v.xml", "<color name=\"y\">#111</color>"},
+                  {"app/values/v.xml", "<color name=\"x\">#111</color>"}});
+  EXPECT_FALSE(m.loaded());
 }
 
 TEST(FolderMerger, FailsOnAttrsOfOtherFormats) {
