@@ -8,7 +8,8 @@ set -euo pipefail
 version=$1
 repository=${2:-https://github.com/i-technika/hydroid-res}
 root=$(cd "$(dirname "$0")/../.." && pwd)
-work=$root/build/release
+# Not build/release, which the preset `release` builds in.
+work=$root/build/release-check
 
 rm -rf "$work"
 mkdir -p "$work"
