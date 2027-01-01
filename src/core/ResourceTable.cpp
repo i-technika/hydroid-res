@@ -55,6 +55,20 @@ std::string whyTaken(const ResourceTable& table, std::string_view name, uint8_t 
          " is already loaded";
 }
 
+// The id that a package compiled with `id` takes in `table`: that, or if it is another's, the
+// lowest that is not of those Android gives a package it loads into an app, from 0x80 on, and then
+// of those below an app's. nullopt if every one is taken, and for the framework, which has its own.
+std::optional<uint8_t> freeId(const ResourceTable& table, uint8_t id) {
+  if (!table.package(id)) return id;
+  if (id == kFrameworkPackageId) return std::nullopt;
+  for (const auto& [first, last] : {std::pair{0x80, 0xff}, std::pair{0x02, 0x7e}}) {
+    for (int i = first; i <= last; i++) {
+      if (!table.package(static_cast<uint8_t>(i))) return static_cast<uint8_t>(i);
+    }
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 const char* toString(ResType type) {
@@ -139,14 +153,29 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
 }
 
 bool ResourceTable::addHrt(const std::filesystem::path& file, std::vector<Diagnostic>* errors) {
+  return addHrt(file, HrtOptions(), errors);
+}
+
+bool ResourceTable::addHrt(const std::filesystem::path& file, const HrtOptions& options,
+                           std::vector<Diagnostic>* errors) {
   std::string why;
-  std::shared_ptr<const Package> loaded = detail::openHrt(file, &why);
+  std::vector<std::string> unlinked;
+  std::shared_ptr<const Package> loaded = detail::openHrt(file, options.relink, &why);
   if (loaded) {
     why = whyTaken(*this, loaded->name, loaded->id);
     if (why.empty()) why = detail::unmetDependency(*loaded, *this);
+    if (!why.empty() && options.relink && !package(loaded->name.view())) {
+      if (const std::optional<uint8_t> id = freeId(*this, loaded->id)) {
+        why.clear();
+        unlinked = detail::relink(*loaded, *this, *id);
+      }
+    }
   }
-  if (!why.empty()) {
-    if (errors) errors->push_back({file, 0, std::move(why)});
+  if (!why.empty()) unlinked.push_back(std::move(why));
+  if (!unlinked.empty()) {
+    if (errors) {
+      for (std::string& each : unlinked) errors->push_back({file, 0, std::move(each)});
+    }
     return false;
   }
   add(std::move(loaded), {}, errors);

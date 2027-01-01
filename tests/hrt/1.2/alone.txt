@@ -1,0 +1,13 @@
+Package name=com.alone id=7f
+  type layout id=01 entryCount=1
+    resource 0x7f010000 layout/main
+      () (file) res/layout/main.xml type=XML
+res/layout/main.xml of layout/main.xml type 1
+N: android=http://schemas.android.com/apk/res/android (line=1)
+  E: a (line=1)
+    A: b="@android:string/ok" (Raw: "@android:string/ok")
+    A: http://schemas.android.com/apk/res/android:angle=1
+android 
+14
+ main 0 0 13
+xml 5 11:16

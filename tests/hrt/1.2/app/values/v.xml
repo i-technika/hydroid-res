@@ -1,0 +1,13 @@
+<resources>
+  <attr name="tint" format="color|reference"/><public type="attr" name="tint"/>
+  <attr name="size" format="dimension"/><public type="attr" name="size"/>
+  <attr name="mode"><enum name="off" value="0"/><enum name="on" value="0x1"/></attr>
+  <public type="attr" name="mode"/>
+  <attr name="edge"><flag name="left" value="1"/><flag name="top" value="0x2"/></attr>
+  <public type="attr" name="edge"/>
+  <color name="accent">#123456</color><public type="color" name="accent"/>
+  <string name="title">App</string><public type="string" name="title"/>
+  <string name="hidden">hidden</string>
+  <style name="Theme"><item name="tint">@color/accent</item></style>
+  <public type="style" name="Theme"/>
+</resources>

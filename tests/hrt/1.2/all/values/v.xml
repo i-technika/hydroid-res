@@ -1,0 +1,27 @@
+<resources>
+  <string name="string">text &#x1F600;</string><string name="styled">a <b>b <i>c</i></b><font color="#f00">d</font></string>
+  <string name="null">@null</string><string name="empty">@empty</string>
+  <string name="reference">@string/string</string><color name="attr">?attr/any</color>
+  <color name="argb8">#80112233</color><color name="rgb8">#112233</color>
+  <color name="argb4">#8123</color><color name="rgb4">#123</color>
+  <dimen name="px">1px</dimen><dimen name="dp">-1.5dp</dimen><dimen name="sp">12sp</dimen>
+  <dimen name="pt">1pt</dimen><dimen name="in">0.001in</dimen><dimen name="mm">1000mm</dimen>
+  <item name="float" type="dimen" format="float">1.5</item>
+  <fraction name="own">25%</fraction><fraction name="parent">50%p</fraction>
+  <integer name="dec">-7</integer><integer name="hex">0x10</integer>
+  <bool name="yes">true</bool><bool name="no">false</bool>
+  <item name="id" type="id"/>
+  <attr name="any"/><attr name="literal" format="reference|string|integer|boolean|color|float|dimension|fraction"/>
+  <attr name="range" format="integer" min="-1" max="9"/>
+  <attr name="kind"><enum name="first" value="-1"/><enum name="last" value="0x9"/></attr>
+  <attr name="edge"><flag name="left" value="1"/><flag name="top" value="0x2"/></attr>
+  <declare-styleable name="View"><attr name="range"/><attr name="any"/><attr name="kind"/></declare-styleable>
+  <style name="Base"><item name="kind">last</item><item name="edge">left|top</item><item name="any">text</item></style>
+  <style name="Base.Child"><item name="range">3</item></style>
+  <array name="array"><item>text</item><item>3</item><item>@string/string</item></array>
+  <plurals name="plurals"><item quantity="zero">0</item><item quantity="one">1</item><item quantity="two">2</item>
+    <item quantity="few">few</item><item quantity="many">many</item><item quantity="other">other</item></plurals>
+  <plurals name="one_plural"><item quantity="other">other</item></plurals>
+  <public type="string" name="string"/>
+  <integer name="q">0</integer>
+</resources>

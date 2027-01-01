@@ -8,7 +8,9 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -109,6 +111,10 @@ struct PackageData {
   // Whether an XML file names something in the package android that was left alone, as none was
   // loaded: with one it would be another package.
   bool leftAndroidAlone = false;
+
+  // Of each <attr> of another package, the names of its <enum>s or <flag>s that a value here is
+  // written by.
+  std::map<ResId, std::set<std::string>> symbolsUsed;
 
   EntryData* entry(ResId resId) {
     if (packageId(resId) != id) return nullptr;

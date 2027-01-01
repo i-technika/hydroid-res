@@ -10,6 +10,7 @@
 
 namespace hydroid::res {
 
+// A .hrt file has the numbers of these, so one that a later version adds goes last.
 // clang-format off
 enum class ValueKind : uint8_t {
   Null, Empty,                       // @null, @empty: see Value::null() and Value::empty()

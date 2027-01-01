@@ -555,7 +555,7 @@ TEST(ResourcesAllocations, AFailedAllocationAsAPackageLoadsThrows) {
 }
 
 // And addHrt, for each allocation it makes, failing it: the table is as it was, and takes the file
-// after.
+// after. Also as it links the file again, to the library with another id.
 TEST(ResourcesAllocations, AddHrtThatFailsLeavesTheTableAsItWas) {
 #if HYDROID_NOEXCEPT_ALLOCATES
   GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
@@ -576,31 +576,39 @@ TEST(ResourcesAllocations, AddHrtThatFailsLeavesTheTableAsItWas) {
     const std::string_view bytes = toHrt(*compiled.package("com.example"));
     dir.write("app.hrt", bytes);
   }
-  long all = 0;
-  {
-    ResourceTable table = first;
-    bool added = false;
-    all = allocationsOf([&] { added = table.addHrt(file); });
-    ASSERT_TRUE(added);
-  }
-  REQUIRE_COUNTED(all);
-  long threw = 0;
-  for (long failAt = 0; failAt < all; failAt++) {
-    SCOPED_TRACE(failAt);
-    ResourceTable table = first;
-    const uint64_t revision = table.revision();
-    try {
-      allocationsOf([&] { table.addHrt(file); }, failAt);
-    } catch (const std::bad_alloc&) {
-      threw++;
+  ResourceTable another;
+  ASSERT_TRUE(another.addPackage(lib, "com.example.lib", 0x7d));
+  HrtOptions options;
+  for (const bool relink : {false, true}) {
+    SCOPED_TRACE(relink);
+    options.relink = relink;
+    const ResourceTable& before = relink ? another : first;
+    long all = 0;
+    {
+      ResourceTable table = before;
+      bool added = false;
+      all = allocationsOf([&] { added = table.addHrt(file, options); });
+      ASSERT_TRUE(added);
     }
-    ASSERT_EQ(table.packages().size(), 1u);
-    EXPECT_EQ(table.revision(), revision);
-    EXPECT_FALSE(table.find("com.example:string/a"));
-    ASSERT_TRUE(table.addHrt(file));
-    EXPECT_TRUE(table.find("com.example:string/a"));
+    REQUIRE_COUNTED(all);
+    long threw = 0;
+    for (long failAt = 0; failAt < all; failAt++) {
+      SCOPED_TRACE(failAt);
+      ResourceTable table = before;
+      const uint64_t revision = table.revision();
+      try {
+        allocationsOf([&] { table.addHrt(file, options); }, failAt);
+      } catch (const std::bad_alloc&) {
+        threw++;
+      }
+      ASSERT_EQ(table.packages().size(), 1u);
+      EXPECT_EQ(table.revision(), revision);
+      EXPECT_FALSE(table.find("com.example:string/a"));
+      ASSERT_TRUE(table.addHrt(file, options));
+      EXPECT_TRUE(table.find("com.example:string/a"));
+    }
+    EXPECT_EQ(threw, all);
   }
-  EXPECT_EQ(threw, all);
 #endif
 }
 
