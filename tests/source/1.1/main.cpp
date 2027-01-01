@@ -179,6 +179,9 @@ void values(const res::ResourceTable& table) {
   check(integers && integers->size() == 4 && (*integers)[3].value.id == id("@integer/dec"),
         "obtainTypedArray");
 
+  // Held upright, as layout-land/ has another main.xml.
+  device.orientation = res::Orientation::Port;
+  resources.setConfiguration(device, {*korean});
   const res::XmlNode root = res::xmlRoot(resources, id("@layout/main"));
   check(root && root.isElement() && root.name() == "LinearLayout", "xmlRoot");
   size_t elements = 0;
