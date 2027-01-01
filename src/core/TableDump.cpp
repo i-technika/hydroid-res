@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "core/Parsed.h"
+#include "core/Formats.h"
 #include "hydroid/res/Complex.h"
 #include "hydroid/res/ResourceTable.h"
 #include "hydroid/res/ValueParser.h"
@@ -308,31 +308,6 @@ class ValuePrinter {
   ResType type_;
   bool names_;
 };
-
-}  // namespace
-
-namespace detail {
-
-std::string formatsToString(uint32_t formats) {
-  if (formats == kFormatAny) return "any";
-  static constexpr std::pair<uint32_t, const char*> kNames[] = {
-      {kFormatReference, "reference"}, {kFormatString, "string"},     {kFormatInteger, "integer"},
-      {kFormatBoolean, "boolean"},     {kFormatColor, "color"},       {kFormatFloat, "float"},
-      {kFormatDimension, "dimension"}, {kFormatFraction, "fraction"}, {kFormatEnum, "enum"},
-      {kFormatFlags, "flags"},
-  };
-  std::string out;
-  for (const auto& [bit, name] : kNames) {
-    if (!(formats & bit)) continue;
-    if (!out.empty()) out += '|';
-    out += name;
-  }
-  return out;
-}
-
-}  // namespace detail
-
-namespace {
 
 // A line "resource" of the dump: an entry, by its id or by the one it had while staged.
 struct EntryView {

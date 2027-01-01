@@ -137,18 +137,33 @@ HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, co
 
 /* Loads the .hrt file at `file`, which `hydroid-rc compile` makes of a res/ folder, after those
  * already loaded, as ResourceTable::addHrt does: with the name and the id it was compiled with.
- * What it was compiled with, as the framework, must be loaded before it, and be the same. One
- * compiled without the package android, whose XML files name something in that, fails where the
- * table has an android: it is to be compiled again with it. The file is mapped, and nothing may
- * write to it until the table is destroyed: to replace it, a new one is renamed to it. A file of
- * another format than the one this version reads fails, and so does one that is damaged. Of one
- * that loads there is nothing to tell: its strings too large for an APK are STRING_TOO_LARGE, but
- * only hydroid-rc tells of them, as it compiles the folder. In all else it is as
- * hydroid_res_table_add_package. The `source` of a FILE is then of the folder the file was compiled
- * from, which hydroid-rc can copy the images, fonts and raw files of to where `string` says
- * (--files). If it was compiled with --library, that is the app's folder if it has the file there,
- * or else the first of the libraries, in the order they were given, that does. */
+ * What it was compiled with, as the framework, must be loaded before it, and be the same: for
+ * another there is hydroid_res_table_add_hrt_relinked. One compiled without the package android,
+ * whose XML files name something in that, fails where the table has an android: it is to be
+ * compiled again with it. The file is mapped, and nothing may write to it until the table is
+ * destroyed: to replace it, a new one is renamed to it. It may be of any 1.x from 1.2 on, up to
+ * this one. One of 1.0 or 1.1 fails, as does one that is damaged, and one of a later version that
+ * has something this one must know. Of one that loads there is nothing to tell: its strings too
+ * large for an APK are STRING_TOO_LARGE, but only hydroid-rc tells of them, as it compiles the
+ * folder. In all else it is as hydroid_res_table_add_package. The `source` of a FILE is then of the
+ * folder the file was compiled from, which hydroid-rc can copy the images, fonts and raw files of
+ * to where `string` says (--files). If it was compiled with --library, that is the app's folder if
+ * it has the file there, or else the first of the libraries, in the order they were given, that
+ * does. */
 HYDROID_RES_API int hydroid_res_table_add_hrt(hydroid_res_table* table, const char* file);
+
+/* Loads the .hrt file at `file` as hydroid_res_table_add_hrt does, also where it was compiled with
+ * other packages than those loaded, as one that an app downloads and that was compiled with another
+ * version of the app: each resource of them that it names is then found by its name, as with
+ * HrtOptions::relink (hydroid/res/ResourceTable.h). It fails where one is not there, where an
+ * <attr> takes other formats, or has no more or with another value an <enum> or <flag> that the
+ * file uses, and where a text that the file gives an <attr> is the name of an <enum> or <flag> of
+ * it now. hydroid_res_table_error then has each of these, and the table stays as it was. It fails
+ * too where hydroid_res_table_add_hrt does for another reason, as for a file that is damaged or a
+ * name that is taken. `hydroid-rc needs` prints what a file names, and those texts. Where another
+ * package has its id, it gets another one, so its resources are to be found by name
+ * (hydroid_res_table_find), and not by the constants that hydroid-rc made with it. New in 1.2. */
+HYDROID_RES_API int hydroid_res_table_add_hrt_relinked(hydroid_res_table* table, const char* file);
 
 /* What the last of the hydroid_res_table_add_ functions to be called has to tell. If it failed,
  * that is why. If a folder loaded, it is each string of it too large for an APK, which is

@@ -354,7 +354,4 @@ bool isValidEntryName(std::string_view name);
 ParsedResource makeIdResource(std::string name, const Source& source, const Config& config = {},
                               std::string product = {});
 
-// Attribute::MaskString: "reference|color", "any" for kFormatAny.
-std::string formatsToString(uint32_t formats);
-
 }  // namespace hydroid::res::detail

@@ -1,7 +1,7 @@
 // hydroid-rc: compiles an Android res/ folder into a .hrt file (ResourceTable::addHrt), writes the
 // constants that code names its resources by (Constants.h), and prints such a folder or file as
-// `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does, or the values of it that
-// a device picks.
+// `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does, the values of it that a
+// device picks, or what a file names of other packages.
 
 #include "core/FileOffsetBits.h"
 
@@ -37,6 +37,7 @@
 #endif
 
 #include "Constants.h"
+#include "core/Formats.h"
 #include "core/FullPath.h"
 #include "core/PackageImage.h"
 #include "hydroid/res/Config.h"
@@ -80,6 +81,7 @@ int usage() {
       "                       [--library <res-folder>]... [--framework <res>] [-I <res>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
       "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
+      "       hydroid-rc needs <file.hrt>\n"
       "  <res>  a res/ folder, or a .hrt file that compile made of one, which has its\n"
       "        package, --package-id, --min-sdk, --feature-flags and --library in it, so\n"
       "        that none is given.\n"
@@ -101,9 +103,10 @@ int usage() {
       "    --r-swift, --r-cpp, --r-csharp  a file to write the ids to, as constants of that\n"
       "        language: R.string.title, R::string::title and R.String.title, and of a\n"
       "        <declare-styleable> its attributes and the place of each, as Android's R has\n"
-      "        them. They are good with this .hrt file alone. In a name, what an identifier\n"
-      "        cannot have is an underscore (Theme_App). A file that has them already is\n"
-      "        left as it is, with its time\n"
+      "        them. They are good with this .hrt file alone, and not where it is linked\n"
+      "        again as it loads (relink). In a name, what an identifier cannot have is an\n"
+      "        underscore (Theme_App). A file that has them already is left as it is, with\n"
+      "        its time\n"
       "    --r-namespace  what R is put in, as app or app.views: a namespace, and in Swift\n"
       "        an enum\n"
       "    --r-public  R is public, in Swift and C#, and not of its module alone\n"
@@ -155,7 +158,16 @@ int usage() {
       "        the one before, its --locales and the locale of its qualifiers, unless\n"
       "        it names others: a language in its qualifiers, which drops the --locales\n"
       "        before, or --locales. pick prints the lines of each device in turn,\n"
-      "        each starting with its locale\n",
+      "        each starting with its locale\n"
+      "  needs  prints the resources of other packages that a .hrt file names, which must\n"
+      "        be there for it to be linked again as it loads (relink): a line for each,\n"
+      "        as com.example:string/title, with PUBLIC if it was public as the file was\n"
+      "        compiled, and of an <attr> the formats it took. Under that is each <enum>\n"
+      "        or <flag> of it that the file uses, with its value, and where it takes a\n"
+      "        text too, each that the file gives it, as a string of JSON. Where such a\n"
+      "        text is the name of an <enum> or <flag> now, the file is not linked again\n"
+      "        either. None of the packages has to be there, so no --framework or -I is\n"
+      "        given\n",
       res::kEmulatedSdkVersion, res::kEmulatedMinorVersion);
   return 2;
 }
@@ -1003,6 +1015,95 @@ int pick(const Input& input, const std::vector<Device>& devices,
   return 0;
 }
 
+// `text` as a string of JSON, so that it is on one line, whatever reads that: a control character
+// is escaped, as are U+2028 and U+2029, which end a line to some too.
+std::string quoted(std::string_view text) {
+  std::string out = "\"";
+  const auto escape = [&out](unsigned codePoint) {
+    char escaped[16];
+    std::snprintf(escaped, sizeof escaped, "\\u%04x", codePoint);
+    out += escaped;
+  };
+  for (size_t i = 0; i < text.size(); i++) {
+    const auto at = [&](size_t place) {
+      return place < text.size() ? static_cast<unsigned char>(text[place]) : 0u;
+    };
+    const unsigned c = at(i);
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += text[i];
+    } else if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else if (c < 0x20 || c == 0x7f) {
+      escape(c);
+    } else if (c == 0xc2 && at(i + 1) >= 0x80 && at(i + 1) < 0xa0) {  // U+0080 to U+009F
+      escape(at(i + 1));
+      i++;
+    } else if (c == 0xe2 && at(i + 1) == 0x80 && (at(i + 2) == 0xa8 || at(i + 2) == 0xa9)) {
+      escape(at(i + 2) == 0xa8 ? 0x2028 : 0x2029);
+      i += 2;
+    } else {
+      out += text[i];
+    }
+  }
+  return out + '"';
+}
+
+// Prints what the .hrt file `from` names of other packages, as the file itself says it, so that
+// none of them has to be there: in the order of the packages, and of each in that of the types and
+// then of the names. So files that name the same print the same, whatever the ids are. With that
+// are the texts that may have become names, as relink() fails for them too.
+int needs(const fs::path& from) {
+  std::error_code error;
+  if (fs::is_directory(extended(from, res::detail::kLongestFile), error)) {
+    std::cerr << "error: needs takes a .hrt file, not a folder\n";
+    return 1;
+  }
+  std::string why;
+  const std::shared_ptr<const res::Package> package = res::detail::openHrt(from, false, &why);
+  if (!package) {
+    std::cerr << "error: " << res::Diagnostic{from, 0, why} << '\n';
+    return 1;
+  }
+  // It may name more than this version knows of.
+  why = res::detail::whyNotRelinked(*package);
+  if (!why.empty()) {
+    std::cerr << "error: " << res::Diagnostic{from, 0, why} << '\n';
+    return 1;
+  }
+  std::map<res::ResId, std::set<std::string_view>> texts;
+  for (const res::detail::GivenText& given : res::detail::textsGiven(*package)) {
+    texts[given.attr].insert(given.text);
+  }
+  const res::detail::ImageHeader& header = res::detail::headerOf(*package);
+  for (const res::detail::Dependency& of : header.dependencies) {
+    for (const res::detail::Needed& needed : of.needs) {
+      std::cout << of.name << ':' << res::toString(needed.type) << '/' << needed.name
+                << (needed.isPublic ? " PUBLIC" : "");
+      if (needed.formats != 0) {
+        std::cout << " type=" << res::detail::formatsToString(needed.formats);
+      }
+      std::cout << '\n';
+      for (const res::detail::NeededSymbol& symbol : needed.symbols) {
+        const auto value = res::Value::integer(static_cast<int32_t>(symbol.value), symbol.format);
+        std::cout << "  " << symbol.name << '='
+                  << res::describe(*package, res::ResType::Attr, value) << '\n';
+      }
+      for (const std::string_view text : texts[needed.id]) {
+        std::cout << "  " << quoted(text) << '\n';
+      }
+    }
+  }
+  if ((header.flags & res::detail::kLeftAndroidAlone) != 0) {
+    warn(from,
+         "its XML files name something in the package android that is not in the list, as it was "
+         "compiled without that: compile it with --framework or -I for that");
+  }
+  return 0;
+}
+
 // Whether `arg` is written as an option is. Nothing else that an argument gives starts so: a path
 // that does can be given as ./-name.
 bool isOption(const fs::path& arg) { return !arg.empty() && arg.native()[0] == '-'; }
@@ -1020,6 +1121,7 @@ int run(const std::vector<fs::path>& args) {
   // Whether the option args[i] has a value after it, and not another option.
   const auto hasValue = [&](size_t i) { return i + 1 < args.size() && !isOption(args[i + 1]); };
   if (args.size() >= 3 && isOption(args[2])) return usage();
+  if (args.size() == 3 && args[1] == "needs") return needs(args[2]);
   if (args.size() >= 3 && (args[1] == "compile" || args[1] == "constants" || args[1] == "dump" ||
                            args[1] == "xmltree")) {
     const bool compiles = args[1] == "compile";

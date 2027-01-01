@@ -289,4 +289,11 @@ std::optional<std::string> ResourceTable::nameOf(ResId id) const {
   return key(p->name, p->typeWithId(typeId(id))->type, e->name);
 }
 
+std::ostream& operator<<(std::ostream& os, const Text& text) { return os << text.view(); }
+
+std::string_view toHrt(const Package& package) {
+  const detail::ImageHeader& header = detail::headerOf(package);
+  return {reinterpret_cast<const char*>(&header), header.size};
+}
+
 }  // namespace hydroid::res
