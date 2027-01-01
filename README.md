@@ -361,15 +361,17 @@ From 1.0, and until 2.0:
   library that go with it: for a package, those of [the table](#using-a-package), or later. What
   builds with 1.0 builds with a later 1.x, but for what counts on this:
   - A struct may get fields, anywhere in it: set them by name, and use no structured binding. Those
-    that a `.hrt` file holds keep what they have: `Config` and `Package` may get fields at their
-    end, and `Value` and the structs of `ResourceTable.h` that are in a `Package` none.
+    that a `.hrt` file holds keep their layout, which is that of the file: `Config` and `Package`
+    may get fields at their end, and `Value` and the structs of `ResourceTable.h` that are in a
+    `Package` none.
   - An enum may get values, but no value gets another number: a new `ResType` or `ValueKind` comes
     at the end.
   - `hydroid::res` may get names, and a function overloads and default arguments. Do not take in the
     whole namespace with `using namespace`, or the address of a function.
-  - What follows the `.hrt` format may change: the types of `Packed.h`, the number `Value::index()`
-    gives, `FileRef::xmlTree`, `Package::xmlTrees`, the lists of `XmlTree`, `TypeTable::byName` and
-    the type `toHrt` returns. So may `Theme::Impl`. This stays:
+  - How source reads these parts of a package may change, as their names and types, though not how
+    they lie in a `.hrt` file: the types of `Packed.h`, the number `Value::index()` gives,
+    `FileRef::xmlTree`, `Package::xmlTrees`, the lists of `XmlTree` and `TypeTable::byName`. So may
+    the type `toHrt` returns, and `Theme::Impl`. This stays:
     - A list has `size()`, `[]`, `at()` and range-based `for`.
     - An item that may be missing, as of a plurals, is tested with `if (item)` and read as `*item`.
     - A text is read as a `std::string_view`, and `Candidate::config` as a `const Config&`.

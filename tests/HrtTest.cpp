@@ -1803,6 +1803,61 @@ TEST(Hrt, NamesEachThingOnceInOrder) {
             wrong("the order of the enums it names"));
 }
 
+// Made so, as no compiler does: relink() puts an item of no attr last, where strict reading wants
+// it first, so no file has one.
+TEST(Hrt, AnItemOfAStyleHasAnAttr) {
+  const Versions versions;
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  const Package& package = *one.package("com.screen");
+  std::string bytes(toHrt(package));
+  put(bytes, placeOf(package, &package.styles[0].items[0].attr), ResId{0});
+  rehash(bytes);
+  const std::filesystem::path file = versions.dir.path() / "made.hrt";
+  writeBytes(file, bytes);
+  const std::string wrong = "the .hrt file is damaged: the attr of an item of a style is wrong";
+  ResourceTable same = versions.app("1");
+  EXPECT_EQ(whyNot(same, file), wrong);
+  ResourceTable two = versions.app("2");
+  EXPECT_EQ(unlinked(two, file), Texts{wrong});
+}
+
+// A later version has a flag for each new number (PackageImage.h). Without it, the number is
+// refused too, and not read as something else.
+TEST(Hrt, RefusesAUnitAndAFormatThatItDoesNotKnow) {
+  const Everything all;
+  const Package& package = all.app();
+  const auto with = [&](const void* field, uint32_t number) {
+    std::string bytes(toHrt(package));
+    put(bytes, placeOf(package, field), number);
+    rehash(bytes);
+    ResourceTable table = all.lib;
+    return whyNot(table, all.file(bytes));
+  };
+  const auto data = [&](std::string_view name) {
+    const Value& v = all.table.entry(*all.table.find(name))->candidates[0].value;
+    return std::pair{static_cast<const void*>(reinterpret_cast<const char*>(&v) + 4),
+                     v.complexData()};
+  };
+  const std::string value = "the .hrt file is damaged: a value is wrong";
+  const auto [dimension, size] = data("com.example:dimen/d");
+  const auto [fraction, part] = data("com.example:fraction/p");
+  for (const uint32_t unit : {0u, 1u, 2u, 5u, 6u, 15u}) {
+    SCOPED_TRACE(unit);
+    EXPECT_EQ(with(dimension, (size & ~kComplexUnitMask) | unit), unit <= 5 ? "" : value);
+    EXPECT_EQ(with(fraction, (part & ~kComplexUnitMask) | unit), unit <= 1 ? "" : value);
+  }
+  const std::string format = "the .hrt file is damaged: a format of an attr is wrong";
+  const uint32_t* const formats = &package.attrs[0].formats;
+  const uint32_t* const needed = &detail::headerOf(package).dependencies[0].needs[0].formats;
+  for (const uint32_t bit : {1u << 18, 1u << 30, 1u << 31}) {
+    SCOPED_TRACE(bit);
+    EXPECT_EQ(with(formats, *formats | bit), format);
+    EXPECT_EQ(with(needed, *needed | bit), format);
+  }
+  EXPECT_EQ(with(formats, kFormatAny | kFormatEnum | kFormatFlags), "");
+}
+
 // Made so, as no compiler does: the file names something that it does not say the name of.
 TEST(Hrt, LinkedAgainSaysAllThatItNames) {
   const Versions versions;

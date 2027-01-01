@@ -21,6 +21,7 @@
 #include "core/MappedFile.h"
 #include "core/Parsed.h"
 #include "core/Whitespace.h"
+#include "hydroid/res/Complex.h"
 #include "hydroid/res/Version.h"
 
 namespace hydroid::res {
@@ -598,6 +599,7 @@ class Checker {
                   (before->type == n.type && before->name.view() < n.name.view()),
               "the order of the resources it names");
       require(packageId(n.id) == d.id, "the id of a resource it names");
+      formats(n.formats);
       boolean(&n.isPublic);
       const NeededSymbol* last = nullptr;
       for (const NeededSymbol& s : list(n.symbols)) {
@@ -642,6 +644,10 @@ class Checker {
     require(index < package_->strings.size(), "the place of a string");
   }
 
+  static void formats(uint32_t of) {
+    require((of & ~(kFormatAny | kFormatEnum | kFormatFlags)) == 0, "a format of an attr");
+  }
+
   // One that is of an item: anything but what has items itself.
   void item(const Value& v) const {
     bool sound = true;
@@ -649,9 +655,13 @@ class Checker {
       case ValueKind::Null:
       case ValueKind::Empty:
       case ValueKind::Id:
-      case ValueKind::Dimension:
-      case ValueKind::Fraction:
       case ValueKind::Float: break;
+      case ValueKind::Dimension:
+        sound = complexUnit(v.complexData()) <= static_cast<uint32_t>(DimUnit::Mm);
+        break;
+      case ValueKind::Fraction:
+        sound = complexUnit(v.complexData()) <= kComplexUnitFractionParent;
+        break;
       case ValueKind::Reference:
       case ValueKind::AttrRef: sound = v.ref() != 0; break;
       case ValueKind::Color:
@@ -716,6 +726,7 @@ class Checker {
     for (const Style& style : list(p.styles)) {
       ResId before = 0;
       for (const Style::Item& i : list(style.items)) {
+        require(i.attr != 0, "the attr of an item of a style");
         require(i.attr >= before, "the order of the items of a style");
         before = i.attr;
         item(i.value);
@@ -731,6 +742,7 @@ class Checker {
       }
     }
     for (const AttrDecl& attr : list(p.attrs)) {
+      formats(attr.formats);
       for (const AttrDecl::Symbol& s : list(attr.symbols)) {
         require(s.format == IntFormat::Dec || s.format == IntFormat::Hex, "the value of an enum");
       }

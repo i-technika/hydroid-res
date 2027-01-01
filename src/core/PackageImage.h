@@ -34,8 +34,9 @@ namespace hydroid::res::detail {
 // than that there says so in a flag, of one of two kinds:
 //   - kFlagsToRead, for what must be known to read the file right. A library refuses a file with
 //     one that it does not know. Each new number of an enum, and each Config with something in its
-//     room, has one: without it, a value would be taken for one of another device. That of a Config
-//     is also refused with no flag.
+//     room, has one: without it, a value would be taken for one of another device. Should it have
+//     none, both are refused all the same, a number as one that is wrong. So are a unit of a
+//     dimension or a fraction, and a bit of AttrDecl::formats.
 //   - kFlagsToRelink, for what relink() must change with the rest: what has the id of a resource,
 //     and what goes by the places of the items of a style or of the attributes of an XML element,
 //     which relink() puts in another order. A library that does not know it reads the file with the
