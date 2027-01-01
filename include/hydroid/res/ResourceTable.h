@@ -477,7 +477,7 @@ struct HrtOptions {
   //     none but its own.
   // `hydroid-rc needs` prints what a file names, and those texts, without the packages.
   // It costs nothing where the packages are those the file was compiled with, and else memory for
-  // the pages of the file with an id that changes.
+  // the pages of the file with an id that changes, or for all of it if it was given as bytes.
   bool relink = false;
 };
 
@@ -531,8 +531,8 @@ class PackageList {
 };
 
 // A copy of a table shares its packages, which nothing changes, with it, and the files they are
-// mapped from, so it costs next to nothing. What is added to one of the two, taken out or replaced
-// does not change the other.
+// mapped from or the bytes they are in, so it costs next to nothing. What is added to one of the
+// two, taken out or replaced does not change the other.
 //
 // A pointer into a package, and what has one, as a Candidate, a ResolvedValue, an XmlNode, a
 // TypedArray or a FontFamily, is good for as long as a table has the package, that it was got from
@@ -603,6 +603,28 @@ class ResourceTable {
                               std::vector<Diagnostic>* errors = nullptr);
   HYDROID_RES_API bool addHrt(const std::filesystem::path& file, const HrtOptions& options,
                               std::vector<Diagnostic>* errors = nullptr);
+  // The same of a .hrt file that is in memory, the `size` bytes at `data`: for an app that loads
+  // the very bytes it downloaded and checked the signature of, and for WebAssembly, which maps no
+  // file and would have one in memory twice. What is said above of the file is so of the bytes, and
+  // they are looked through alike, with the same errors, whose Diagnostic::file is empty. No bytes,
+  // for which `data` may be null, are no .hrt file.
+  // `data` points to the first byte, not to a std::vector that has them:
+  //   auto bytes = std::make_shared<const std::vector<char>>(download());
+  //   table.addHrt(std::shared_ptr<const void>(bytes, bytes->data()), bytes->size(), &errors);
+  // The bytes are used where they are, and nothing is written to them. Nor may the app write to
+  // them while the table, or a copy of it, has the package. The table holds `data` for as long as
+  // it uses them, and lets it go before this returns where it does not:
+  //   - if this fails.
+  //   - if the library took a copy of its own, of bytes whose address is no multiple of 8, and of
+  //     those of a package that is linked again (HrtOptions::relink) as its packages are others.
+  // Else it goes as the last table that has the package does, or changes: as that is destroyed or
+  // assigned to, or in its removePackage or replaceHrt, also of another package, as one that is
+  // linked again then is copied too. So what `data` calls as it goes may run on the thread that
+  // does one of these, and is not to use that table.
+  HYDROID_RES_API bool addHrt(std::shared_ptr<const void> data, size_t size,
+                              std::vector<Diagnostic>* errors = nullptr);
+  HYDROID_RES_API bool addHrt(std::shared_ptr<const void> data, size_t size,
+                              const HrtOptions& options, std::vector<Diagnostic>* errors = nullptr);
 
   // Takes out the package `name`, so that the table holds what it would if that had never been
   // added. On failure the table is left as it was, as it is by a std::bad_alloc, and why is added
@@ -642,6 +664,13 @@ class ResourceTable {
                                   std::vector<Diagnostic>* errors = nullptr);
   HYDROID_RES_API bool replaceHrt(const std::filesystem::path& file, const HrtOptions& options,
                                   std::vector<Diagnostic>* errors = nullptr);
+  // The same of a .hrt file that is in memory, the `size` bytes at `data`, which are taken as
+  // addHrt takes them.
+  HYDROID_RES_API bool replaceHrt(std::shared_ptr<const void> data, size_t size,
+                                  std::vector<Diagnostic>* errors = nullptr);
+  HYDROID_RES_API bool replaceHrt(std::shared_ptr<const void> data, size_t size,
+                                  const HrtOptions& options,
+                                  std::vector<Diagnostic>* errors = nullptr);
 
   const PackageList& packages() const { return packages_; }
   HYDROID_RES_API const Package* package(uint8_t id) const;
@@ -675,8 +704,14 @@ class ResourceTable {
   // Puts in `package`, and `notices` in `errors`, or neither where that throws.
   void add(std::shared_ptr<const Package> package, const std::vector<Diagnostic>& notices,
            std::vector<Diagnostic>* errors);
+  // A .hrt file as it was opened, from its path or from bytes.
+  struct Opened;
+  // What addHrt and replaceHrt do with it.
+  bool addOpened(const Opened& opened, const HrtOptions& options, std::vector<Diagnostic>* errors);
+  bool replaceOpened(const Opened& opened, const HrtOptions& options,
+                     std::vector<Diagnostic>* errors);
   // The table that replaceHrt makes of this one, or why it cannot in `why`.
-  ResourceTable replaced(const std::filesystem::path& file, const HrtOptions& options,
+  ResourceTable replaced(const Opened& opened, const HrtOptions& options,
                          std::vector<std::string>* why) const;
 
   // Holds the revision through the table's implicit copies and moves: a table copied or moved

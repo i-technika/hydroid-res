@@ -33,6 +33,23 @@ set_target_properties(app PROPERTIES
   LINK_DEPENDS "${FRAMEWORK_HRT};${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
 add_dependencies(app app-hrt)
 
+# The same of .hrt files that it downloads, for JavaScript to call: without a main(), and with one.
+add_executable(fetched fetched.cpp)
+target_link_options(fetched PRIVATE --no-entry -sEXPORTED_FUNCTIONS=_malloc,_free)
+add_executable(fetched-main fetched.cpp fetched_main.cpp)
+target_link_options(fetched-main PRIVATE -sEXPORTED_FUNCTIONS=_main,_malloc,_free)
+foreach(program fetched fetched-main)
+  target_link_libraries(${program} PRIVATE hydroid::res)
+  target_link_options(${program} PRIVATE -sALLOW_MEMORY_GROWTH -sMODULARIZE
+    -sEXPORT_NAME=createApp -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString)
+endforeach()
+
 enable_testing()
 # In the folder of app.data, where Node looks for it.
 add_test(NAME app COMMAND app)
+add_test(NAME fetched COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/fetched_test.js $<TARGET_FILE:fetched>
+  ${FRAMEWORK_HRT} ${CMAKE_CURRENT_BINARY_DIR}/app.hrt)
+add_test(NAME fetched-main COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/fetched_test.js $<TARGET_FILE:fetched-main>
+  ${FRAMEWORK_HRT} ${CMAKE_CURRENT_BINARY_DIR}/app.hrt "main() ran")

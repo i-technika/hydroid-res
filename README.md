@@ -159,7 +159,9 @@ left out.
 
 WebAssembly maps no file into memory: `addHrt` gets a copy of it there. A file in Emscripten's file
 system is thus in memory twice, until the app deletes it from there, which it may do as soon as
-`addHrt` returns. The files of `--preload-file` are one block, so all of them have to be deleted.
+`addHrt` returns. The files of `--preload-file` are one block, so all of them have to be deleted. A
+file that the app downloads itself need not be there at all: `addHrt` takes its bytes too, and uses
+them where they are ([In a web project](#in-a-web-project)).
 
 #### In a web project
 
@@ -221,7 +223,54 @@ if (table.addHrt("/framework.hrt") && table.addHrt("/app.hrt")) {
 }
 ```
 
-`tests/consumer-web/` is such a project, which CI builds and runs in Node.
+A `.hrt` file that the app downloads as it runs needs no file system. JavaScript writes it to memory
+of the program as it comes, and the table uses it there, so there is one of it at any time:
+
+```cpp
+hydroid::res::ResourceTable table;
+
+// The `size` bytes at `data`, which malloc gave, and which are freed once no table uses them.
+extern "C" EMSCRIPTEN_KEEPALIVE int add_hrt(void* data, size_t size) {
+  return table.addHrt(std::shared_ptr<const void>(data, std::free), size) ? 1 : 0;
+}
+```
+
+```js
+async function addHrt(app, url) {
+  const response = await fetch(url);
+  const size = Number(response.headers.get("Content-Length"));
+  const data = app._malloc(size);
+  if (data === 0) throw new Error(`no memory for ${url}`);
+  let at = 0;
+  try {
+    for (const reader = response.body.getReader(); ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (at + value.length > size) throw new Error(`${url} has more than its Content-Length`);
+      app.HEAPU8.set(value, data + at);  // app.HEAPU8 is another one after the memory grows.
+      at += value.length;
+    }
+  } catch (error) {
+    app._free(data);
+    throw error;
+  }
+  // From here on the library frees them, also where this fails.
+  return app._add_hrt(data, at) === 1;
+}
+```
+
+`app` is the `Module` of the program, or what the function of `-sMODULARIZE` gives. The linker needs
+`-sEXPORTED_RUNTIME_METHODS=HEAPU8`, and the functions that JavaScript calls:
+
+- With a `main()`, as the program above: `-sEXPORTED_FUNCTIONS=_main,_malloc,_free`. Without `_main`
+  there, Emscripten takes the program for one that has none, and `main()` does not run.
+- Without one: `--no-entry -sEXPORTED_FUNCTIONS=_malloc,_free`.
+
+The `Content-Length` of a file that the server compresses is that of what it sends, which is less:
+tell the app the size in another way then.
+
+`tests/consumer-web/` has both, the files that are linked in and those that are downloaded, and CI
+builds it and runs it in Node.
 
 ## Using a package
 
@@ -363,6 +412,24 @@ same fields. A `const char*` that a function returns is of the library, so it is
 `Marshal.PtrToStringUTF8` copies: as a `string` it would be freed too. `tests/csharp/` is such a
 program, which reads a string of a `.hrt` file. The app is of x64, as the DLL. There is no NuGet
 package.
+
+The garbage collector does not see what the library keeps. So the bytes that
+`hydroid_res_table_add_hrt_data` uses are pinned until it calls `release`, and the delegate that it
+calls is kept in a `static` field, not made in the call:
+
+```csharp
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate void Release(IntPtr context);
+
+static readonly Release Unpin = context => GCHandle.FromIntPtr(context).Free();
+
+static bool AddHrt(IntPtr table, byte[] bytes, bool relink)
+{
+    GCHandle pinned = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+    return hydroid_res_table_add_hrt_data(table, pinned.AddrOfPinnedObject(), (nuint)bytes.Length,
+                                          relink ? 1 : 0, Unpin, GCHandle.ToIntPtr(pinned)) == 1;
+}
+```
 
 An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
 with the library has, and one that ships the framework's resources the `NOTICE` in
@@ -998,6 +1065,20 @@ used from there, so nothing may write to it while a table has it; to replace it,
 renamed to it, as `hydroid-rc` does. In C it is `hydroid_res_table_add_hrt`. A string too large for
 an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it, not the load.
 
+A `.hrt` file that is in memory already loads from there, without a copy:
+
+```cpp
+auto bytes = std::make_shared<const std::vector<char>>(download());
+// Of the first byte, not of the vector.
+table.addHrt(std::shared_ptr<const void>(bytes, bytes->data()), bytes->size(), &errors);
+```
+
+Nothing is written to the bytes, nor may the app write to them while a table has the package, which
+keeps the `shared_ptr` for as long. Only bytes whose address is no multiple of 8 are copied, and
+those of a package that is [linked again](#a-screen-that-an-app-downloads). In C it is
+`hydroid_res_table_add_hrt_data`, which takes a function to call once the bytes are not used any
+more, or copies them if it is given none.
+
 - **A file for each package.** It has the package's name and id, what `--min-sdk` and
   `--feature-flags` made of it, and the [libraries](#android-libraries) of `--library`, so none of
   these is given again.
@@ -1056,6 +1137,10 @@ The package is then what compiling the screen again with that app would make. Wi
 compiled with, it loads as without the option. In C it is `hydroid_res_table_add_hrt_relinked`, and
 `hydroid_res_table_error` has each thing that does not fit, as `errors` does.
 
+An app that checks the signature of what it downloads gives `addHrt` the very bytes that it checked,
+with the same options ([Compiled tables](#compiled-tables)), and not the path of a file, which may
+be another one by then. In C the `relink` of `hydroid_res_table_add_hrt_data` is for that.
+
 - **What must still be there**: every resource of the app and of the framework that the screen
   names, of the same type. An `<attr>` must take the same formats, and an `<enum>` or `<flag>` that
   the screen uses must have the same value. If not, `errors` has each one, and the table stays as it
@@ -1113,7 +1198,7 @@ if (!table.removePackage("com.example.home", &errors)) { /* so is it here */ }
 
 The table is then what it would be if it had been made so from the start, and the next call of each
 `Resources` and `Theme` of it gives the new values. The memory of the old package, and its file, are
-let go once no table has it.
+let go once no table has it. `replaceHrt` takes the bytes of a `.hrt` file too, as `addHrt` does.
 
 - **Packages that name resources of the one that is replaced**, as screens do of the app, are linked
   again with the new one, by name, as with `HrtOptions::relink`, whether they came from a `.hrt` file
@@ -1178,7 +1263,8 @@ apart: no two `Resources` have the same. The ids of the new table are others her
 list above says of them, and of what has them in it, is so for the copy.
 
 In C these are `hydroid_res_table_replace_hrt`, `hydroid_res_table_replace_hrt_relinked`, which is
-as with `relink`, `hydroid_res_table_remove_package` and `hydroid_res_table_copy`.
+as with `relink`, `hydroid_res_table_replace_hrt_data` for the bytes of a file, with `relink` or
+without, `hydroid_res_table_remove_package` and `hydroid_res_table_copy`.
 
 ## Android libraries
 

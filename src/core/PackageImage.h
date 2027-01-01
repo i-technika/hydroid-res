@@ -181,6 +181,11 @@ std::shared_ptr<const Package> openImage(std::shared_ptr<const void> owner, cons
 std::shared_ptr<const Package> openHrt(const std::filesystem::path& file, bool mayChange,
                                        std::string* why);
 
+// That of the file whose `size` bytes are at `data`. They are used where they are, or copied if
+// they are not aligned to 8. They are not to be written to, so relink() is given a copyOf() it.
+std::shared_ptr<const Package> openHrt(std::shared_ptr<const void> data, size_t size,
+                                       std::string* why);
+
 // Why `package` cannot be added to `table`: what it was compiled with is not there, or another is.
 // "" if it can.
 std::string unmetDependency(const Package& package, const ResourceTable& table);

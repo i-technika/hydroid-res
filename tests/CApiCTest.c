@@ -15,6 +15,8 @@ static void check(int ok, const char* what) {
   }
 }
 
+static void count_release(void* count) { ++*(int*)count; }
+
 int main(int argc, char** argv) {
   const char* package = "com.itechnika.hydroid.table";
   const char* locales[] = {"ko-KR"};
@@ -46,6 +48,7 @@ int main(int argc, char** argv) {
   hydroid_res_locale_config* languages;
   hydroid_res_span span;
   hydroid_res_span_attribute of_tag;
+  int released = 0;
 
   if (argc != 2) {
     fprintf(stderr, "usage: %s <table/res>\n", argv[0]);
@@ -255,6 +258,17 @@ int main(int argc, char** argv) {
   check(hydroid_res_table_add_hrt_relinked(table, "no-such-file.hrt") == 0, "add_hrt_relinked");
   check(strstr(hydroid_res_table_error(table), "no-such-file.hrt: ") != NULL,
         "why the file is not loaded");
+  /* Nor are these the bytes of one, which are released all the same. */
+  check(hydroid_res_table_add_hrt_data(table, package, strlen(package), 0, count_release,
+                                       &released) == 0,
+        "add_hrt_data of no .hrt file");
+  check(strcmp(hydroid_res_table_error(table), "not a .hrt file\n") == 0, "why the bytes are none");
+  check(released == 1, "the release of add_hrt_data");
+  check(hydroid_res_table_replace_hrt_data(table, package, strlen(package), 1, count_release,
+                                           &released) == 0,
+        "replace_hrt_data of no .hrt file");
+  check(released == 2, "the release of replace_hrt_data");
+  check(hydroid_res_table_add_hrt_data(table, NULL, 0, 0, NULL, NULL) == 0, "add_hrt_data of none");
   hydroid_res_table_destroy(table);
 
   table = hydroid_res_table_create();

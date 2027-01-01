@@ -169,6 +169,31 @@ HYDROID_RES_API int hydroid_res_table_add_hrt(hydroid_res_table* table, const ch
  * (hydroid_res_table_find), and not by the constants that hydroid-rc made with it. New in 1.2. */
 HYDROID_RES_API int hydroid_res_table_add_hrt_relinked(hydroid_res_table* table, const char* file);
 
+/* Loads a .hrt file that is in memory, the `size` bytes at `data`, as hydroid_res_table_add_hrt
+ * loads one at a path, or if `relink` is not 0, as hydroid_res_table_add_hrt_relinked does: for an
+ * app that loads the very bytes it downloaded and checked the signature of, and for WebAssembly,
+ * which maps no file and would have one in memory twice. It fails where those do, and
+ * hydroid_res_table_error says the same, without the name of a file. `data` may be NULL if `size`
+ * is 0, which is no .hrt file.
+ *
+ * If `release` is NULL, the bytes are copied, and are the caller's again once this returns. If not,
+ * they are used where they are, and nothing may write to them, nor free them, until `release` is
+ * called with `context`. The library never writes to them. It calls `release` once for each call of
+ * this, whatever this returns:
+ *   - before this returns, if it fails, also where memory ran out, and if the library took a copy
+ *     of its own: of bytes whose address is no multiple of 8, and of those of a package that is
+ *     linked again as its packages are others.
+ *   - else as soon as no table uses them: in the hydroid_res_table_destroy, the
+ *     hydroid_res_table_remove_package or the hydroid_res_table_replace_ function by which the last
+ *     table that has the package, this one or a hydroid_res_table_copy, goes or changes. That may
+ *     replace another package too, as one that is linked again then is copied.
+ * So `release` runs on the thread that calls one of these, whichever that is, and is not to call a
+ * function with that table. New in 1.2. */
+HYDROID_RES_API int hydroid_res_table_add_hrt_data(
+    hydroid_res_table* table, const void* HYDROID_RES_NULLABLE data, size_t size, int relink,
+    void (*HYDROID_RES_NULLABLE release)(void* HYDROID_RES_NULLABLE context),
+    void* HYDROID_RES_NULLABLE context);
+
 /* What the last function that changes a table to be called on it has to tell. If it failed, that is
  * why. If a folder loaded, it is each string of it too large for an APK, which is
  * STRING_TOO_LARGE in the table (Diagnostic in hydroid/res/ResourceTable.h); of a .hrt file that
@@ -212,6 +237,15 @@ HYDROID_RES_API int hydroid_res_table_replace_hrt(hydroid_res_table* table, cons
  * that it names being found by its name. Where another package has its id, it gets another one. */
 HYDROID_RES_API int hydroid_res_table_replace_hrt_relinked(hydroid_res_table* table,
                                                            const char* file);
+
+/* As hydroid_res_table_replace_hrt, or if `relink` is not 0, as
+ * hydroid_res_table_replace_hrt_relinked, of a .hrt file that is in memory, the `size` bytes at
+ * `data`, which are taken, and released, as hydroid_res_table_add_hrt_data takes them. New in
+ * 1.2. */
+HYDROID_RES_API int hydroid_res_table_replace_hrt_data(
+    hydroid_res_table* table, const void* HYDROID_RES_NULLABLE data, size_t size, int relink,
+    void (*HYDROID_RES_NULLABLE release)(void* HYDROID_RES_NULLABLE context),
+    void* HYDROID_RES_NULLABLE context);
 
 /* A table that holds what `table` does, to be freed by hydroid_res_table_destroy, or NULL if there
  * is no memory for it. The two share the packages, so it costs little; what changes one does not
