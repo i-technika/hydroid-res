@@ -116,6 +116,8 @@ static_assert(sizeof(hydroid_res_value_kind) == 4);
 static_assert(sizeof(hydroid_res_config) == 56);
 static_assert(sizeof(hydroid_res_display_metrics) == 12);
 static_assert(!k64Bit || sizeof(hydroid_res_value) == 64);
+static_assert(!k64Bit || sizeof(hydroid_res_span) == 72);
+static_assert(!k64Bit || sizeof(hydroid_res_span_attribute) == 32);
 static_assert(!k64Bit || sizeof(hydroid_res_attribute) == 72);
 static_assert(!k64Bit || sizeof(hydroid_res_attribute_set) == 88);
 static_assert(!k64Bit || sizeof(hydroid_res_xml_node) == 24);
@@ -236,6 +238,63 @@ void setString(hydroid_res_value& out, std::string_view s) {
   out.string_length = s.size();
 }
 
+// The spans of a StyledString are where a File has its `inlined`, which mean nothing for its kind:
+// so a value has them itself, whichever function gave it, and the struct is that of 1.0. A program
+// that reads them as numbers all the same reads nothing past them.
+static_assert(alignof(res::Span) == alignof(uint32_t) && sizeof(res::Span) >= sizeof(uint32_t));
+
+void setSpans(hydroid_res_value& out, const res::List<res::Span>& spans) {
+  if (spans.empty()) return;
+  out.inlined = reinterpret_cast<const uint32_t*>(spans.data());
+  out.inlined_count = spans.size();
+}
+
+// The span at `index` of `value`, or nullptr.
+const res::Span* spanOf(const hydroid_res_value& value, size_t index) {
+  if (index >= hydroid_res_value_span_count(&value)) return nullptr;
+  return reinterpret_cast<const res::Span*>(value.inlined) + index;
+}
+
+// A place in a text, in both units.
+struct Place {
+  size_t utf16 = 0;
+  size_t utf8 = 0;
+};
+
+// The place `units` UTF-16 units into `text`, or the last one before it that is between two
+// characters, or at the end of the text.
+Place placeAt(std::string_view text, uint32_t units) {
+  Place at;
+  while (at.utf8 < text.size()) {
+    // A character of 4 bytes is past U+FFFF, and so two units.
+    const size_t more = static_cast<unsigned char>(text[at.utf8]) >= 0xf0 ? 2 : 1;
+    if (at.utf16 + more > units) break;
+    at.utf16 += more;
+    do {
+      at.utf8++;
+    } while (at.utf8 < text.size() && (static_cast<unsigned char>(text[at.utf8]) & 0xc0) == 0x80);
+  }
+  return at;
+}
+
+// Reads the attribute of `tag`, a Span::name, that the ';' at `at` starts into `out`, and sets `at`
+// to the ';' after it, or to npos. False if there is none.
+bool readAttribute(std::string_view tag, size_t& at, hydroid_res_span_attribute& out) {
+  if (at == std::string_view::npos) return false;
+  const size_t equals = tag.find('=', at);
+  if (equals == std::string_view::npos) return false;
+  // As Android's StringBlock, which looks for ";color=" in a tag, so that a name starts at the last
+  // ';' before the '='. Of an <annotation> alone it takes all that is before the '='.
+  constexpr std::string_view annotation = "annotation;";
+  if (tag.substr(0, annotation.size()) != annotation) at = tag.rfind(';', equals);
+  const std::string_view name = tag.substr(at + 1, equals - at - 1);
+  at = tag.find(';', equals);
+  const std::string_view value =
+      tag.substr(equals + 1, at == std::string_view::npos ? at : at - equals - 1);
+  out = {name.data(), name.size(), value.data(), value.size()};
+  return true;
+}
+
 // `value`, which points into the pools of `package`.
 hydroid_res_value toC(const res::Package* package, const res::Value& value) {
   hydroid_res_value out{};
@@ -264,7 +323,11 @@ hydroid_res_value toC(const res::Package* package, const res::Value& value) {
       if (package) setString(out, package->strings[value.index()]);
       break;
     case ValueKind::StyledString:
-      if (package) setString(out, package->styledStrings[value.index()].text);
+      if (package) {
+        const res::StyledString& styled = package->styledStrings[value.index()];
+        setString(out, styled.text);
+        setSpans(out, styled.spans);
+      }
       break;
     case ValueKind::File:
       if (package) {
@@ -554,6 +617,49 @@ int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id, con
   if (!of.empty()) *attrs = of.data();
   *count = of.size();
   return 1;
+}
+
+size_t hydroid_res_value_span_count(const hydroid_res_value* value) {
+  return value->kind == HYDROID_RES_VALUE_STYLED_STRING ? value->inlined_count : 0;
+}
+
+int hydroid_res_value_span(const hydroid_res_value* value, size_t index, hydroid_res_span* out) {
+  *out = hydroid_res_span{};
+  const res::Span* span = spanOf(*value, index);
+  if (!span) return 0;
+  const std::string_view tag = span->name;
+  setString(out->tag, out->tag_length, tag);
+  setString(out->name, out->name_length, tag.substr(0, tag.find(';')));
+  hydroid_res_span_attribute attribute;
+  for (size_t at = tag.find(';'); readAttribute(tag, at, attribute);) out->attribute_count++;
+
+  // As the C string that `string` is, whose end is where Android's String ends.
+  const std::string_view text = value->string;
+  // The last unit is in it: a tag with nothing in it at the start of the text has 0xffffffff.
+  const uint32_t end = span->lastChar + 1;
+  const Place from = placeAt(text, span->firstChar);
+  const Place to = end > span->firstChar ? placeAt(text, end) : from;
+  out->utf16_start = from.utf16;
+  out->utf16_end = to.utf16;
+  out->utf8_start = from.utf8;
+  out->utf8_end = to.utf8;
+  return 1;
+}
+
+int hydroid_res_value_span_attribute(const hydroid_res_value* value, size_t span, size_t index,
+                                     hydroid_res_span_attribute* out) {
+  *out = hydroid_res_span_attribute{};
+  const res::Span* of = spanOf(*value, span);
+  if (!of) return 0;
+  const std::string_view tag = of->name;
+  hydroid_res_span_attribute attribute;
+  size_t at = tag.find(';');
+  for (size_t i = 0; readAttribute(tag, at, attribute); i++) {
+    if (i < index) continue;
+    *out = attribute;
+    return 1;
+  }
+  return 0;
 }
 
 float hydroid_res_complex_to_dimension(uint32_t data, const hydroid_res_display_metrics* metrics) {
