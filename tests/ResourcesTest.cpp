@@ -337,6 +337,9 @@ TEST(Resources, GivesTheGenerationOfACandidate) {
 // The generation a candidate is given with is the one it was picked in (#207), as another thread
 // sets the configuration: one asked for after it might be of the configuration set in between.
 TEST(Resources, GivesTheGenerationOfACandidateAsTheConfigurationChanges) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+  GTEST_SKIP() << "WebAssembly has no threads unless it is built with -pthread";
+#endif
   TempDir dir;
   ResourceTable table;
   addPackage(table, dir, {"night"});
@@ -452,6 +455,9 @@ TEST(Resources, MovesWithWhatItHolds) {
 }
 
 TEST(Resources, AnswersFromSeveralThreads) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+  GTEST_SKIP() << "WebAssembly has no threads unless it is built with -pthread";
+#endif
   TempDir dir;
   ResourceTable table;
   addPackage(table, dir, {"night", "land", "ko"});
