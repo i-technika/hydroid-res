@@ -295,7 +295,8 @@ Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POST
 `import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as `#import
 <CHydroidRes/hydroid_res.h>`. From 1.2.0 it is for watchOS and Mac Catalyst too. A Mac app that is
 not of Mac Catalyst takes the macOS package. Of the C++ API there is nothing in it. From 1.2.0 the
-package needs Xcode 13.3, and its plugin makes the `.hrt` file of the app ([In Xcode](#in-xcode)).
+package needs Xcode 13.3, and its plugin, which makes the `.hrt` file of the app, Xcode 14
+([In Xcode](#in-xcode)).
 The library asks for the size of the files it reads with `stat` and `fstat`, which Apple counts
 among the APIs of file timestamps. The framework's own privacy manifest gives the reason, `C617.1`,
 for files in the app's container, so the app need not. It is static: the code is in the app's
@@ -371,7 +372,8 @@ with the library has, and one that ships the framework's resources the `NOTICE` 
 
 The Swift package has a plugin, `HydroidResPlugin`, which compiles the `res/` folder of a target as
 Xcode builds it: into a `.hrt` file in the app, and into [constants](#resource-constants) for the
-code. To make an app for iOS from nothing:
+code. The plugin needs Xcode 14, and has been tried with 16.4 and later. To make an app for iOS from
+nothing:
 
 1. In Xcode, File > New > Project, an iOS App, of Swift.
 2. File > Add Package Dependencies, `https://github.com/i-technika/hydroid-res`, from 1.2.0, and add
@@ -396,19 +398,24 @@ code. To make an app for iOS from nothing:
      <string name="ok">@android:string/ok</string>
    </resources>
    ```
-5. Add a Swift file with this to the app, and show `AppResources().string(R.string.hello)`:
+5. Add a Swift file with this to the app, and show
+   `AppResources.shared.string(R.string.hello)`:
 
    ```swift
    import CHydroidRes
    import Foundation
 
-   /// The resources that HydroidResPlugin put into the app.
+   /// The resources that HydroidResPlugin put into the app, for its main thread. There is one of this
+   /// for as long as the app runs, so nothing destroys the two that it makes.
+   @MainActor
    final class AppResources {
+     static let shared = AppResources()
+
      private let folder = Bundle.main.url(forResource: "hydroid-res", withExtension: nil)!
      private let table = hydroid_res_table_create()!
      private let resources: OpaquePointer
 
-     init() {
+     private init() {
        // The framework first, as the resources of the app name its.
        for name in ["framework.hrt", "app.hrt"] {
          let file = folder.appendingPathComponent(name).path
@@ -417,11 +424,6 @@ code. To make an app for iOS from nothing:
          }
        }
        resources = hydroid_res_resources_create(table)!
-     }
-
-     deinit {
-       hydroid_res_resources_destroy(resources)
-       hydroid_res_table_destroy(table)
      }
 
      func string(_ id: UInt32) -> String? {
@@ -491,22 +493,34 @@ withExtension: nil)` finds, and in a package `Bundle.module`:
   use the plugin. Nothing of it gets into that app.
 
 **Without the plugin**, a Run Script phase does the same, for a project that has the XCFramework by
-another way, or one that wants the files elsewhere. Unpack `hydroid-rc.artifactbundle.zip` beside
-the project, and put the phase before Compile Sources:
+another way, or one that wants the files elsewhere:
 
-```sh
-"$SRCROOT/hydroid-rc.artifactbundle/bin/hydroid-res-build" \
-  "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/hydroid-res" --with-framework "$SRCROOT/res" \
-  --r-swift "$SRCROOT/App/R.swift" com.example.app
-```
+1. Unpack `hydroid-rc.artifactbundle.zip` beside the project. macOS may refuse to run what a browser
+   downloaded: `xattr -dr com.apple.quarantine hydroid-rc.artifactbundle` lets it. The plugin needs
+   none of this.
+2. In Build Phases add a Run Script phase, and put it before Compile Sources:
 
-After the path of the folder to make, whose name is to be `hydroid-res`, come `--with-framework` if
-the app is to have that, the `res/` folder, and what `hydroid-rc compile` takes. Name that folder
-and `R.swift` among the output files of the phase, and add `R.swift` to the target. Turn off "Based
-on dependency analysis", as Xcode does not see a change in a folder within `res/` otherwise, and set
-"User Script Sandboxing" (`ENABLE_USER_SCRIPT_SANDBOXING`) to No, as the script reads and writes
-folders that Xcode does not know the files of. The script, `scripts/xcode/hydroid-res-build`, makes
-the folder anew each time, and refuses one that has anything else in it.
+   ```sh
+   "$SRCROOT/hydroid-rc.artifactbundle/bin/hydroid-res-build" \
+     "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/hydroid-res" --with-framework "$SRCROOT/res" \
+     --r-swift "$SRCROOT/R.swift" com.example.app
+   ```
+
+   After the path of the folder to make, whose name is to be `hydroid-res`, come `--with-framework`
+   if the app is to have that, the `res/` folder, and what `hydroid-rc compile` takes.
+3. Name that folder and `$(SRCROOT)/R.swift` among the output files of the phase. Turn off "Based on
+   dependency analysis", as Xcode does not see a change in a folder within `res/` otherwise.
+4. In Build Settings set "User Script Sandboxing" (`ENABLE_USER_SCRIPT_SANDBOXING`) to No, as the
+   script reads and writes folders that Xcode does not know the files of.
+5. Build once, which makes `R.swift` beside the project, even if the code that uses `R` does not
+   compile yet. Add that file to the target with File > Add Files. Each build from then on, also of a
+   new checkout without the file, makes it and compiles it.
+
+Do not put `R.swift` into the folder of the app's sources, unless you commit it: from Xcode 16 on that
+folder gives a build only the files that are there as it starts, so the first one does not find `R`.
+
+The script, `scripts/xcode/hydroid-res-build`, makes the folder anew each time. It refuses one that
+has anything else in it, or that the `res/` folder is in.
 
 ## Compatibility
 

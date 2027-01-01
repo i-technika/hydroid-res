@@ -6,7 +6,7 @@
 #   scripts/package/test_xcode.sh <folder>
 #
 # <folder> has what xcframework.py and artifactbundle.py made. The Xcode is that of DEVELOPER_DIR,
-# and then the newest there is, which only builds.
+# and then the newest there is, which only builds, in the strictest Swift an app may have.
 set -euo pipefail
 files=$(cd "$1" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -122,7 +122,8 @@ newest=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' | grep -vi beta
 export DEVELOPER_DIR=$newest
 xcodebuild -version
 cp -R "$root/tests/xcode/res/raw" "$project/res"
-xcode newest "${any[@]}" || {
+# The isolation is that of a new app since Xcode 26.
+xcode newest "${any[@]}" SWIFT_VERSION=6.0 SWIFT_DEFAULT_ACTOR_ISOLATION=MainActor || {
   tail -60 "$work/newest.log"
   fail "The app does not build with the newest Xcode"
 }

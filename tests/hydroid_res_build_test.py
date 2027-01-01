@@ -118,6 +118,20 @@ class HydroidResBuild(unittest.TestCase):
         self.out.touch()
         self.refuses(self.out, self.res, "com.example")
 
+    def test_removes_no_folder_that_it_is_to_read(self):
+        self.build()
+        inside = self.out / "files" / "res"
+        link = self.root / "link"
+        link.symlink_to(inside)
+        linked = self.root / "linked"
+        linked.symlink_to(self.out.parent)
+        for res in [inside, inside.parent, self.out, link, linked / "hydroid-res" / "files",
+                    self.out / ".." / "hydroid-res" / "files", "out/hydroid-res/files"]:
+            self.refuses(self.out, res, "com.example")
+        self.refuses(linked / "hydroid-res", inside, "com.example")
+        for option in ["--library", "-I"]:
+            self.refuses(self.out, self.res, option, inside, "com.example")
+
     def test_a_link_in_the_folder_goes_and_not_what_it_leads_to(self):
         self.build()
         shutil.rmtree(self.out / "files")

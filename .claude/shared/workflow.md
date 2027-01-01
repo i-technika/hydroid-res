@@ -39,8 +39,8 @@ full의 21개: 기존 11개 — `core (ubuntu-24.04 / macos-15 / windows-2022)`,
 `src/core/XidTables.inc`를, `scripts/gen_plural_rules.py`로 `src/core/PluralRulesTables.inc`를,
 `scripts/get_framework.py`로 `framework/`를 다시 만들어 비교. android.googlesource.com에서 내려받으므로 네트워크 문제로 실패할 수 있다),
 그리고 `.github/workflows/packages.yml`의 4개 — `packages / package (linux-x64 / linux-arm64 / windows-x64)`,
-`packages / package (macos-universal, XCFramework)`(릴리스에 올리는 패키지를 만들고, 그것만으로 `tests/consumer`와
-`tests/swift`를 빌드해 돌린다).
+`packages / package (macos-universal, XCFramework)`(릴리스에 올리는 패키지를 만들고, 그것만으로 `tests/consumer`,
+`tests/swift`, `tests/xcode`를 빌드해 돌린다).
 
 quick 범위는 Linux뿐이라 MSVC와 macOS를 보지 않는다. 그래서 서브이슈 PR도 머지하기 전에 HEAD에서 full을 한 번
 돌린다(아래 **빌드와 테스트**). MSVC 최적화 빌드에서만 나는 경고(#258, #267)도 여기서 드러난다.

@@ -11,7 +11,8 @@
 # it uses. HydroidResPlugin runs it, and a Run Script phase of Xcode can (README.md, "In Xcode").
 #
 # The folder is made anew each time, as a file that is no longer in res/ is to go. This removes
-# nothing but what it makes, and nothing at all from a folder that has anything else in it.
+# nothing but what it makes, and nothing at all from a folder that has anything else in it, or that
+# a folder it is to read is in.
 set -eu
 
 fail() {
@@ -45,6 +46,15 @@ for entry in "$out"/* "$out"/.[!.]* "$out"/..?*; do
     app.hrt | files | framework.hrt | NOTICE | hydroid-rc-*.tmp | .DS_Store) ;;
     *) fail "$entry is there, which this did not make, so nothing is removed from $out" ;;
   esac
+done
+# That of res/, and those after --library and -I, wherever a link to them leads.
+for path in "$res" "$@"; do
+  [ -d "$path" ] || continue
+  folder=$(CDPATH= cd -- "$path" && pwd -P)
+  while [ "$folder" != / ]; do
+    [ ! "$folder" -ef "$out" ] || fail "$path is in $out, so nothing is removed from there"
+    folder=$(dirname "$folder")
+  done
 done
 
 mkdir -p "$out"

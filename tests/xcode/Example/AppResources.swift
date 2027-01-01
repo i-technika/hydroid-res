@@ -1,13 +1,17 @@
 import CHydroidRes
 import Foundation
 
-/// The resources that HydroidResPlugin put into the app.
+/// The resources that HydroidResPlugin put into the app, for its main thread. There is one of this
+/// for as long as the app runs, so nothing destroys the two that it makes.
+@MainActor
 final class AppResources {
+  static let shared = AppResources()
+
   private let folder = Bundle.main.url(forResource: "hydroid-res", withExtension: nil)!
   private let table = hydroid_res_table_create()!
   private let resources: OpaquePointer
 
-  init() {
+  private init() {
     // The framework first, as the resources of the app name its.
     for name in ["framework.hrt", "app.hrt"] {
       let file = folder.appendingPathComponent(name).path
@@ -16,11 +20,6 @@ final class AppResources {
       }
     }
     resources = hydroid_res_resources_create(table)!
-  }
-
-  deinit {
-    hydroid_res_resources_destroy(resources)
-    hydroid_res_table_destroy(table)
   }
 
   func string(_ id: UInt32) -> String? {

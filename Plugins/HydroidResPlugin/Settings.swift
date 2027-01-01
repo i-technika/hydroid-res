@@ -3,7 +3,7 @@ import Foundation
 /// What a hydroid-res.json says: README.md, "In Xcode", tells an app's developer of it.
 ///
 /// This is all there is of its name, its keys and where it is looked for. It knows nothing of
-/// PackagePlugin, so that tests/xcode/settings.swift tests it.
+/// PackagePlugin, so that tests/xcode/SettingsTest can test it.
 struct Settings {
   static let name = "hydroid-res"
   static let keys = ["package", "res", "framework", "arguments"]

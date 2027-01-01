@@ -3,11 +3,9 @@ import SwiftUI
 
 @main
 struct Example: App {
-  private let resources = AppResources()
-
   var body: some Scene {
     WindowGroup {
-      Text(resources.string(R.string.hello) ?? "")
+      Text(AppResources.shared.string(R.string.hello) ?? "")
       Text(greetingOfKit() ?? "")
     }
   }

@@ -4,8 +4,9 @@ import XCTest
 @testable import Example
 
 /// Runs in the app, in a simulator, and reads what HydroidResPlugin put into it as it was built.
+@MainActor
 final class ExampleTests: XCTestCase {
-  private let resources = AppResources()
+  private let resources = AppResources.shared
 
   func testReadsAStringOfTheApp() {
     XCTAssertEqual(resources.string(R.string.hello), "Hello")
