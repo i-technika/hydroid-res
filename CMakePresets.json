@@ -43,6 +43,22 @@
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread"
       }
+    },
+    {
+      "name": "wasm",
+      "inherits": "debug",
+      "displayName": "WebAssembly, optimized but with assert (Emscripten; needs its emsdk_env)",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "HYDROID_RES_BUILD_TOOLS": "OFF",
+        "HYDROID_RES_INSTALL": "OFF",
+        "CMAKE_CROSSCOMPILING_EMULATOR": "$env{EMSDK_NODE}",
+        "CMAKE_C_FLAGS": "-fwasm-exceptions",
+        "CMAKE_CXX_FLAGS": "-fwasm-exceptions",
+        "CMAKE_C_FLAGS_DEBUG": "-O2",
+        "CMAKE_CXX_FLAGS_DEBUG": "-O2",
+        "CMAKE_EXE_LINKER_FLAGS": "-sNODERAWFS -sEXIT_RUNTIME -sALLOW_MEMORY_GROWTH -sASSERTIONS -sSTACK_OVERFLOW_CHECK=2 --profiling-funcs"
+      }
     }
   ],
   "buildPresets": [
@@ -59,7 +75,8 @@
       "configurePreset": "tsan",
       "configuration": "Debug",
       "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
-    }
+    },
+    { "name": "wasm", "configurePreset": "wasm", "configuration": "Debug" }
   ],
   "testPresets": [
     {
@@ -89,6 +106,12 @@
       "output": { "outputOnFailure": true },
       "environment": { "TSAN_OPTIONS": "halt_on_error=1 second_deadlock_stack=1" },
       "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "wasm",
+      "configurePreset": "wasm",
+      "configuration": "Debug",
+      "output": { "outputOnFailure": true }
     }
   ]
 }
