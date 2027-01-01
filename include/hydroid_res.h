@@ -314,10 +314,11 @@ typedef struct hydroid_res_value {
  * struct, not the fields one by one, and give these functions no value that you filled in yourself:
  * they would find no tags, or read memory that is not the table's.
  *
- * Nothing is kept from one call to the next: hydroid_res_value_span counts through the text from
- * its start each time, and hydroid_res_value_span_attribute through the tag. To read all the tags
- * of a text takes as long as the text is, times how many there are, so read them once and keep
- * them, and not each time the text is drawn. */
+ * To read all the tags of a text, in any order, and the attributes of each in theirs, takes as long
+ * as the text and the tags are, not the one times the other. For that each thread keeps the places
+ * of some characters of the long text it read last, one in each 256 bytes or so. To go back and
+ * forth between two long texts counts through them again each time: read all the tags of one, and
+ * then those of the other. To draw a text again and again, keep what was read. */
 
 /* A tag in the text, <b> or <font color="#f00">, and what of the text is in it: from `_start` up to
  * and not with `_end`, in UTF-16 units, as NSString and Java's String count them, and in bytes of
@@ -335,8 +336,14 @@ typedef struct hydroid_res_value {
  *
  * What a tag means is left to the caller. Android (StringBlock) knows b, i, u, tt, big, small, sup,
  * sub, strike, li, marquee, nobreak and nohyphen, each only if it has no attribute, and font, a,
- * annotation and lineBreakConfig by their attributes. It widens a li, and a font with a height, to
- * whole paragraphs. */
+ * annotation and lineBreakConfig by their attributes. Its spans are at the places given here but
+ * for two kinds, which are left to the caller too:
+ *   - A li, and the height of a font, are of whole paragraphs. A start that is not at the start or
+ *     the end of the text, nor just after a '\n', goes back to the nearest place that is, and an
+ *     end that is not goes on to the next. So one with nothing in it at such a place stays empty,
+ *     and anywhere else is of all its paragraph, with the '\n' that ends it. The rest of a font,
+ *     its color and size, is where the tag is.
+ *   - Of more than one marquee in a text only the last is there: Android has one span for all. */
 typedef struct hydroid_res_span {
   /* "font". No NUL follows it if the tag has attributes: it is the start of `tag`. */
   const char* HYDROID_RES_NULLABLE name;

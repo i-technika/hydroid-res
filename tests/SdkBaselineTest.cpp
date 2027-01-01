@@ -77,10 +77,11 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
   }
 
   // And every condition in the files of the app of styles (#99), in those of its font scales
-  // (#465), and in those of the apps of colors, fonts and plurals (#100), and of AppCompat and
-  // Material Components (#470).
-  for (const char* dir : {HYDROID_GOLDEN_STYLES_DIR, HYDROID_GOLDEN_FONTSCALE_DIR,
-                          HYDROID_GOLDEN_TREES_DIR, HYDROID_LIBRARIES_DIR}) {
+  // (#465), and in those of the apps of colors, fonts and plurals (#100), of tags (#477), and of
+  // AppCompat and Material Components (#470).
+  for (const char* dir :
+       {HYDROID_GOLDEN_STYLES_DIR, HYDROID_GOLDEN_FONTSCALE_DIR, HYDROID_GOLDEN_TREES_DIR,
+        HYDROID_GOLDEN_SPANS_DIR, HYDROID_LIBRARIES_DIR}) {
     int files = 0;
     for (const auto& file : std::filesystem::directory_iterator(dir)) {
       if (file.path().extension() != ".json") continue;
@@ -94,9 +95,9 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
 }
 
 TEST(SdkBaseline, GoldenAppBuildsForEmulatedLevel) {
-  for (const char* file :
-       {HYDROID_GOLDEN_APP_GRADLE, HYDROID_GOLDEN_LOCALECONFIG_GRADLE,
-        HYDROID_GOLDEN_NOLOCALE_GRADLE, HYDROID_GOLDEN_TREES_GRADLE, HYDROID_LIBRARIES_GRADLE}) {
+  for (const char* file : {HYDROID_GOLDEN_APP_GRADLE, HYDROID_GOLDEN_LOCALECONFIG_GRADLE,
+                           HYDROID_GOLDEN_NOLOCALE_GRADLE, HYDROID_GOLDEN_SPANS_GRADLE,
+                           HYDROID_GOLDEN_TREES_GRADLE, HYDROID_LIBRARIES_GRADLE}) {
     SCOPED_TRACE(file);
     std::ifstream in(file);
     ASSERT_TRUE(in) << "cannot open " << file;

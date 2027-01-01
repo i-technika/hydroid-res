@@ -23,6 +23,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/fontscale/data/` | What Android made of sizes in sp under font scales, dumped by the same app |
 | `golden/localeconfig/` | A second app, with a LocaleConfig and a default locale, and `data/`, what Android picked for it ([Golden data](#golden-data)) |
 | `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
+| `golden/spans/` | An app of texts with tags in them, and `data/`, the spans Android made of them |
 | `golden/trees/` | A fourth app, of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
 | `golden/libraries/` | A fifth app, with AppCompat and Material Components: the list of the libraries whose `res/` it has, `table.tsv`, `trees.tsv` and `styleables.txt`, what its APK has, and `data/`, what Android gave their views ([AppCompat and Material Components](#appcompat-and-material-components)) |
 | `golden/table/res/` | A `res/` folder with every kind of value and file, for the table tests |
@@ -723,6 +724,19 @@ python scripts/golden/gen_libraries.py                # libraries.txt, table.tsv
 python scripts/golden/pull_golden.py --app libraries  # data/
 ```
 
+### Texts with tags
+
+`golden/spans` is an app of texts with tags in them: of each that Android knows, with nothing in
+them, in and next to one another, around emoji and collapsed whitespace, and past a `\u0000`. Its
+`SpanDumpTest` dumps into `golden/spans/data/spans.json` the spans that `getText`,
+`getQuantityText`, `getTextArray` and `TypedArray` give, each with its start, end, flags and what it
+is made of. `GoldenSpanTest` makes the same spans of what the C API gives, as Android's
+`StringBlock.applyStyles` does, and so holds the places and attributes of the tags to them.
+
+```sh
+python scripts/golden/pull_golden.py --app spans
+```
+
 ### What aapt2 makes
 
 The plugin (9.5.1) compiles values and most files (raw, layout, xml) with a compiler of its own,
@@ -1145,7 +1159,8 @@ for (size_t i = 0; i < hydroid_res_value_span_count(&value); i++) {
 }
 ```
 
-What each tag looks like is left to the caller, as `hydroid_res.h` says.
+What each tag looks like is left to the caller, and so is to widen a `<li>`, or a `<font>` with a
+`height`, to whole paragraphs, as Android does: `hydroid_res.h` says how.
 
 An app whose `minSdkVersion` is 30 or higher gives it as `LoadOptions::minSdk`. For a lower one, or
 none, aapt2 writes `android:angle="0"` into a `<gradient>` that has no angle, and so does hydroid.

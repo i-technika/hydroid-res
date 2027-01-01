@@ -17,6 +17,7 @@ golden/app/build/
 golden/libraries/build/
 golden/localeconfig/build/
 golden/nolocale/build/
+golden/spans/build/
 golden/trees/build/
 golden/local.properties
 golden/.idea/
