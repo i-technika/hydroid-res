@@ -365,7 +365,8 @@ std::string numbersOf(const Package& package) {
 // Every 1.x reads the files of each one before it, from 1.2 on (README.md, "Compatibility").
 // tests/hrt/ has those that the hydroid-rc of a version made of the folders beside them, which no
 // later one makes again, and what is in each as text: a version that changes what a file has adds
-// a folder of its own. app2 is a later version of app. In tests/hrt/1.2:
+// a folder of its own. app2 is a later version of app, where not all that the screen names is still
+// public. In tests/hrt/1.2:
 //   hydroid-rc compile android -o android.hrt android
 //   hydroid-rc compile app -o app.hrt com.app
 //   hydroid-rc compile app2 -o app2.hrt com.app
@@ -421,13 +422,11 @@ TEST(Hrt, ReadsTheFilesOfEveryVersion) {
     ResourceTable later;
     add(later, "android");
     add(later, "app2");
-    const ResourceTable before = later;
     HrtOptions options;
     options.relink = true;
     std::vector<Diagnostic> errors;
     ASSERT_TRUE(later.addHrt(dir / "screen.hrt", options, &errors)) << errorsOf(errors);
     check(later, "screen-with-app2");
-    compiled(before, later.packages().back(), "screen");
   }
 }
 
@@ -1806,9 +1805,10 @@ TEST_P(HrtBytes, NoneBreaksLinkingAgain) {
     ASSERT_EQ(table.package(linked.id), &linked);
     read += readAll(table);
     // It is a file as good as any, compiled with those of version 2.
-    writeBytes(file, toHrt(linked));
+    const std::filesystem::path written = versions.dir.path() / "linked.hrt";
+    writeBytes(written, toHrt(linked));
     ResourceTable again = two;
-    ASSERT_TRUE(again.addHrt(file, &errors)) << errorsOf(errors);
+    ASSERT_TRUE(again.addHrt(written, &errors)) << errorsOf(errors);
   });
   EXPECT_GT(rejected, 100u);
   EXPECT_GT(accepted, 100u);

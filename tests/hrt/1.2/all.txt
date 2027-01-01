@@ -1,0 +1,330 @@
+Package name=com.all id=81
+  type anim id=01 entryCount=1
+    resource 0x81010000 anim/anim_file
+      () (file) res/anim/anim_file.xml type=XML
+  type animator id=02 entryCount=1
+    resource 0x81020000 animator/animator_file
+      () (file) res/animator/animator_file.xml type=XML
+  type array id=03 entryCount=1
+    resource 0x81030000 array/array
+      () (array) size=3
+        ["text", 3, @string/string]
+  type attr id=04 entryCount=5
+    resource 0x81040000 attr/any
+      () (attr) type=any
+    resource 0x81040001 attr/edge
+      () (attr) type=flags size=2
+        left(0x810b0003)=0x00000001
+        top(0x810b0004)=0x00000002
+    resource 0x81040002 attr/kind
+      () (attr) type=enum size=2
+        first(0x810b0000)=0xffffffff
+        last(0x810b0002)=0x00000009
+    resource 0x81040003 attr/literal
+      () (attr) type=reference|string|integer|boolean|color|float|dimension|fraction
+    resource 0x81040004 attr/range
+      () (attr) type=integer
+  type bool id=05 entryCount=2
+    resource 0x81050000 bool/no
+      () false
+    resource 0x81050001 bool/yes
+      () true
+  type color id=06 entryCount=6
+    resource 0x81060000 color/argb4
+      () #88112233
+    resource 0x81060001 color/argb8
+      () #80112233
+    resource 0x81060002 color/attr
+      () ?attr/any
+    resource 0x81060003 color/color_file
+      () (file) res/color/color_file.xml type=XML
+    resource 0x81060004 color/rgb4
+      () #ff112233
+    resource 0x81060005 color/rgb8
+      () #ff112233
+  type dimen id=07 entryCount=7
+    resource 0x81070000 dimen/dp
+      () 510.500000dp
+    resource 0x81070001 dimen/float
+      () 1.5
+    resource 0x81070002 dimen/in
+      () 0.001000in
+    resource 0x81070003 dimen/mm
+      () 1000.000000mm
+    resource 0x81070004 dimen/pt
+      () 1.000000pt
+    resource 0x81070005 dimen/px
+      () 1.000000px
+    resource 0x81070006 dimen/sp
+      () 12.000000sp
+  type drawable id=08 entryCount=6
+    resource 0x81080000 drawable/$$two__1__0
+      () (file) res/drawable/$$two__1__0.xml type=XML
+    resource 0x81080001 drawable/$two__0
+      () (file) res/drawable/$two__0.xml type=XML
+    resource 0x81080002 drawable/$two__1
+      () (file) res/drawable/$two__1.xml type=XML
+    resource 0x81080003 drawable/image
+      () (file) res/drawable/image.png type=PNG
+    resource 0x81080004 drawable/photo
+      () (file) res/drawable/photo.webp
+    resource 0x81080005 drawable/two
+      () (file) res/drawable/two.xml type=XML
+  type font id=09 entryCount=1
+    resource 0x81090000 font/ttf
+      () (file) res/font/ttf.ttf
+  type fraction id=0a entryCount=2
+    resource 0x810a0000 fraction/own
+      () 0.250000%
+    resource 0x810a0001 fraction/parent
+      () 0.500000%p
+  type id id=0b entryCount=5
+    resource 0x810b0000 id/first
+      () (id)
+    resource 0x810b0001 id/id
+      () (id)
+    resource 0x810b0002 id/last
+      () (id)
+    resource 0x810b0003 id/left
+      () (id)
+    resource 0x810b0004 id/top
+      () (id)
+  type integer id=0c entryCount=3
+    resource 0x810c0000 integer/dec
+      () -7
+    resource 0x810c0001 integer/hex
+      () 0x00000010
+    resource 0x810c0002 integer/q
+      () 0
+      (port-desk-notnight-ldpi-notouch-keysexposed-nokeys-navexposed-nonav-640x480-v8) 6
+      (watch-tvdpi-v8) 10
+      (appliance-400dpi-wheel-v8) 9
+      (vrheadset-xxxhdpi-v26) 11
+      (land-car-night-anydpi-stylus-keyshidden-qwerty-navhidden-dpad-v36.1) 7
+      (square-television-nodpi-finger-keyssoft-12key-trackball-v8) 8
+      (fil) 5
+      (es-r419-xlarge-v4) 4
+      (b+ca+ES+valencia-masculine-large-v34) 3
+      (mcc310-mnc260-ko-rKR-neuter-ldltr-sw600dp-w720dp-h480dp-small-notlong-notround-nowidecg-lowdr-v34) 1
+      (mcc450-mnc65535-b+sr+Latn+RS-feminine-ldrtl-normal-long-round-widecg-highdr-v34) 2
+  type interpolator id=0d entryCount=1
+    resource 0x810d0000 interpolator/interpolator_file
+      () (file) res/interpolator/interpolator_file.xml type=XML
+  type layout id=0e entryCount=1
+    resource 0x810e0000 layout/layout_file
+      () (file) res/layout/layout_file.xml type=XML
+  type menu id=0f entryCount=1
+    resource 0x810f0000 menu/menu_file
+      () (file) res/menu/menu_file.xml type=XML
+  type mipmap id=10 entryCount=1
+    resource 0x81100000 mipmap/mipmap_file
+      () (file) res/mipmap/mipmap_file.xml type=XML
+  type navigation id=11 entryCount=1
+    resource 0x81110000 navigation/navigation_file
+      () (file) res/navigation/navigation_file.xml type=XML
+  type plurals id=12 entryCount=2
+    resource 0x81120000 plurals/one_plural
+      () (plurals) size=1
+        other="other"
+    resource 0x81120001 plurals/plurals
+      () (plurals) size=6
+        zero="0"
+        one="1"
+        two="2"
+        few="few"
+        many="many"
+        other="other"
+  type raw id=13 entryCount=1
+    resource 0x81130000 raw/data
+      () (file) res/raw/data.bin
+  type string id=14 entryCount=5
+    resource 0x81140000 string/empty
+      () @empty
+    resource 0x81140001 string/null
+      () @null
+    resource 0x81140002 string/reference
+      () @string/string
+    resource 0x81140003 string/string PUBLIC
+      () "text 😀"
+    resource 0x81140004 string/styled
+      () (styled string) "a b cd" b:2,4 i:4,4 font;color=#f00:5,5
+  type style id=15 entryCount=2
+    resource 0x81150000 style/Base
+      () (style) size=3
+        any(0x81040000)="text"
+        edge(0x81040001)=0x00000003
+        kind(0x81040002)=0x00000009
+    resource 0x81150001 style/Base.Child
+      () (style) size=1 parent=style/Base (0x81150000)
+        range(0x81040004)=3
+  type transition id=17 entryCount=1
+    resource 0x81170000 transition/transition_file
+      () (file) res/transition/transition_file.xml type=XML
+  type xml id=18 entryCount=1
+    resource 0x81180000 xml/xml_file
+      () (file) res/xml/xml_file.xml type=XML
+res/anim/anim_file.xml of anim/anim_file.xml type 1
+res/animator/animator_file.xml of animator/animator_file.xml type 1
+res/color/color_file.xml of color/color_file.xml type 1
+res/drawable/$$two__1__0.xml of drawable/two.xml type 1 1 0
+res/drawable/$two__0.xml of drawable/two.xml type 1 0
+res/drawable/$two__1.xml of drawable/two.xml type 1 1
+res/drawable/image.png of drawable/image.png type 2
+res/drawable/photo.webp of drawable/photo.webp type 0
+res/drawable/two.xml of drawable/two.xml type 1
+res/font/ttf.ttf of font/ttf.ttf type 0
+res/interpolator/interpolator_file.xml of interpolator/interpolator_file.xml type 1
+res/layout/layout_file.xml of layout/layout_file.xml type 1
+res/menu/menu_file.xml of menu/menu_file.xml type 1
+res/mipmap/mipmap_file.xml of mipmap/mipmap_file.xml type 1
+res/navigation/navigation_file.xml of navigation/navigation_file.xml type 1
+res/raw/data.bin of raw/data.bin type 0
+res/transition/transition_file.xml of transition/transition_file.xml type 1
+res/xml/xml_file.xml of xml/xml_file.xml type 1
+E: a (line=1)
+
+E: a (line=1)
+
+E: a (line=1)
+
+N: aapt=http://schemas.android.com/aapt (line=1)
+  N: own=http://schemas.android.com/apk/res-auto (line=1)
+    E: d (line=3)
+aapt own 
+N: aapt=http://schemas.android.com/aapt (line=1)
+  N: own=http://schemas.android.com/apk/res-auto (line=1)
+    E: c (line=2)
+      A: http://schemas.android.com/apk/res-auto:any(0x81040000)=1
+aapt own 
+N: aapt=http://schemas.android.com/aapt (line=1)
+  N: own=http://schemas.android.com/apk/res-auto (line=1)
+    E: c (line=3)
+      A: http://schemas.android.com/apk/res-auto:any(0x81040000)=@0x81080000
+aapt own 
+N: aapt=http://schemas.android.com/aapt (line=1)
+  N: own=http://schemas.android.com/apk/res-auto (line=1)
+    E: a (line=1)
+        E: b (line=2)
+          A: http://schemas.android.com/apk/res-auto:any(0x81040000)=@0x81080001
+        E: b (line=3)
+          A: http://schemas.android.com/apk/res-auto:any(0x81040000)=@0x81080002
+aapt own a a 
+E: a (line=1)
+
+E: a (line=1)
+
+E: a (line=1)
+
+E: a (line=1)
+
+E: a (line=1)
+
+E: a (line=1)
+
+E: a (line=1)
+
+2164523012 2164523008 2164523010 
+0
+ anim_file 0 0 13
+1
+ animator_file 0 0 13
+2
+ array 0 0 15
+3
+ any 0 0 17
+ edge 0 0 17
+ kind 0 0 17
+ literal 0 0 17
+ range 0 0 17
+5
+ no 0 0 12
+ yes 0 0 12
+6
+ argb4 0 0 7:30
+ argb8 0 0 7:28
+ attr 0 0 4
+ color_file 0 0 13
+ rgb4 0 0 7:31
+ rgb8 0 0 7:29
+7
+ dp 0 0 8:4282384417
+ float 0 0 10
+ in 0 0 8:2147636
+ mm 0 0 8:256005
+ pt 0 0 8:259
+ px 0 0 8:256
+ sp 0 0 8:3074
+8
+ $$two__1__0 0 0 13
+ $two__0 0 0 13
+ $two__1 0 0 13
+ image 0 0 13
+ photo 0 0 13
+ two 0 0 13
+9
+ ttf 0 0 13
+10
+ own 0 0 9:536870960
+ parent 0 0 9:1073741873
+11
+ first 0 0 2
+ id 0 0 2
+ last 0 0 2
+ left 0 0 2
+ top 0 0 2
+12
+ dec 0 0 11:16
+ hex 0 0 11:17
+ q 0 0 11:16 11:16 11:16 11:16 11:16 11:16 11:16 11:16 11:16 11:16 11:16 11:16
+13
+ interpolator_file 0 0 13
+14
+ layout_file 0 0 13
+15
+ menu_file 0 0 13
+16
+ mipmap_file 0 0 13
+17
+ navigation_file 0 0 13
+18
+ one_plural 0 0 16
+ plurals 0 0 16
+19
+ data 0 0 13
+20
+ empty 0 0 1
+ null 0 0 0
+ reference 0 0 3
+ string 0 0 5
+ styled 0 0 6
+21
+ Base 0 0 14
+ Base.Child 0 0 14
+22
+ View 0 0 18
+23
+ transition_file 0 0 13
+24
+ xml_file 0 0 13
+style 5 11:17 11:17
+style 11:16
+array 5 11:16 3
+attr 65535 -2147483648 2147483647
+attr 131072 -2147483648 2147483647 16 17
+attr 65536 -2147483648 2147483647 16 17
+attr 255 -2147483648 2147483647
+attr 4 -1 9
+xml
+xml
+xml
+xml
+xml 11:16
+xml 3
+xml 3 3
+xml
+xml
+xml
+xml
+xml
+xml
+xml
