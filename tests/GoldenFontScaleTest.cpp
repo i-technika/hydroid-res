@@ -1,6 +1,6 @@
 // Golden check for sizes in sp: what hydroid makes of them under a font scale, and of pixels the
 // other way, against what Android's TypedValue and Resources gave on the emulator
-// (golden/fontscale/data), to the last bit.
+// (golden/fontscale/data), to the last bit, by the C API too.
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "hydroid/res/Complex.h"
+#include "hydroid_res.h"
 
 namespace hydroid::res {
 namespace {
@@ -51,6 +52,10 @@ TEST(GoldenFontScale, ScalesSpAsAndroid) {
       const float fontScale = floatOf(golden.at("fontScale"));
       SCOPED_TRACE(fontScale);
       const DisplayMetrics metrics = DisplayMetrics::forDensity(dpi, fontScale);
+      const auto sp = static_cast<uint32_t>(DimUnit::Sp);
+      // As a program in C fills it in, by what hydroid_res.h says.
+      const hydroid_res_scaled_metrics c = {static_cast<float>(dpi) * (1.0f / 160), fontScale,
+                                            static_cast<float>(dpi)};
       EXPECT_EQ(metrics.scaledDensity, floatOf(golden.at("scaledDensity")));
       EXPECT_EQ(metrics.fontScaleConverter.has_value(), golden.at("curve").get<bool>());
       if (metrics.fontScaleConverter) curves++;
@@ -62,6 +67,10 @@ TEST(GoldenFontScale, ScalesSpAsAndroid) {
             << size << "sp";
         EXPECT_EQ(deriveDimension(DimUnit::Sp, size, metrics), floatOf(golden.at("sp")[i]))
             << size << "px";
+        EXPECT_EQ(hydroid_res_apply_dimension_scaled(sp, size, &c), floatOf(golden.at("px")[i]))
+            << size << "sp in C";
+        EXPECT_EQ(hydroid_res_derive_dimension_scaled(sp, size, &c), floatOf(golden.at("sp")[i]))
+            << size << "px in C";
       }
       EXPECT_EQ(golden.at("dimens").size(), 2u);
       for (const auto& [name, dimen] : golden.at("dimens").items()) {
@@ -69,6 +78,14 @@ TEST(GoldenFontScale, ScalesSpAsAndroid) {
         EXPECT_EQ(complexToDimension(data, metrics), floatOf(dimen.at(1))) << name;
         EXPECT_EQ(complexToDimensionPixelOffset(data, metrics), dimen.at(2).get<int32_t>()) << name;
         EXPECT_EQ(complexToDimensionPixelSize(data, metrics), dimen.at(3).get<int32_t>()) << name;
+        EXPECT_EQ(hydroid_res_complex_to_dimension_scaled(data, &c), floatOf(dimen.at(1)))
+            << name << " in C";
+        EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_offset_scaled(data, &c),
+                  dimen.at(2).get<int32_t>())
+            << name << " in C";
+        EXPECT_EQ(hydroid_res_complex_to_dimension_pixel_size_scaled(data, &c),
+                  dimen.at(3).get<int32_t>())
+            << name << " in C";
       }
     }
     EXPECT_EQ(curves, 26u);  // all but the four below 1.03
@@ -84,6 +101,7 @@ TEST(GoldenFontScale, DerivesTheOtherUnitsAsAndroid) {
   forEachDensity([&](uint32_t dpi, const json& head, const std::vector<json>&) {
     DisplayMetrics metrics = DisplayMetrics::forDensity(dpi);
     metrics.xdpi = floatOf(head.at("metrics").at("xdpi"));
+    const hydroid_res_scaled_metrics c = {metrics.density, 1.0f, metrics.xdpi};
     const json& sizes = head.at("sizes");
     EXPECT_EQ(head.at("derived").size(), units.size());
     for (const auto& [name, unit] : units) {
@@ -92,6 +110,10 @@ TEST(GoldenFontScale, DerivesTheOtherUnitsAsAndroid) {
       for (size_t i = 0; i < sizes.size(); i++) {
         EXPECT_EQ(deriveDimension(unit, floatOf(sizes[i]), metrics), floatOf(golden[i]))
             << sizes[i] << "px in " << name;
+        EXPECT_EQ(
+            hydroid_res_derive_dimension_scaled(static_cast<uint32_t>(unit), floatOf(sizes[i]), &c),
+            floatOf(golden[i]))
+            << sizes[i] << "px in " << name << " in C";
       }
     }
   });

@@ -130,6 +130,16 @@ set_target_properties(hydroid-res-capi-c-test PROPERTIES
 hydroid_set_warnings(hydroid-res-capi-c-test)
 add_test(NAME CApi.WorksFromC
   COMMAND hydroid-res-capi-c-test ${PROJECT_SOURCE_DIR}/golden/table/res)
+# The same of 1.1.0, compiled with the header of 1.1.0, as a program that is not compiled again for a
+# later 1.x (#492). abi/1.1 has the files as they were then, and those beside the program are the
+# ones it includes. They stay as they are: what fails here is the library.
+add_executable(hydroid-res-abi-1.1-test abi/1.1/CApiCTest.c)
+target_link_libraries(hydroid-res-abi-1.1-test PRIVATE hydroid::res)
+set_target_properties(hydroid-res-abi-1.1-test PROPERTIES
+  C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+hydroid_set_warnings(hydroid-res-abi-1.1-test)
+add_test(NAME CApi.WorksFromCOf1.1
+  COMMAND hydroid-res-abi-1.1-test ${PROJECT_SOURCE_DIR}/golden/table/res)
 
 # What Resources allocates, counted by an operator new of the program's own (#240), so in a
 # program of its own: hydroid-res-tests keeps the sanitizers' operator new, which checks that each
@@ -537,11 +547,12 @@ else()
   message(STATUS "AConfiguration.MatchesNdk: no NDK or no Python, left out")
 endif()
 
-# Package.swift names the files of the release of this version.
+# Package.swift names the files of the release of this version, and the example of README.md its tag.
 add_test(NAME CMake.SwiftPackageVersion
   COMMAND ${CMAKE_COMMAND}
     -DPROJECT_VERSION=${PROJECT_VERSION}
     -DPACKAGE=${PROJECT_SOURCE_DIR}/Package.swift
+    -DREADME=${PROJECT_SOURCE_DIR}/README.md
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckSwiftPackage.cmake)
 # Whether its checksums are of the files to release is for scripts/package/check_release.py to say,
 # which is run before the tag. This runs it on files made up here.
