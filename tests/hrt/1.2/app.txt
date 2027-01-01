@@ -1,0 +1,57 @@
+Package name=com.app id=7f
+  type attr id=01 entryCount=4
+    resource 0x7f010000 attr/edge PUBLIC
+      () (attr) type=flags size=2
+        left(0x7f030000)=0x00000001
+        top(0x7f030003)=0x00000002
+    resource 0x7f010001 attr/mode PUBLIC
+      () (attr) type=enum size=2
+        off(0x7f030001)=0x00000000
+        on(0x7f030002)=0x00000001
+    resource 0x7f010002 attr/size PUBLIC
+      () (attr) type=dimension
+    resource 0x7f010003 attr/tint PUBLIC
+      () (attr) type=reference|color
+  type color id=02 entryCount=1
+    resource 0x7f020000 color/accent PUBLIC
+      () #ff123456
+  type id id=03 entryCount=4
+    resource 0x7f030000 id/left
+      () (id)
+    resource 0x7f030001 id/off
+      () (id)
+    resource 0x7f030002 id/on
+      () (id)
+    resource 0x7f030003 id/top
+      () (id)
+  type string id=04 entryCount=2
+    resource 0x7f040000 string/hidden
+      () "hidden"
+    resource 0x7f040001 string/title PUBLIC
+      () "App"
+  type style id=05 entryCount=1
+    resource 0x7f050000 style/Theme PUBLIC
+      () (style) size=1
+        tint(0x7f010003)=@color/accent
+3
+ edge 0 0 17
+ mode 0 0 17
+ size 0 0 17
+ tint 0 0 17
+6
+ accent 0 0 7:29
+11
+ left 0 0 2
+ off 0 0 2
+ on 0 0 2
+ top 0 0 2
+20
+ hidden 0 0 5
+ title 0 0 5
+21
+ Theme 0 0 14
+style 3
+attr 131072 -2147483648 2147483647 16 17
+attr 65536 -2147483648 2147483647 16 17
+attr 64 -2147483648 2147483647
+attr 17 -2147483648 2147483647

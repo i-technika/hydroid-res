@@ -228,7 +228,7 @@ source of hydroid-res, or pugixml or expat, which are inside the library.
 
 | File | For |
 | --- | --- |
-| `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static framework |
+| `CHydroidRes.xcframework.zip` | iOS 13, watchOS 9 and Mac Catalyst 13.1 (macOS 10.15), or later, devices and simulators: the C API, a static framework |
 | `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
 | `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
 | `hydroid-res-<version>-linux-x64-shared.tar.gz`, `-linux-arm64-shared.tar.gz`, `-windows-x64-shared.zip` | The same with a shared library: `libhydroid-res.so`, and on Windows the DLL of Debug and of Release, their import libraries and their `.pdb` files |
@@ -290,15 +290,28 @@ Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POST
 
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
 `import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
-`#import <CHydroidRes/hydroid_res.h>`. Of the C++ API there is nothing in it, nor `hydroid-rc`: that
-of the macOS package makes the `.hrt` files of the app, on the Mac that builds it. The library asks
-for the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs of
-file timestamps. The framework's own privacy manifest gives the reason, `C617.1`, for files in the
-app's container, so the app need not. It is static: the code is in the app's executable, and what
-Xcode puts into the app's `Frameworks/` is the manifest, with an empty library beside it. An app
-that takes the XCFramework without the package sets it to "Embed & Sign", as the manifest is left
-out otherwise. It is left out too where only an app extension uses the package: add the package to
-the app's target as well.
+`#import <CHydroidRes/hydroid_res.h>`. From 1.2.0 it is for watchOS and Mac Catalyst too. A Mac app
+that is not of Mac Catalyst takes the macOS package. Of the C++ API there is nothing in it, nor
+`hydroid-rc`: that of the macOS package makes the `.hrt` files of the app, on the Mac that builds
+it. The library asks for the size of the files it reads with `stat` and `fstat`, which Apple counts
+among the APIs of file timestamps. The framework's own privacy manifest gives the reason, `C617.1`,
+for files in the app's container, so the app need not. It is static: the code is in the app's
+executable, and what Xcode puts into the app's `Frameworks/` is the manifest, with an empty library
+beside it. An app that takes the XCFramework without the package sets it to "Embed & Sign", as the
+manifest is left out otherwise. It is left out too where only an app extension uses the package: add
+the package to the app's target as well.
+
+A watch gets the values of folders as `values-watch` where the app says that it is one, with the
+numbers of Android's `AConfiguration`. The screen of an Apple Watch is a rectangle with round
+corners, which is `notround` to Android: folders as `values-round` are for a screen that is a
+circle, and are not picked:
+
+```swift
+var device = hydroid_res_config()
+device.ui_mode_type = 6  // watch
+device.screen_round = 1  // notround
+hydroid_res_resources_set_configuration(resources, &device, nil, 0)
+```
 
 **Neither.** Put `include/` on the include path and link the library. On Linux that is
 `libhydroid-res.a -lstdc++ -lm`, in this order, and on macOS `libhydroid-res.a -lc++`. On Windows it
@@ -366,13 +379,18 @@ From 1.0, and until 2.0:
   Build again for each minor release, with the settings of the library and a compiler and C++
   library that go with it: for a package, those of [the table](#using-a-package), or later. What
   builds with 1.0 builds with a later 1.x, but for what counts on this:
-  - A struct may get fields, anywhere in it: set them by name, and use no structured binding.
-  - A new `ValueKind` comes at the end. The numbers of `ResType` may change.
+  - A struct may get fields, anywhere in it: set them by name, and use no structured binding. Those
+    that a `.hrt` file holds keep their layout, which is that of the file: `Config` and `Package`
+    may get fields at their end, and `Value` and the structs of `ResourceTable.h` that are in a
+    `Package` none.
+  - An enum may get values, but no value gets another number: a new `ResType` or `ValueKind` comes
+    at the end.
   - `hydroid::res` may get names, and a function overloads and default arguments. Do not take in the
     whole namespace with `using namespace`, or the address of a function.
-  - What follows the `.hrt` format may change: the types of `Packed.h`, the number `Value::index()`
-    gives, `FileRef::xmlTree`, `Package::xmlTrees`, the lists of `XmlTree`, `TypeTable::byName` and
-    the type `toHrt` returns. So may `Theme::Impl`. This stays:
+  - How source reads these parts of a package may change, as their names and types, though not how
+    they lie in a `.hrt` file: the types of `Packed.h`, the number `Value::index()` gives,
+    `FileRef::xmlTree`, `Package::xmlTrees`, the lists of `XmlTree` and `TypeTable::byName`. So may
+    the type `toHrt` returns, and `Theme::Impl`. This stays:
     - A list has `size()`, `[]`, `at()` and range-based `for`.
     - An item that may be missing, as of a plurals, is tested with `if (item)` and read as `*item`.
     - A text is read as a `std::string_view`, and `Candidate::config` as a `const Config&`.
@@ -395,10 +413,13 @@ From 1.0, and until 2.0:
     (`hydroid_res_resources_configuration`, `Resources::configuration`), the configuration of a
     device that gave none has both numbers, 37 and 2 in 1.1: to give it another version, or none,
     set both.
-- **`.hrt` files** are of one format, which only a minor release changes. They are then compiled
-  again; a file of another format does not load, and says so. That of an app that names something of
-  `@android:` is also compiled again when the `framework.hrt` it was compiled with changes, as from
-  1.0 to 1.1: with another one it does not load, and says so ([Compiled tables](#compiled-tables)).
+- **`.hrt` files** that 1.2 or a later 1.x makes are read by every 1.x after it, so an app and what
+  it downloads need not be updated together. An older 1.x reads a newer file too, unless that has
+  something the older one must know to read it, or to link it again, and then says so. The files of
+  1.0 and 1.1 are of a format of their own: 1.2 does not read them, and says that they are to be
+  compiled again. A file that names something of another one, as an app does of `framework.hrt`,
+  still loads only with the one it was compiled with, or linked again by name
+  ([Compiled tables](#compiled-tables)).
 
 The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
 too, so a program does not start with that of another minor version. A DLL's name has none:
@@ -819,9 +840,10 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
   `xmltree` take both options too.
 - **The packages it names** something of, as the framework, are loaded before it, and are the ones
   it was compiled with: with another, or a changed one, it does not load, and is to be compiled
-  again. From a folder or from a `.hrt` file is the same. Nor does one compiled without the
-  framework, whose XML files name something in `android`, load into a table that has `android`:
-  `compile` warns of that, and of a folder with no resources, but does not fail.
+  again, or [linked again](#a-screen-that-an-app-downloads). From a folder or from a `.hrt` file is
+  the same. Nor does one compiled without the framework, whose XML files name something in
+  `android`, load into a table that has `android`: `compile` warns of that, and of a folder with no
+  resources, but does not fail.
 - **Images, fonts and raw files are not in it**, only where they are. `--files <folder>` copies them
   to the paths they have in an APK (`res/drawable-hdpi-v4/icon.png`), which is what
   `FileRef::path` says. Each copy has the bytes of the file in the folder, but not its permissions.
@@ -836,8 +858,48 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
 - **Several runs may write the same file at once**: it is then that of one of them, whole. One that
   is killed can leave a file `hydroid-rc-*.tmp` beside what it was writing, in the folder of
   `--files` too. That file can be deleted.
-- **One version of hydroid-res reads it**, that of the `hydroid-rc` that made it, or another of the
-  same format. A file of another format, or one that is damaged, is an error that says so.
+- **Every later 1.x reads it**, from the files of 1.2 on ([Compatibility](#compatibility)). A file
+  that this version cannot read, or one that is damaged, is an error that says so.
+
+### A screen that an app downloads
+
+A screen that names resources of the app is compiled with one version of the app, and may be loaded
+into another. `HrtOptions::relink` then finds each resource it names by its name, and gives it the
+id it has in the app that is there:
+
+```cpp
+hydroid::res::HrtOptions options;
+options.relink = true;
+if (!table.addHrt("home.hrt", options, &errors)) {
+  for (const hydroid::res::Diagnostic& e : errors) std::cerr << e << '\n';
+}
+```
+
+The package is then what compiling the screen again with that app would make. With the app it was
+compiled with, it loads as without the option.
+
+- **What must still be there**: every resource of the app and of the framework that the screen
+  names, of the same type. An `<attr>` must take the same formats, and an `<enum>` or `<flag>` that
+  the screen uses must have the same value. If not, `errors` has each one, and the table stays as it
+  was. What the app no longer makes `<public>` is still found, as on Android.
+- **A text that has become a name**: where an `<attr>` takes any text beside its enums or flags, and
+  the app has a new one named as a text that the screen gives it, compiling the screen again would
+  make a number of that text. That is an error too. So is such a text in quotes, which would stay a
+  text: the file does not say how it was written.
+- **The minimum and maximum** of an `<attr>` are not looked at: a number that the app no longer
+  allows is kept.
+- **Its package id** may be that of another screen: it then gets another one, the lowest free from
+  `0x80` on. So find its resources by name (`table.find("com.example.home:layout/main")`), and keep
+  no id of them. Its package name must be its own.
+- **Its images and fonts** are in the folder that `--files` made, which is downloaded with it. Keep
+  one folder for each screen, as two may have a file of the same path. `ResolvedValue::package`
+  says which package a file is of, also where the screen names an image of the app:
+
+  ```cpp
+  const auto v = resources.getValue(id);  // of the kind ValueKind::File
+  const std::string file = folderOf[std::string(v->package->name)] + "/" +
+                           v->package->files[v->value.index()].path;
+  ```
 
 ## Android libraries
 
@@ -945,7 +1007,9 @@ attribute of another package has the package in its name, `MyView_android_text`.
 - A `.`, a `-` and any other character that an identifier of Swift, C++ or C# cannot have is `_`, in
   all three: `Theme.App` is `R.style.Theme_App`, and a file `raw/a (1).txt` is `a__1_`. Letters past
   ASCII stay, but for the few that C# does not take, as the `·` of `col·leccio`, and those past
-  U+FFFF. A name that starts with what an identifier cannot start with has a `_` before it: a file
+  U+FFFF. They stay as they are written: a name that is not in NFC, as Hangul in its parts, is not
+  the one that a keyboard types, though it looks the same, and GCC warns of it (`-Wnormalized`). A
+  name that starts with what an identifier cannot start with has a `_` before it: a file
   `raw/1st.txt`, which aapt2 takes too, is `_1st`.
 - A keyword is `` `default` `` in Swift, where `self`, `Self`, `Type`, `Protocol`, `init` and `_` are
   `self_` and so on, `default_` in C++ and `@default` in C#. The type `bool` is one in C++ too:

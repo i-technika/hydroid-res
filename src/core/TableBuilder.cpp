@@ -293,6 +293,7 @@ struct AttrInfo {
     uint32_t value;
     IntFormat format;
   };
+  ResId other = 0;  // the id of one of another package
   uint32_t formats = kFormatAny;
   int32_t min = std::numeric_limits<int32_t>::min();
   int32_t max = std::numeric_limits<int32_t>::max();
@@ -802,6 +803,7 @@ class Linker {
     for (const Candidate& c : entry->candidates) {
       if (c.value.kind() != ValueKind::AttrDecl) continue;
       const AttrDecl& attr = package->attrs[c.value.index()];
+      info.other = id;
       info.formats = attr.formats;
       info.min = attr.min;
       info.max = attr.max;
@@ -822,12 +824,14 @@ class Linker {
 
   // TryParseItemForAttribute but for references: `text` as the literal, enum or flags `attr`
   // takes, each read with whitespace around.
-  static std::optional<Value> parseForAttr(std::string_view text, const AttrInfo& attr) {
+  std::optional<Value> parseForAttr(std::string_view text, const AttrInfo& attr) {
     if (std::optional<Value> v = parseLiteral(text, attr.formats)) return v;
     const std::string_view t = trim(text);
     if (attr.formats & kFormatEnum) {
       for (const AttrInfo::Symbol& s : attr.symbols) {
-        if (s.name == t) return Value::integer(static_cast<int32_t>(s.value), s.format);
+        if (s.name != t) continue;
+        if (attr.other != 0) package_.symbolsUsed[attr.other].insert(s.name);
+        return Value::integer(static_cast<int32_t>(s.value), s.format);
       }
     }
     if (attr.formats & kFormatFlags) {
@@ -859,9 +863,10 @@ class Linker {
   }
 
   // TryParseFlagSymbol: names of flags joined by '|', each with whitespace around; "" is none.
-  static std::optional<uint32_t> flagsOf(std::string_view text, const AttrInfo& attr) {
+  std::optional<uint32_t> flagsOf(std::string_view text, const AttrInfo& attr) {
     uint32_t flags = 0;
     if (text.empty()) return flags;
+    std::set<std::string> used;
     for (;;) {
       const size_t bar = text.find('|');
       const std::string_view part = trim(text.substr(0, bar));
@@ -869,7 +874,11 @@ class Linker {
                                        [&](const AttrInfo::Symbol& s) { return s.name == part; });
       if (symbol == attr.symbols.end()) return std::nullopt;
       flags |= symbol->value;
-      if (bar == std::string_view::npos) return flags;
+      if (attr.other != 0) used.insert(symbol->name);
+      if (bar == std::string_view::npos) {
+        if (!used.empty()) package_.symbolsUsed[attr.other].merge(used);
+        return flags;
+      }
       text.remove_prefix(bar + 1);
     }
   }

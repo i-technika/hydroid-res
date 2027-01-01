@@ -24,14 +24,15 @@
 
 namespace hydroid::res::detail {
 
-std::shared_ptr<const MappedFile> MappedFile::open(const std::filesystem::path& path) {
+std::shared_ptr<const MappedFile> MappedFile::open(const std::filesystem::path& path,
+                                                   bool mayChange) {
   const auto file = std::make_shared<MappedFile>();
-  return file->map(path) ? file : nullptr;
+  return file->map(path, mayChange) ? file : nullptr;
 }
 
 #ifdef _WIN32
 
-bool MappedFile::map(const std::filesystem::path& path) {
+bool MappedFile::map(const std::filesystem::path& path, bool mayChange) {
   // Of any length, as hydroid-rc compile writes one (#424).
   const std::filesystem::path at = extended(path, kLongestFile);
   // Shared with those who would delete or rename it too, which leaves what is mapped as it is.
@@ -43,9 +44,11 @@ bool MappedFile::map(const std::filesystem::path& path) {
                 size.QuadPart <= std::numeric_limits<int32_t>::max();
   if (mapped && size.QuadPart > 0) {
     // The view keeps the mapping, and the mapping the file.
-    const HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    const HANDLE mapping = CreateFileMappingW(
+        file, nullptr, mayChange ? PAGE_WRITECOPY : PAGE_READONLY, 0, 0, nullptr);
     if (mapping) {
-      data_ = static_cast<const char*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0));
+      data_ = static_cast<const char*>(
+          MapViewOfFile(mapping, mayChange ? FILE_MAP_COPY : FILE_MAP_READ, 0, 0, 0));
       CloseHandle(mapping);
     }
     mapped = data_ != nullptr;
@@ -61,7 +64,7 @@ MappedFile::~MappedFile() {
 
 #else
 
-bool MappedFile::map(const std::filesystem::path& path) {
+bool MappedFile::map(const std::filesystem::path& path, bool mayChange) {
   // O_NONBLOCK so as not to wait for who writes to a pipe.
   const int file = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
   if (file < 0) return false;
@@ -71,7 +74,8 @@ bool MappedFile::map(const std::filesystem::path& path) {
                 info.st_size <= std::numeric_limits<int32_t>::max();
   if (mapped && info.st_size > 0) {
     const auto size = static_cast<size_t>(info.st_size);
-    void* const data = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, file, 0);
+    const int access = mayChange ? PROT_READ | PROT_WRITE : PROT_READ;
+    void* const data = ::mmap(nullptr, size, access, MAP_PRIVATE, file, 0);
     mapped = data != MAP_FAILED;
     if (mapped) {
       data_ = static_cast<const char*>(data);

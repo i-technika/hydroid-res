@@ -104,8 +104,8 @@ Strings and compound values are kept in the pools of the `Package`, one per kind
 
 A string is stored once, in the strings pool of its package. A `Package` is one piece of memory, with offsets in place of pointers, and the binary table for shipping (`.hrt`) is that memory as it is, so that the file can be mapped with mmap in one go and used as it is.
 
-- **One file per package:** it has the name and id of the package, and the hash of each package it was compiled with (such as the framework). Those must be loaded first; with others it does not load.
-- **Checked as it is opened:** the version of the format, the size and hash of the file, and that every offset and index in it is within it. A file that is of another version or damaged is an error that says why, and the table stays as it was.
+- **One file per package:** it has the name and id of the package, and the hash of each package it was compiled with (such as the framework). Those must be loaded first; with others it does not load. From 1.2, `relink` finds the resources it names by their names, and loads it with the ids they have in that app.
+- **Checked as it is opened:** the version of the format, the size and hash of the file, and that every offset and index in it is within it. Every later 1.x reads a file made by 1.2 or later. One of a version that it cannot read, or a damaged one, is an error that says why, and the table stays as it was.
 - **Images, fonts and raw files** are not in it. `hydroid-rc compile --files` copies them to the paths they have in an APK.
 
 ## The Configuration (qualifier) model
@@ -389,4 +389,4 @@ The right answer is always the real Android. The values Android picks for the sa
 - **Checking the table:** the number of entries and their values are compared with the output of `aapt2 dump resources`.
 - **Fuzzing the parsers:** folder names and values XML are made at random, to check that nothing crashes.
 - **Measuring performance:** the time to load a table, the cost of one resolve, and memory are recorded for each platform. Targets are set after the first measurement.
-- **CI:** all three platforms run the same golden tests.
+- **CI:** all three platforms and the web (WebAssembly, in Node) run the same golden tests.
