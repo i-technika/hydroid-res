@@ -63,24 +63,26 @@ int usage() {
       "usage: hydroid-rc --version\n"
       "       hydroid-rc compile <res-folder> -o <file.hrt> [--files <folder>]\n"
       "                       [--package-id <id>] [--min-sdk <api>]\n"
-      "                       [--framework <res>] [-I <res>]...\n"
+      "                       [--library <res-folder>]... [--framework <res>] [-I <res>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [<R>] [<package>]\n"
-      "       hydroid-rc constants <res> <R> [--package-id <id>] [--framework <res>]\n"
-      "                       [-I <res>]... [--feature-flags <flag=true|false,...>]...\n"
-      "                       [<package>]\n"
+      "       hydroid-rc constants <res> <R> [--package-id <id>]\n"
+      "                       [--library <res-folder>]... [--framework <res>] [-I <res>]...\n"
+      "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
       "       hydroid-rc dump <res> [--package-id <id>] [--framework <res>] [-I <res>]...\n"
+      "                       [--library <res-folder>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
       "       hydroid-rc xmltree <res> [--file <path>]... [--package-id <id>]\n"
       "                       [--min-sdk <api>] [--framework <res>] [-I <res>]...\n"
+      "                       [--library <res-folder>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
       "       hydroid-rc pick <res> <qualifiers> [--locales <tag,...>]\n"
       "                       [--locale-config <file>] [--package-id <id>]\n"
-      "                       [--framework <res>] [-I <res>]...\n"
+      "                       [--library <res-folder>]... [--framework <res>] [-I <res>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
       "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
       "  <res>  a res/ folder, or a .hrt file that compile made of one, which has its\n"
-      "        package, --package-id, --min-sdk and --feature-flags in it, so that none\n"
-      "        is given.\n"
+      "        package, --package-id, --min-sdk, --feature-flags and --library in it, so\n"
+      "        that none is given.\n"
       "        This and any other path that starts with - is given as ./-name\n"
       "  <R>  [--r-swift <file>] [--r-cpp <file>] [--r-csharp <file>]\n"
       "        [--r-namespace <name>] [--r-public]\n"
@@ -126,6 +128,11 @@ int usage() {
       "        the resources are given after the first device, as Android gives it, if\n"
       "        that has more than one language: with a default locale, the devices\n"
       "        after it may read them in more than one\n"
+      "    --library  the res/ folder of an Android library that the app uses, unpacked\n"
+      "        from its .aar file, as AppCompat's, whose resources become the package's\n"
+      "        own, as the Android Gradle plugin merges them. Each --library adds one, and\n"
+      "        what it has is taken over that of those after it, and what the folder has\n"
+      "        over that of all. Not for the package android\n"
       "    --framework  the res/ folder of the Android framework (framework/res), whose\n"
       "        resources the folder may name as @android:, or a .hrt file of it. A .hrt\n"
       "        file needs the one it was compiled with\n"
@@ -160,7 +167,8 @@ std::string utf8(const fs::path& p) {
 }
 
 // A package that is loaded before another, which may name what is in it: the res/ folder of the
-// framework or a .hrt file, and the option that gives it, --framework or -I.
+// framework or a .hrt file, and the option that gives it, --framework or -I. To mayWrite also the
+// folder of a --library.
 struct Given {
   fs::path path;
   const char* option;
@@ -184,6 +192,15 @@ struct PackageArgs {
   std::vector<fs::path> featureFlags;
   std::optional<fs::path> framework;
   std::vector<fs::path> includes;  // of each -I
+  std::vector<fs::path> libraries;
+
+  // That of the option `arg`, which may be given more than once, or nullptr.
+  std::vector<fs::path>* listOf(const fs::path& arg) {
+    return arg == "--feature-flags" ? &featureFlags
+           : arg == "-I"            ? &includes
+           : arg == "--library"     ? &libraries
+                                    : nullptr;
+  }
 };
 
 // Whether `path` is taken for a .hrt file: any file is, and what is named as one, that an error may
@@ -221,20 +238,26 @@ std::optional<uint8_t> packageIdOf(const fs::path& arg) {
 }
 
 // Gives `input` what the arguments say of its package and of those before it: its name, its id, the
-// flags of each --feature-flags in turn, as aapt2 reads them, and its --min-sdk. False, said on
-// stderr, for an id or flags that are none, and for what a .hrt file has in it, or the package
-// android of its own.
+// flags of each --feature-flags in turn, as aapt2 reads them, its --min-sdk and libraries. False,
+// said on stderr, for an id or flags that are none, and for what a .hrt file has in it, or the
+// package android of its own.
 bool setPackage(Input& input, const PackageArgs& args) {
   if (args.framework) input.with.push_back({*args.framework, "--framework"});
   for (const fs::path& path : args.includes) input.with.push_back({path, "-I"});
   const std::vector<fs::path>& featureFlags = args.featureFlags;
   const std::optional<int> minSdk = args.minSdk;
-  if (isHrt(input.from) && (args.package || args.id || !featureFlags.empty() || minSdk)) {
-    std::cerr << "error: a .hrt file has its package, package id, feature flags and minSdkVersion "
-                 "in it\n";
+  if (isHrt(input.from) &&
+      (args.package || args.id || !featureFlags.empty() || minSdk || !args.libraries.empty())) {
+    std::cerr << "error: a .hrt file has its package, package id, feature flags, minSdkVersion and "
+                 "libraries in it\n";
     return false;
   }
   if (args.package) input.package = *args.package;
+  if (!args.libraries.empty() && input.package == "android") {
+    std::cerr << "error: the package android is loaded with no libraries\n";
+    return false;
+  }
+  input.options.libraries = args.libraries;
   if (args.id) {
     if (input.package == "android") {
       std::cerr << "error: the package android is loaded with its own package id\n";
@@ -600,6 +623,9 @@ bool mayWrite(const res::Package& package, const Input& input, const std::vector
   for (const Given& given : input.with) {
     (isHrt(given.path) ? withFiles : withFolders).push_back(given);
   }
+  for (const fs::path& library : input.options.libraries) {
+    withFolders.push_back({library, "--library"});
+  }
   for (const Output& output : outputs) {
     if (isHrt(input.from)) {
       if (isSame(output.path, input.from)) {
@@ -659,10 +685,24 @@ bool mayWrite(const res::Package& package, const Input& input, const std::vector
   return true;
 }
 
-// Copies the files of `package`, which is of the folder `from`, that a .hrt file has only the paths
-// of, each to its path in the APK under `to`. They are copied as they are in the folder, which is
-// not all that aapt2 does: it packs PNGs anew, and makes the border of a .9.png a chunk of its own.
-bool copyFiles(const res::Package& package, const fs::path& from, const fs::path& to) {
+// Where `file` is: in the folder of `input`, or else in the first of its libraries that has it.
+fs::path sourceOf(const res::FileRef& file, const Input& input) {
+  const fs::path source = fs::u8path(file.source.view());
+  const fs::path own = input.from / source;
+  std::error_code error;
+  if (fs::exists(extended(own, res::detail::kLongestFile), error)) return own;
+  for (const fs::path& library : input.options.libraries) {
+    fs::path path = library / source;
+    if (fs::exists(extended(path, res::detail::kLongestFile), error)) return path;
+  }
+  return own;  // gone since it was read, which the copy tells of
+}
+
+// Copies the files of `package`, which is of the folder of `input`, that a .hrt file has only the
+// paths of, each to its path in the APK under `to`. They are copied as they are in the folder,
+// which is not all that aapt2 does: it packs PNGs anew, and makes the border of a .9.png a chunk of
+// its own.
+bool copyFiles(const res::Package& package, const Input& input, const fs::path& to) {
   for (const res::FileRef& file : package.files) {
     const std::optional<fs::path> target = copyOf(file, to);
     if (!target) continue;
@@ -671,7 +711,7 @@ bool copyFiles(const res::Package& package, const fs::path& from, const fs::path
     std::error_code error;
     fs::create_directories(extended(target->parent_path(), res::detail::kLongestFolder), error);
     if (error) return failed("copy the file here", *target, error);
-    if (!copyFile(from / fs::u8path(file.source.view()), *target)) return false;
+    if (!copyFile(sourceOf(file, input), *target)) return false;
   }
   return true;
 }
@@ -775,7 +815,7 @@ int compile(const Input& input, const fs::path& to, const std::optional<fs::path
   std::vector<Output> outputs = {{to, "the .hrt file", "-o"}};
   for (const CodeFile& file : code) outputs.push_back(file.output);
   if (!mayWrite(package, input, outputs, files) || !makeCode(*table, r, code)) return 1;
-  if (files && !copyFiles(package, input.from, *files)) return 1;
+  if (files && !copyFiles(package, input, *files)) return 1;
   if (!writeFiles(code) || !writeFile(to, res::toHrt(package))) return 1;
   if (package.types.empty()) warn(input.from, "no resources; expected a res/ folder");
   if ((res::detail::headerOf(package).flags & res::detail::kLeftAndroidAlone) != 0) {
@@ -1012,10 +1052,9 @@ int run(const std::vector<fs::path>& args) {
         r.isPublic = true;
         continue;
       }
-      if (args[i] == "--feature-flags" || args[i] == "-I") {
+      if (std::vector<fs::path>* const list = of.listOf(args[i])) {
         if (!hasValue(i)) return usage();
-        std::vector<fs::path>& to = args[i] == "-I" ? of.includes : of.featureFlags;
-        to.push_back(args[++i]);
+        list->push_back(args[++i]);
         continue;
       }
       try {
@@ -1060,9 +1099,9 @@ int run(const std::vector<fs::path>& args) {
   }
   if (args.size() >= 4 && args[1] == "pick" && !isOption(args[3])) {
     // The qualifiers, then --locales, --locale-config, --package-id, --framework, -I,
-    // --feature-flags, --resolve and the package in any order, then each --then with its qualifiers
-    // and the --locales of those. The file of --locale-config and what --framework and -I give stay
-    // paths, as the folder does.
+    // --library, --feature-flags, --resolve and the package in any order, then each --then with its
+    // qualifiers and the --locales of those. The file of --locale-config and what --framework and
+    // -I give stay paths, as the folder does.
     struct Step {
       std::string qualifiers;
       std::optional<std::string> tags;
@@ -1086,10 +1125,9 @@ int run(const std::vector<fs::path>& args) {
           to = args[++i];
           continue;
         }
-        if (args[i] == "--feature-flags" || args[i] == "-I") {
+        if (std::vector<fs::path>* const list = of.listOf(args[i])) {
           if (last) return usage();
-          std::vector<fs::path>& to = args[i] == "-I" ? of.includes : of.featureFlags;
-          to.push_back(args[++i]);
+          list->push_back(args[++i]);
           continue;
         }
         if (args[i] == "--resolve") {

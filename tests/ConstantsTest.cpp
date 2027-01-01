@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "AndroidLibraries.h"
 #include "Constants.h"
 #include "Framework.h"
 #include "HrtFile.h"
@@ -214,6 +215,35 @@ std::string codeOf(const ResourceTable& table, Language language, const CodeOpti
       codeOf(constantsOf(table, table.packages().back()), language, options, errors);
   for (const std::string& error : errors) ADD_FAILURE() << error;
   return code.value_or("");
+}
+
+// One R has what is of the app and of every library merged into it, with no two of a name, and the
+// styleables that aapt2 wrote to the R.txt of that app.
+TEST(Constants, OfAnAppWithLibraries) {
+  if (res::test::androidLibraries().libraries.empty()) GTEST_SKIP() << "no library is fetched";
+  ResourceTable table = frameworkTable();
+  ASSERT_NO_FATAL_FAILURE(res::test::addLibrariesApp(table, res::kAppPackageId));
+  ASSERT_NE(table.package(res::test::kLibrariesPackage), nullptr);
+  const Package& app = table.packages().back();
+  expectFound(table, app);
+  const std::string code = codeOf(table, Language::Cpp);
+  for (const char* name : {" Theme_AppCompat = ", " Theme_Material3_DayNight = ",
+                           " MaterialButton = ", " MaterialButton_android_insetLeft = "}) {
+    EXPECT_NE(code.find(name), std::string::npos) << name;
+  }
+
+  std::ifstream in(HYDROID_LIBRARIES_STYLEABLES, std::ios::binary);
+  std::vector<std::string> expected;
+  for (std::string line; std::getline(in, line);) {
+    if (line.rfind("# ", 0) != 0) expected.push_back(line);
+  }
+  ASSERT_GT(expected.size(), 150U);
+  std::sort(expected.begin(), expected.end());
+  std::vector<std::string> styleables;
+  for (const std::string& line : rTxt(constantsOf(table, app))) {
+    if (line.rfind("int[] ", 0) == 0) styleables.push_back(line);
+  }
+  EXPECT_EQ(styleables, expected);
 }
 
 // The whole file of each language, with a name that is a keyword of Java too, which no app of

@@ -146,7 +146,8 @@ HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, co
  * only hydroid-rc tells of them, as it compiles the folder. In all else it is as
  * hydroid_res_table_add_package. The `source` of a FILE is then of the folder the file was compiled
  * from, which hydroid-rc can copy the images, fonts and raw files of to where `string` says
- * (--files). */
+ * (--files). If it was compiled with --library, that is the app's folder if it has the file there,
+ * or else the first of the libraries, in the order they were given, that does. */
 HYDROID_RES_API int hydroid_res_table_add_hrt(hydroid_res_table* table, const char* file);
 
 /* What the last of the hydroid_res_table_add_ functions to be called has to tell. If it failed,
@@ -272,8 +273,10 @@ typedef enum hydroid_res_value_kind {
  *     kept as it is, 1 compiled XML, 2 a PNG. `source` is its file in the res/ folder that a
  *     hydroid_res_table_add_ function, or hydroid-rc, read for the package of the resource: the
  *     folder and name in UTF-8 with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long,
- *     which opens the file joined to that folder. The package is the high byte of the id of the
- *     resource, the `resolved_id` of a function that gives one, and else the `id`. `inlined`,
+ *     which opens the file joined to that folder. Of a .hrt file that hydroid-rc compiled with
+ *     --library, that is the app's folder if it has the file there, or else the first of the
+ *     libraries that does. The package is the high byte of the id of the resource, the
+ *     `resolved_id` of a function that gives one, and else the `id`. `inlined`,
  *     `inlined_count` numbers, says which part of that file the value is: NULL and 0 for all of it.
  *     Otherwise it is only the XML that an <aapt:attr> of the file holds, the one element in it:
  *     drawable/$icon__0 has the `source` drawable/icon.xml, and to open all of that for it gives
@@ -943,9 +946,10 @@ typedef struct hydroid_res_font {
   const char* HYDROID_RES_NULLABLE source;
   size_t source_length;
   /* The resource the file is of, the last that a reference led to, or 0 for a path that is a text.
-   * Its high byte is the package whose res/ folder has `source`, and, until the generation changes,
-   * hydroid_res_resources_value gives the FILE it is, with the `inlined` of what an <aapt:attr>
-   * holds. */
+   * Its high byte is the package whose res/ folder has `source`, or one of whose folders has, as a
+   * hydroid_res_value that is a FILE says, if it was compiled with --library. And, until the
+   * generation changes, hydroid_res_resources_value gives the FILE it is, with the `inlined` of
+   * what an <aapt:attr> holds. */
   uint32_t id;
   int32_t weight; /* 400, 700, ..., or -1 for what the file says */
   int32_t italic; /* 0 or 1, or -1 for what the file says */

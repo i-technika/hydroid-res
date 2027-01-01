@@ -2,7 +2,8 @@
 // what hydroid's Theme and obtainStyledAttributes give against what Android's gave on the emulator:
 // the attributes of TextView, Button and others of the framework's views under its themes, and
 // those of the elements of the golden app's xml/golden_views.xml under the app's; and what themes
-// give that were made for another configuration.
+// give that were made for another configuration. And for those of golden/libraries/data, which are
+// of an app with AppCompat and Material Components, the buttons and texts of the two.
 
 #include <gtest/gtest.h>
 #include <pugixml.hpp>
@@ -21,10 +22,12 @@
 #include <string_view>
 #include <vector>
 
+#include "AndroidLibraries.h"
 #include "Framework.h"
 #include "GoldenUtil.h"
 #include "hydroid/res/Theme.h"
 #include "hydroid/res/ValueParser.h"
+#include "hydroid/res/XmlTree.h"
 
 namespace hydroid::res {
 namespace {
@@ -33,13 +36,18 @@ using nlohmann::json;
 
 constexpr const char* kPackage = "com.itechnika.hydroid.golden";
 
-// The framework's res/ and the golden app's, as hydroid loads them.
+// The framework's res/, the golden app's and, if they are fetched, that of the app with libraries,
+// as hydroid loads them. Two apps of one device have one package id, so the second has another
+// here, which nothing below shows: the ids are written as names.
 const ResourceTable& table() {
   static const ResourceTable t = [] {
     ResourceTable loaded = test::frameworkTable();
     std::vector<Diagnostic> errors;
     EXPECT_TRUE(loaded.addPackage(HYDROID_TEST_RES_DIR, kPackage, kAppPackageId, &errors))
         << (errors.empty() ? std::string() : errors[0].message);
+    if (!test::androidLibraries().libraries.empty()) {
+      test::addLibrariesApp(loaded, kAppPackageId + 1);
+    }
     return loaded;
   }();
   return t;
@@ -144,6 +152,9 @@ std::string show(const ResolvedValue& v, ResId source, std::string_view text = {
 // each theme has.
 class Comparison {
  public:
+  // `data` is the folder of the dumps, with their overlaid.txt.
+  explicit Comparison(const char* data) : overlaid_(readOverlaid(data)) {}
+
   // Of what theme the comparisons that follow are.
   void theme(const std::string& name) { theme_ = name; }
 
@@ -185,17 +196,17 @@ class Comparison {
     first_ += where + "\n  Android: " + golden + "\n  hydroid: " + ours + "\n";
   }
 
-  static std::set<std::string> readOverlaid() {
+  static std::set<std::string> readOverlaid(const char* data) {
     std::set<std::string> out;
-    std::ifstream in(std::filesystem::path(HYDROID_GOLDEN_STYLES_DIR) / "overlaid.txt");
+    std::ifstream in(std::filesystem::path(data) / "overlaid.txt");
+    EXPECT_TRUE(in) << "no overlaid.txt in " << data;
     for (std::string line; std::getline(in, line);) out.insert(line);
-    EXPECT_FALSE(out.empty());
     return out;
   }
 
   // The framework's resources that the emulator's own overlays give another value: those of its
   // look, and of the colors it makes of the wallpaper (pull_golden.py).
-  const std::set<std::string> overlaid_ = readOverlaid();
+  const std::set<std::string> overlaid_;
   std::string theme_;
   size_t values_ = 0;
   size_t differences_ = 0;
@@ -348,7 +359,8 @@ void compareView(Comparison& comparison, const std::string& where, const json& g
     comparison.value(at, it != values.end() ? it->get<std::string>() : "none",
                      none ? "none" : show(item.value, item.source, array.getString(i).value_or("")),
                      theme.resources());
-    if (set == nullptr) continue;
+    // The elements of the app's own xml/golden_views.xml are dumped with what they convert to.
+    if (set == nullptr || !golden.contains("converted")) continue;
     const json& converted = golden.at("converted");
     comparison.same(at + " hasValueOrEmpty", converted.contains(name) ? "true" : "false",
                     array.hasValueOrEmpty(i) ? "true" : "false");
@@ -359,12 +371,12 @@ void compareView(Comparison& comparison, const std::string& where, const json& g
   }
 }
 
-// Theme.resolveAttribute of each of the app's attributes, with references followed and not.
+// Theme.resolveAttribute of each of the attributes of `package`, with references followed and not.
 void compareAttributes(Comparison& comparison, const std::string& where, const json& golden,
-                       const Theme& theme) {
-  EXPECT_EQ(golden.size(), table().package(kPackage)->type(ResType::Attr)->entries.size()) << where;
+                       const Theme& theme, const std::string& package = kPackage) {
+  EXPECT_EQ(golden.size(), table().package(package)->type(ResType::Attr)->entries.size()) << where;
   for (const auto& [attr, values] : golden.items()) {
-    const ResId id = idOf(std::string(kPackage) + ":attr/" + attr);
+    const ResId id = idOf(package + ":attr/" + attr);
     for (const References references : {References::Follow, References::Keep}) {
       const json& value = values.at(references == References::Follow ? 0 : 1);
       std::string android = value.is_null() ? "none" : value.get<std::string>();
@@ -466,7 +478,7 @@ Names both(Names a, const Names& b) {
 TEST(GoldenStyle, GivesWhatAndroidGave) {
   const std::map<std::string, AttributeSet> elements = goldenViews();
   Names files;
-  Comparison comparison;
+  Comparison comparison(HYDROID_GOLDEN_STYLES_DIR);
   for (const auto& file : std::filesystem::directory_iterator(HYDROID_GOLDEN_STYLES_DIR)) {
     if (file.path().extension() != ".json") continue;
     const std::string condition = file.path().stem().string();
@@ -556,6 +568,106 @@ TEST(GoldenStyle, GivesWhatAndroidGave) {
   for (const auto& [name, dump] : kFiles) expected.insert(name);
   EXPECT_EQ(files, expected);
   EXPECT_GT(comparison.values(), 45000u);  // of 45,427
+}
+
+// What the StyleDumpTest.kt of golden/libraries dumps: its themes, with whether all the attributes
+// of the package are of each, and its views.
+const std::map<std::string, bool> kLibraryThemes = {
+    {"Theme.AppCompat", false},         {"Theme.AppCompat.Light", false},
+    {"Theme.AppCompat.DayNight", true}, {"Theme.MaterialComponents.DayNight", true},
+    {"Theme.Material3.Dark", false},    {"Theme.Material3.Light", false},
+    {"Theme.Material3.DayNight", true}, {"Theme.Golden.Material3", true},
+};
+const Names kLibraryViews = {"TextView",
+                             "Button",
+                             "MaterialButton",
+                             "MaterialButton: text",
+                             "MaterialButton, outlined",
+                             "MaterialButton, outlined: text",
+                             "MaterialButton, tonal",
+                             "MaterialButton, tonal: text",
+                             "MaterialButton, text",
+                             "MaterialButton, text: text",
+                             "GoldenButton",
+                             "text, body",
+                             "text, title",
+                             "text, label",
+                             "layout"};
+
+// The completion criterion of step 12: under the themes of AppCompat and Material Components, the
+// attributes of their buttons and texts are those of Android, where the res/ of the libraries are
+// merged into the app's.
+TEST(GoldenStyle, GivesWhatAndroidGaveWithLibraries) {
+  if (test::androidLibraries().libraries.empty()) GTEST_SKIP() << "no library is fetched";
+  const std::string package = test::kLibrariesPackage;
+  ASSERT_NE(table().package(package), nullptr);
+  const std::map<std::string, std::string> conditions = {
+      {"default", "day port 320dpi sw320dp en-US"},
+      {"night", "night port 320dpi sw320dp en-US"},
+      {"sw600dp_land", "day land 320dpi sw600dp en-US"},
+  };
+  Names files;
+  Comparison comparison(HYDROID_LIBRARIES_DIR);
+  for (const auto& file : std::filesystem::directory_iterator(HYDROID_LIBRARIES_DIR)) {
+    if (file.path().extension() != ".json") continue;
+    const std::string condition = file.path().stem().string();
+    SCOPED_TRACE(condition);
+    ASSERT_EQ(conditions.count(condition), 1u) << "a file StyleDumpTest does not write";
+    files.insert(condition);
+    std::ifstream in(file.path());
+    const json golden = json::parse(in);
+    EXPECT_EQ(describe(golden.at("condition")), conditions.at(condition));
+    Resources resources(table());
+    const test::GoldenDevice device = test::goldenDevice(golden.at("condition"));
+    resources.setConfiguration(device.config, device.locales);
+
+    std::map<std::string, std::vector<ResId>> styleables;
+    for (const auto& [name, attrs] : golden.at("styleables").items()) {
+      std::vector<ResId>& ids = styleables[name];
+      for (const json& attr : attrs) ids.push_back(idOf(attr.get<std::string>()));
+      // A view finds the styleable of its library by its name in the one package. It has the
+      // attributes of every folder's, where the R class of a library has those of its own alone.
+      const size_t colon = name.find(':');
+      const std::string of = name.rfind("android:", 0) == 0 ? "android" : package;
+      const std::optional<ResId> id = table().find(
+          of, ResType::Styleable, name.substr(colon == std::string::npos ? 0 : colon + 1));
+      ASSERT_TRUE(id) << name;
+      const Package& owner = *table().package(of);
+      const List<ResId>& declared =
+          owner.styleables.at(owner.entry(*id)->candidates.at(0).value.index()).attrs;
+      const std::set<ResId> all(declared.begin(), declared.end());
+      for (const ResId attr : ids) EXPECT_EQ(all.count(attr), 1u) << name << " " << nameOf(attr);
+    }
+
+    Names themes;
+    for (const auto& [name, goldenTheme] : golden.at("themes").items()) {
+      themes.insert(name);
+      const auto expected = kLibraryThemes.find(name);
+      ASSERT_NE(expected, kLibraryThemes.end()) << name;
+      Theme theme(resources);
+      EXPECT_TRUE(theme.applyStyle(idOf(package + ":style/" + name), true)) << name;
+      comparison.theme(condition + ", " + name);
+      const std::string where = condition + ", " + name + ":";
+      EXPECT_EQ(namesOf(goldenTheme.at("views")), kLibraryViews) << name;
+      for (const auto& [view, values] : goldenTheme.at("views").items()) {
+        AttributeSet set;
+        if (view == "layout") {
+          const ResId layout = idOf(package + ":layout/golden_button");
+          set = attributeSet(xmlRoot(resources, layout), layout);
+          EXPECT_FALSE(set.attributes.empty());
+        }
+        compareView(comparison, where + " " + view, values, styleables, theme,
+                    view == "layout" ? &set : nullptr, DisplayMetrics());
+      }
+      EXPECT_EQ(goldenTheme.contains("attributes"), expected->second) << name;
+      if (expected->second) {
+        compareAttributes(comparison, where, goldenTheme.at("attributes"), theme, package);
+      }
+    }
+    EXPECT_EQ(themes.size(), kLibraryThemes.size());
+  }
+  EXPECT_EQ(files.size(), conditions.size());
+  EXPECT_GT(comparison.values(), 10000u);
 }
 
 }  // namespace

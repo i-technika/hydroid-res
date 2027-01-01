@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resource-only app that uses AppCompat and Material Components, so that the instrumentation test
+     can dump what Android makes of their themes once the plugin has merged their resources into the
+     app's (#470). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="@string/app_name" android:theme="@style/Theme.Golden.Material3" />
+</manifest>

@@ -25,6 +25,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
 | `golden/spans/` | An app of texts with tags in them, and `data/`, the spans Android made of them |
 | `golden/trees/` | A fourth app, of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
+| `golden/libraries/` | A fifth app, with AppCompat and Material Components: the list of the libraries whose `res/` it has, `table.tsv`, `trees.tsv` and `styleables.txt`, what its APK has, and `data/`, what Android gave their views ([AppCompat and Material Components](#appcompat-and-material-components)) |
 | `golden/table/res/` | A `res/` folder with every kind of value and file, for the table tests |
 | `golden/aapt2/` | What the SDK's aapt2 makes of literal values, resource folder names, strings and whole `res/` folders |
 | `golden/aosp/` | The folder names of AOSP's framework `res/`, which must all parse |
@@ -265,7 +266,8 @@ A `res/` folder that names resources of the framework (`@android:`, `?android:`)
 the `framework.hrt` of `hydroid-res-<version>-framework.zip`, unpacked: give the command
 `--framework <folder>/framework.hrt`, and add that file to its `DEPENDS`. The app loads
 `framework.hrt` before `app.hrt` when it runs, so it ships it too, and `files/` where it opens the
-images, fonts or raw files of the framework.
+images, fonts or raw files of the framework. The `res/` folders of AppCompat and other libraries are
+each given with `--library` ([Android libraries](#android-libraries)).
 
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
 which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
@@ -693,6 +695,35 @@ another dump can have the later value in other places.
 python scripts/golden/pull_golden.py --app trees
 ```
 
+### AppCompat and Material Components
+
+`golden/libraries` is an app that uses the two, at exact versions, and has some resources of its own
+in place of theirs. None of their files is in this repository: `libraries.txt` names each library
+whose `res/` the app has, in the order they are merged, with its SHA-256, and CMake downloads them
+from Google's Maven repository for the tests, unless `HYDROID_RES_USE_SYSTEM_DEPS` is on, which
+downloads nothing and skips the four tests. hydroid merges them as the plugin does
+([Android libraries](#android-libraries)), and
+
+- `Aapt2Table.AppWithLibrariesDumpsLikeItsApk` compares all of the package with `table.tsv`, what
+  `aapt2 dump resources` prints of the APK that the plugin (9.5.1) builds, with a hash for the values
+  of each resource. hydroid keeps what the app's minSdk, 24, makes of no use, as `anim/` beside
+  `anim-v21/`, and aapt2 link does not, so the test leaves that out first;
+- `XmlTree.LibrariesLikeTheirApk` compares each XML file of that APK with `trees.tsv`, a hash of what
+  `aapt2 dump xmltree` prints of it, but for the line numbers;
+- `Constants.OfAnAppWithLibraries` compares the styleables with `styleables.txt`, those in the
+  `R.txt` of that app, as no dump has them;
+- `GoldenStyle.GivesWhatAndroidGaveWithLibraries` compares the attributes of buttons and texts under
+  eight themes of the two, and all that four of these give, with `data/*.json`, which the app's own
+  `StyleDumpTest` dumps under three conditions.
+
+The app is built with the same aapt2 flags as `golden/aapt2` ([What aapt2 makes](#what-aapt2-makes)).
+To raise a version, change `golden/libraries/build.gradle.kts`, and run
+
+```sh
+python scripts/golden/gen_libraries.py                # libraries.txt, table.tsv, trees.tsv, styleables.txt
+python scripts/golden/pull_golden.py --app libraries  # data/
+```
+
 ### Texts with tags
 
 `golden/spans` is an app of texts with tags in them: of each that Android knows, with nothing in
@@ -804,8 +835,9 @@ used from there, so nothing may write to it while a table has it; to replace it,
 renamed to it, as `hydroid-rc` does. In C it is `hydroid_res_table_add_hrt`. A string too large for
 an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it, not the load.
 
-- **A file for each package.** It has the package's name and id, and what `--min-sdk` and
-  `--feature-flags` made of it, so none of these is given again.
+- **A file for each package.** It has the package's name and id, what `--min-sdk` and
+  `--feature-flags` made of it, and the [libraries](#android-libraries) of `--library`, so none of
+  these is given again.
 - **An app, a library or the framework.** The id of a package is `7f`, an app's, unless
   `--package-id` gives another, from `0x7f` to `0xff`; the framework, `android`, has its own. `-I`
   gives a package whose resources the folder may name, once for each. The two are named as in aapt2:
@@ -834,8 +866,9 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
   file, as trees.
 - **What it is made from stays as it is.** `compile` fails, before it writes anything, where `-o`, a
   file of [constants](#resource-constants) or `--files` would write into the `res/` folder or one
-  that `--framework` or `-I` gives, or replace a `.hrt` file that one of them gives, or where one of
-  them is a file that `--files` copies. A path that starts with `-` is given as `./-name`.
+  that `--framework`, `-I` or `--library` gives, or replace a `.hrt` file that one of them gives, or
+  where one of them is a file that `--files` copies. A path that starts with `-` is given as
+  `./-name`.
 - **Several runs may write the same file at once**: it is then that of one of them, whole. One that
   is killed can leave a file `hydroid-rc-*.tmp` beside what it was writing, in the folder of
   `--files` too. That file can be deleted.
@@ -882,6 +915,55 @@ compiled with, it loads as without the option.
                            v->package->files[v->value.index()].path;
   ```
 
+## Android libraries
+
+The views of AppCompat and Material Components need the resources of those libraries: their themes,
+styles and attributes. Android has no package for a library. The Android Gradle plugin merges the
+`res/` of each into that of the app, and so does hydroid-res, as it reads them:
+
+```cpp
+hydroid::res::LoadOptions options;
+options.libraries = {"material/res", "appcompat/res", "core/res"};
+table.addPackage("app/src/main/res", "com.example", hydroid::res::kAppPackageId, options, &errors);
+```
+
+```sh
+hydroid-rc compile app/src/main/res -o app.hrt --framework framework.hrt \
+  --library material/res --library appcompat/res --library core/res com.example
+```
+
+All is then `com.example`, which finds `style/Theme.Material3.DayNight` and the styleable
+`MaterialButton` as its own, and the one `.hrt` file has all of it, and so has the one `R` of its
+[constants](#resource-constants): `R::style::Theme_Material3_DayNight`. `constants`, `dump`, `pick`
+and `xmltree` take `--library` too.
+
+- **Folders, not `.aar` files.** A library is given as its `res/` folder. An `.aar` file is a zip
+  archive with that folder in it, which CMake unpacks:
+
+  ```cmake
+  file(DOWNLOAD
+    https://dl.google.com/android/maven2/androidx/appcompat/appcompat/1.8.0/appcompat-1.8.0.aar
+    ${CMAKE_CURRENT_BINARY_DIR}/appcompat.aar
+    EXPECTED_HASH SHA256=773f79306eb0ca2447af8752e923ce6269e201e7fe6b275cc76e2998ee87e838)
+  file(ARCHIVE_EXTRACT INPUT ${CMAKE_CURRENT_BINARY_DIR}/appcompat.aar
+    DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/appcompat PATTERNS "res/*")
+  ```
+
+  The libraries a library uses are to be given too: `golden/libraries/libraries.txt` has all that
+  Material Components 1.14.0 and AppCompat 1.8.0 need. hydroid-res ships none of them; the two are
+  under Apache 2.0.
+- **The first counts.** What the app has is taken over what any library has, and what a library has
+  over that of those after it. To have what an app built by the plugin has, give them in the order of
+  its runtime classpath, which the `printLibraries` task of `golden/libraries/build.gradle.kts`
+  prints for that app.
+- **A resource is taken whole**, for each configuration: a style is not merged with that of the same
+  name. Only a `<declare-styleable>` in `values/` has the attributes of every folder.
+  `LoadOptions::libraries` has the finer rules, which are those of the plugin 9.5.1.
+- **An error names the file** by the folder it was given as, and so its library. A folder given
+  twice is an error.
+- **The C API has no option for libraries.** An app that uses it, from C, Swift or C#, reads the
+  `.hrt` file that `hydroid-rc compile --library` makes.
+
 ## Resource constants
 
 Code names a resource by its id. `hydroid-rc` writes the ids of a package as constants, as Android's
@@ -899,7 +981,9 @@ hydroid-rc constants framework.hrt --r-cpp android_R.h --r-namespace android
 | C# | `R.String.title` | `R.Styleable.MyView`, `R.Styleable.MyView_android_text` |
 
 `compile` writes the files with the `.hrt` file, and `constants` alone, of a `res/` folder or of a
-`.hrt` file that is there already, as that of the framework or of a library. Both take:
+`.hrt` file that is there already, as that of the framework or of a package the app names with `-I`.
+An app with [Android libraries](#android-libraries) has one `R`, of its own resources and theirs:
+`constants` of its folder takes the same `--library` options as `compile`. Both take:
 
 - `--r-swift <file>`, `--r-cpp <file>` and `--r-csharp <file>`, the files to write. One that has the
   constants already is not written again and keeps its time, so that a build compiles no more than
