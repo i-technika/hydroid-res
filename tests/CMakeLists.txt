@@ -13,6 +13,7 @@ add_executable(hydroid-res-tests
   ConstantsTest.cpp
   FontFamilyTest.cpp
   GoldenComplexTest.cpp
+  GoldenFontScaleTest.cpp
   GoldenLocaleConfigTest.cpp
   GoldenMatchTest.cpp
   GoldenNoLocaleTest.cpp
@@ -60,6 +61,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_FRAMEWORK_RES_DIR="${PROJECT_SOURCE_DIR}/framework/res"
   HYDROID_GOLDEN_APP_GRADLE="${PROJECT_SOURCE_DIR}/golden/app/build.gradle.kts"
   HYDROID_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/golden/data"
+  HYDROID_GOLDEN_FONTSCALE_DIR="${PROJECT_SOURCE_DIR}/golden/fontscale/data"
   HYDROID_GOLDEN_LOCALECONFIG_DIR="${PROJECT_SOURCE_DIR}/golden/localeconfig/data"
   HYDROID_GOLDEN_LOCALECONFIG_GRADLE="${PROJECT_SOURCE_DIR}/golden/localeconfig/build.gradle.kts"
   HYDROID_GOLDEN_NOLOCALE_DIR="${PROJECT_SOURCE_DIR}/golden/nolocale/data"
