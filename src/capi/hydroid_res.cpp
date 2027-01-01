@@ -46,7 +46,7 @@ struct TypedArrayAccess {
 
 struct hydroid_res_table {
   res::ResourceTable table;
-  std::string error;  // what the last addTo has to tell, even of a folder that loaded
+  std::string error;  // what the last change has to tell, even of a folder that loaded
 };
 
 struct hydroid_res_resources {
@@ -625,8 +625,8 @@ int loadFrom(std::string& error, const char* what, const char* from, F&& load) {
   });
 }
 
-// The same into `table`, whose error it is. Every text of a table is made here, so that LastRead is
-// of none that was before.
+// The same into `table`, whose error it is, to add to what is there or to replace some of it. Every
+// text of a table is made here, so that LastRead is of none that was before.
 template <typename F>
 int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
   const int added = loadFrom(table->error, what, from, std::forward<F>(add));
@@ -729,7 +729,48 @@ int hydroid_res_table_add_hrt(hydroid_res_table* table, const char* file) {
                });
 }
 
+int hydroid_res_table_add_hrt_relinked(hydroid_res_table* table, const char* file) {
+  return addTo(table, ".hrt file", file,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 res::HrtOptions options;
+                 options.relink = true;
+                 return table->table.addHrt(path, options, errors);
+               });
+}
+
 const char* hydroid_res_table_error(const hydroid_res_table* table) { return table->error.c_str(); }
+
+int hydroid_res_table_remove_package(hydroid_res_table* table, const char* name) {
+  const int removed = loadTelling(table->error, [&](std::vector<res::Diagnostic>* errors) {
+    return table->table.removePackage(name, errors);
+  });
+  tableChanges++;
+  return removed;
+}
+
+int hydroid_res_table_replace_hrt(hydroid_res_table* table, const char* file) {
+  return addTo(table, ".hrt file", file,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 return table->table.replaceHrt(path, errors);
+               });
+}
+
+int hydroid_res_table_replace_hrt_relinked(hydroid_res_table* table, const char* file) {
+  return addTo(table, ".hrt file", file,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 res::HrtOptions options;
+                 options.relink = true;
+                 return table->table.replaceHrt(path, options, errors);
+               });
+}
+
+hydroid_res_table* hydroid_res_table_copy(const hydroid_res_table* table) {
+  try {
+    return new hydroid_res_table{table->table, {}};
+  } catch (...) {
+    return nullptr;
+  }
+}
 
 uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name,
                                 const char* default_package) {

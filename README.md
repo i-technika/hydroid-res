@@ -14,7 +14,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
-| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either |
+| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either; `needs` lists what a `.hrt` file names of other packages ([A screen that an app downloads](#a-screen-that-an-app-downloads)) |
 | `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/`, `swift/` and `xcode/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); and `constants/`, programs that use the constants of `hydroid-rc` |
 | `scripts/package/` | Makes the packages of a release |
 | `scripts/xcode/` | What compiles `res/` in a build of Xcode ([In Xcode](#in-xcode)) |
@@ -26,6 +26,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
 | `golden/spans/` | An app of texts with tags in them, and `data/`, the spans Android made of them |
 | `golden/trees/` | A fourth app, of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
+| `golden/libraries/` | A fifth app, with AppCompat and Material Components: the list of the libraries whose `res/` it has, `table.tsv`, `trees.tsv` and `styleables.txt`, what its APK has, and `data/`, what Android gave their views ([AppCompat and Material Components](#appcompat-and-material-components)) |
 | `golden/table/res/` | A `res/` folder with every kind of value and file, for the table tests |
 | `golden/aapt2/` | What the SDK's aapt2 makes of literal values, resource folder names, strings and whole `res/` folders |
 | `golden/aosp/` | The folder names of AOSP's framework `res/`, which must all parse |
@@ -267,7 +268,8 @@ A `res/` folder that names resources of the framework (`@android:`, `?android:`)
 the `framework.hrt` of `hydroid-res-<version>-framework.zip`, unpacked: give the command
 `--framework <folder>/framework.hrt`, and add that file to its `DEPENDS`. The app loads
 `framework.hrt` before `app.hrt` when it runs, so it ships it too, and `files/` where it opens the
-images, fonts or raw files of the framework.
+images, fonts or raw files of the framework. The `res/` folders of AppCompat and other libraries are
+each given with `--library` ([Android libraries](#android-libraries)).
 
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
 which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
@@ -457,7 +459,7 @@ resources. It has these, and any other is an error:
 | `package` | The name of the package. It has to be there |
 | `res` | The `res/` folder, `res` without this |
 | `framework` | `true` compiles with the framework of this version of hydroid-res, which `@android:` and `?android:` need, and puts that into the app as well, so that the two are always of one version. That is 22 MB, and some 7 MB of a download. It is `false` without this |
-| `arguments` | More options of `hydroid-rc compile`, as `["--min-sdk", "24", "--r-namespace", "app"]`, but for those that the plugin gives: `-o`, `--files`, `--framework` and the files of constants |
+| `arguments` | More options of `hydroid-rc compile`, as `["--min-sdk", "24", "--r-namespace", "app"]`, and the `--library` of each of the [Android libraries](#android-libraries) of the app, but for those that the plugin gives: `-o`, `--files`, `--framework` and the files of constants |
 
 Each path in it, in `arguments` that after `-I` and `--library` too, is from the folder that
 `hydroid-res.json` is in. All of these folders are looked at for changes.
@@ -842,6 +844,35 @@ another dump can have the later value in other places.
 python scripts/golden/pull_golden.py --app trees
 ```
 
+### AppCompat and Material Components
+
+`golden/libraries` is an app that uses the two, at exact versions, and has some resources of its own
+in place of theirs. None of their files is in this repository: `libraries.txt` names each library
+whose `res/` the app has, in the order they are merged, with its SHA-256, and CMake downloads them
+from Google's Maven repository for the tests, unless `HYDROID_RES_USE_SYSTEM_DEPS` is on, which
+downloads nothing and skips the four tests. hydroid merges them as the plugin does
+([Android libraries](#android-libraries)), and
+
+- `Aapt2Table.AppWithLibrariesDumpsLikeItsApk` compares all of the package with `table.tsv`, what
+  `aapt2 dump resources` prints of the APK that the plugin (9.5.1) builds, with a hash for the values
+  of each resource. hydroid keeps what the app's minSdk, 24, makes of no use, as `anim/` beside
+  `anim-v21/`, and aapt2 link does not, so the test leaves that out first;
+- `XmlTree.LibrariesLikeTheirApk` compares each XML file of that APK with `trees.tsv`, a hash of what
+  `aapt2 dump xmltree` prints of it, but for the line numbers;
+- `Constants.OfAnAppWithLibraries` compares the styleables with `styleables.txt`, those in the
+  `R.txt` of that app, as no dump has them;
+- `GoldenStyle.GivesWhatAndroidGaveWithLibraries` compares the attributes of buttons and texts under
+  eight themes of the two, and all that four of these give, with `data/*.json`, which the app's own
+  `StyleDumpTest` dumps under three conditions.
+
+The app is built with the same aapt2 flags as `golden/aapt2` ([What aapt2 makes](#what-aapt2-makes)).
+To raise a version, change `golden/libraries/build.gradle.kts`, and run
+
+```sh
+python scripts/golden/gen_libraries.py                # libraries.txt, table.tsv, trees.tsv, styleables.txt
+python scripts/golden/pull_golden.py --app libraries  # data/
+```
+
 ### Texts with tags
 
 `golden/spans` is an app of texts with tags in them: of each that Android knows, with nothing in
@@ -953,8 +984,9 @@ used from there, so nothing may write to it while a table has it; to replace it,
 renamed to it, as `hydroid-rc` does. In C it is `hydroid_res_table_add_hrt`. A string too large for
 an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it, not the load.
 
-- **A file for each package.** It has the package's name and id, and what `--min-sdk` and
-  `--feature-flags` made of it, so none of these is given again.
+- **A file for each package.** It has the package's name and id, what `--min-sdk` and
+  `--feature-flags` made of it, and the [libraries](#android-libraries) of `--library`, so none of
+  these is given again.
 - **An app, a library or the framework.** The id of a package is `7f`, an app's, unless
   `--package-id` gives another, from `0x7f` to `0xff`; the framework, `android`, has its own. `-I`
   gives a package whose resources the folder may name, once for each. The two are named as in aapt2:
@@ -983,8 +1015,9 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
   file, as trees.
 - **What it is made from stays as it is.** `compile` fails, before it writes anything, where `-o`, a
   file of [constants](#resource-constants) or `--files` would write into the `res/` folder or one
-  that `--framework` or `-I` gives, or replace a `.hrt` file that one of them gives, or where one of
-  them is a file that `--files` copies. A path that starts with `-` is given as `./-name`.
+  that `--framework`, `-I` or `--library` gives, or replace a `.hrt` file that one of them gives, or
+  where one of them is a file that `--files` copies. A path that starts with `-` is given as
+  `./-name`.
 - **Several runs may write the same file at once**: it is then that of one of them, whole. One that
   is killed can leave a file `hydroid-rc-*.tmp` beside what it was writing, in the folder of
   `--files` too. That file can be deleted.
@@ -1006,7 +1039,8 @@ if (!table.addHrt("home.hrt", options, &errors)) {
 ```
 
 The package is then what compiling the screen again with that app would make. With the app it was
-compiled with, it loads as without the option.
+compiled with, it loads as without the option. In C it is `hydroid_res_table_add_hrt_relinked`, and
+`hydroid_res_table_error` has each thing that does not fit, as `errors` does.
 
 - **What must still be there**: every resource of the app and of the framework that the screen
   names, of the same type. An `<attr>` must take the same formats, and an `<enum>` or `<flag>` that
@@ -1031,6 +1065,156 @@ compiled with, it loads as without the option.
                            v->package->files[v->value.index()].path;
   ```
 
+`hydroid-rc needs` lists what a file names of other packages. It reads that file alone, without the
+app or the framework, so the list can be checked against a version of the app before the screen is
+given to it:
+
+```sh
+$ hydroid-rc needs home.hrt
+android:attr/text PUBLIC type=string
+com.example:attr/mode type=string|enum
+  compact=1
+  "large"
+com.example:string/title
+```
+
+Each line is a resource, by the name that `table.find` takes. `PUBLIC` says that it was public as
+the file was compiled; one without it is found too. `type=` has the formats that an `<attr>` took,
+and under it are the enums and flags that the screen uses, with their values. A line in quotes is a
+text that the screen gives an `<attr>` that has enums or flags too, written as a string of JSON: the
+app must have no enum or flag of that name, nor, for flags, of every name in a text as `a|b`. Spaces
+around a name do not count. A file whose XML files name something in `android`, and that was compiled
+without it, does not say what: that is a warning. One of a later version that this one cannot link
+again is an error, as there may be more that it names.
+
+### Replacing a package while the app runs
+
+`ResourceTable::replaceHrt` puts the package of a new `.hrt` file in the place of the one of the same
+name, as when a screen is downloaded again, and `removePackage` takes one out:
+
+```cpp
+if (!table.replaceHrt("home-2.hrt", options, &errors)) { /* the table is as it was */ }
+if (!table.removePackage("com.example.home", &errors)) { /* so is it here */ }
+```
+
+The table is then what it would be if it had been made so from the start, and the next call of each
+`Resources` and `Theme` of it gives the new values. The memory of the old package, and its file, are
+let go once no table has it.
+
+- **Packages that name resources of the one that is replaced**, as screens do of the app, are linked
+  again with the new one, by name, as with `HrtOptions::relink`, whether they came from a `.hrt` file
+  or from a folder. Where a name is not there any more, or means another thing, nothing is replaced,
+  and `errors` says which package names it. A package that others name resources of is not taken out:
+  take those out first.
+- **Ids may change**, also in the packages that are linked again, where the new package has another
+  package id. Find them again by name. A `Theme` keeps the ids of its styles, so `clear()` it and
+  apply the styles again. [Constants](#resource-constants) are good with the package they were made
+  with alone.
+- **What was read from the table before is not to be used any more**: strings, `XmlNode`,
+  `TypedArray`, `FontFamily`, `Candidate`, `ResolvedValue`. It goes with the package, unless a copy of
+  the table still has that. A `Config` and a color stay.
+- **Read a `ColorStateList` and an `AttributeSet` again too.** They keep their memory, but have ids
+  in them: the states of each color, and the attributes, the `style` and the `source` of an element.
+  With the ids of now they give a wrong color or value, and no error.
+- **An app with a `LocaleConfig`** calls `setConfiguration` again. As on Android, a table that
+  changed is read in one language until then, without the `LocaleConfig` that the `Resources` was
+  given. If the new file has another one, give it that first.
+- **Save the new file under another name**, and delete the old one after. Windows may refuse to put
+  one in the place of a file that is mapped, and nothing may write to that on any system.
+
+A table may not change while another thread reads it. An app that reads on several threads changes a
+copy, which shares the packages and so costs little, and puts it in the place of the old one at once:
+
+```cpp
+struct Loaded {
+  explicit Loaded(hydroid::res::ResourceTable t)
+      : table(std::move(t)), resources(table), theme(resources) {}
+  const hydroid::res::ResourceTable table;
+  hydroid::res::Resources resources;  // of `table`, so it goes before it
+  hydroid::res::Theme theme;          // of `resources`, so it goes before that
+};
+std::shared_ptr<Loaded> current;  // read and replaced under a mutex
+
+hydroid::res::ResourceTable next = current->table;
+if (next.replaceHrt("home-2.hrt", options, &errors)) {
+  auto loaded = std::make_shared<Loaded>(std::move(next));
+  const hydroid::res::ResourceTable& table = loaded->table;
+  hydroid::res::Resources& resources = loaded->resources;
+  resources.setConfiguration(device, locales);
+  // The LocaleConfig, if the app has one, which the next setConfiguration takes in.
+  if (const auto id = table.find("com.example:xml/locales_config")) {
+    if (const auto languages = hydroid::res::getLocaleConfig(resources, *id, &errors)) {
+      resources.setLocaleConfig(*languages);
+      resources.setConfiguration(device, locales);
+    }
+  }
+  // The styles, by the ids they have now.
+  if (const auto id = table.find("com.example:style/Theme.App")) {
+    loaded->theme.applyStyle(*id, true);
+  }
+  // Under the mutex: current = loaded;
+}
+```
+
+A thread takes a copy of `current` for as long as it reads, a frame for example, and all it read is
+good until then. The old table goes with the last of those copies, and its `Resources` and each
+`Theme` of that go with it: a `Theme` is of the `Resources` it was made with, so one that is kept
+would go on with the old values, and then read memory that is gone. `generation()` tells the two
+apart: no two `Resources` have the same. The ids of the new table are others here too, so what the
+list above says of them, and of what has them in it, is so for the copy.
+
+In C these are `hydroid_res_table_replace_hrt`, `hydroid_res_table_replace_hrt_relinked`, which is
+as with `relink`, `hydroid_res_table_remove_package` and `hydroid_res_table_copy`.
+
+## Android libraries
+
+The views of AppCompat and Material Components need the resources of those libraries: their themes,
+styles and attributes. Android has no package for a library. The Android Gradle plugin merges the
+`res/` of each into that of the app, and so does hydroid-res, as it reads them:
+
+```cpp
+hydroid::res::LoadOptions options;
+options.libraries = {"material/res", "appcompat/res", "core/res"};
+table.addPackage("app/src/main/res", "com.example", hydroid::res::kAppPackageId, options, &errors);
+```
+
+```sh
+hydroid-rc compile app/src/main/res -o app.hrt --framework framework.hrt \
+  --library material/res --library appcompat/res --library core/res com.example
+```
+
+All is then `com.example`, which finds `style/Theme.Material3.DayNight` and the styleable
+`MaterialButton` as its own, and the one `.hrt` file has all of it, and so has the one `R` of its
+[constants](#resource-constants): `R::style::Theme_Material3_DayNight`. `constants`, `dump`, `pick`
+and `xmltree` take `--library` too.
+
+- **Folders, not `.aar` files.** A library is given as its `res/` folder. An `.aar` file is a zip
+  archive with that folder in it, which CMake unpacks:
+
+  ```cmake
+  file(DOWNLOAD
+    https://dl.google.com/android/maven2/androidx/appcompat/appcompat/1.8.0/appcompat-1.8.0.aar
+    ${CMAKE_CURRENT_BINARY_DIR}/appcompat.aar
+    EXPECTED_HASH SHA256=773f79306eb0ca2447af8752e923ce6269e201e7fe6b275cc76e2998ee87e838)
+  file(ARCHIVE_EXTRACT INPUT ${CMAKE_CURRENT_BINARY_DIR}/appcompat.aar
+    DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/appcompat PATTERNS "res/*")
+  ```
+
+  The libraries a library uses are to be given too: `golden/libraries/libraries.txt` has all that
+  Material Components 1.14.0 and AppCompat 1.8.0 need. hydroid-res ships none of them; the two are
+  under Apache 2.0.
+- **The first counts.** What the app has is taken over what any library has, and what a library has
+  over that of those after it. To have what an app built by the plugin has, give them in the order of
+  its runtime classpath, which the `printLibraries` task of `golden/libraries/build.gradle.kts`
+  prints for that app.
+- **A resource is taken whole**, for each configuration: a style is not merged with that of the same
+  name. Only a `<declare-styleable>` in `values/` has the attributes of every folder.
+  `LoadOptions::libraries` has the finer rules, which are those of the plugin 9.5.1.
+- **An error names the file** by the folder it was given as, and so its library. A folder given
+  twice is an error.
+- **The C API has no option for libraries.** An app that uses it, from C, Swift or C#, reads the
+  `.hrt` file that `hydroid-rc compile --library` makes.
+
 ## Resource constants
 
 Code names a resource by its id. `hydroid-rc` writes the ids of a package as constants, as Android's
@@ -1048,7 +1232,9 @@ hydroid-rc constants framework.hrt --r-cpp android_R.h --r-namespace android
 | C# | `R.String.title` | `R.Styleable.MyView`, `R.Styleable.MyView_android_text` |
 
 `compile` writes the files with the `.hrt` file, and `constants` alone, of a `res/` folder or of a
-`.hrt` file that is there already, as that of the framework or of a library. Both take:
+`.hrt` file that is there already, as that of the framework or of a package the app names with `-I`.
+An app with [Android libraries](#android-libraries) has one `R`, of its own resources and theirs:
+`constants` of its folder takes the same `--library` options as `compile`. Both take:
 
 - `--r-swift <file>`, `--r-cpp <file>` and `--r-csharp <file>`, the files to write. One that has the
   constants already is not written again and keeps its time, so that a build compiles no more than
@@ -1059,9 +1245,11 @@ hydroid-rc constants framework.hrt --r-cpp android_R.h --r-namespace android
 - `--r-public`, for an `R` that other modules see too, in Swift and C#. It is `internal` without.
 
 **The constants are good with the `.hrt` file that was made with them, and with no other.** The ids
-change as resources come and go, so both are made again together. What an app downloads as it runs,
-as a screen or its JavaScript, was compiled apart from its code: such resources are found by their
-names, with `hydroid_res_table_find` or `ResourceTable::find`, and never by a constant.
+change as resources come and go, so both are made again together. Nor are they good with that file
+where it is [linked again](#a-screen-that-an-app-downloads) as it loads: its package may get another
+id, and its styleables get the ids of the app that is there. What an app downloads as it runs, as a
+screen or its JavaScript, was compiled apart from its code: such resources are found by their names,
+with `hydroid_res_table_find` or `ResourceTable::find`, and never by a constant.
 
 **A styleable** is the ids of its attributes in the order of the ids, as in Android and in aapt2's
 `R.txt`. It goes into `obtainStyledAttributes` as it is, and the values are read by their places:

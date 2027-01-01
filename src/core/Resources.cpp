@@ -265,6 +265,13 @@ uint64_t nextSerial() noexcept {
   return ++last;
 }
 
+// Resources::generation as what is picked changes, in any of the Resources: one that no other has,
+// until 2^32 of them have gone by.
+uint32_t nextGeneration() noexcept {
+  static std::atomic<uint32_t> last{0};
+  return ++last;
+}
+
 bool isReference(const Value& value) { return value.kind() == ValueKind::Reference; }
 
 // `own` merged with `parent` as AssetManager2::GetBag merges the items of a style with those of its
@@ -358,7 +365,7 @@ struct Resources::Impl {
     matchConfigs.swap(spareMatchConfigs);
     tableRevision = revision;
     clearCaches();
-    generation++;
+    generation = nextGeneration();
   }
 
   // ResourcesImpl.updateConfiguration, for the locales `of` given and the LocaleConfig `app`, with
@@ -603,7 +610,7 @@ struct Resources::Impl {
   std::vector<Config> spareConfigs;       // as prepare() made them, or those before `configs`
   std::vector<Config> spareMatchConfigs;  // as prepare() made them, or those before
                                           // `matchConfigs`
-  uint32_t generation = 0;
+  uint32_t generation = nextGeneration();
   std::unordered_map<ResId, const Candidate*> cache;  // of `configs`, in the table as it is
   // As `cache`, of `configs` with another density, by the density.
   std::unordered_map<uint16_t, std::unordered_map<ResId, const Candidate*>> densityCaches;

@@ -11,6 +11,10 @@ final class ExampleTests: XCTestCase {
     XCTAssertEqual(resources.string(R.string.hello), "Hello")
   }
 
+  func testReadsAStringOfALibrary() {
+    XCTAssertEqual(resources.string(R.string.library), "A string of a library")
+  }
+
   // Which are references to those of the framework, so framework.hrt is in the app, and is the one
   // that app.hrt was compiled with.
   func testReadsTheValuesOfTheFramework() {

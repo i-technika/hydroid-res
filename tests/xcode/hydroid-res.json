@@ -1,4 +1,5 @@
 {
   "package": "com.example.app",
-  "framework": true
+  "framework": true,
+  "arguments": ["--library", "library/res"]
 }

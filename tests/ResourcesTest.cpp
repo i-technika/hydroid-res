@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -101,7 +102,6 @@ TEST(Resources, DefaultConfigurationTakesTheDefaultValues) {
   const Resources resources(table);
   EXPECT_EQ(resources.configuration().sdkVersion, kEmulatedSdkVersion);
   EXPECT_EQ(resources.configuration().minorVersion, kEmulatedMinorVersion);
-  EXPECT_EQ(resources.generation(), 0u);
   // Of the default and v21, which both match, the higher version.
   EXPECT_EQ(where(resources, table), "v21");
 }
@@ -346,8 +346,10 @@ TEST(Resources, GivesTheGenerationOfACandidateAsTheConfigurationChanges) {
   Resources resources(table);
   const ResId id = *table.find("com.example", ResType::String, "where");
 
-  // Each setConfiguration changes the configuration, so the generations of night are the odd
-  // ones, and those of the default configuration and of notnight the even ones.
+  // Each setConfiguration changes the configuration, and no other Resources takes a generation in
+  // between, so those of night are an odd number after the first, and those of the default
+  // configuration and of notnight an even one.
+  const uint32_t first = resources.generation();
   const Config night = dev("night");
   const Config notnight = dev("notnight");
   // The configuration is set, from when all the readers are up, until they have read a good many
@@ -374,7 +376,7 @@ TEST(Resources, GivesTheGenerationOfACandidateAsTheConfigurationChanges) {
         uint32_t generation = 0;
         const Candidate* c = resources.candidate(id, &generation);
         const bool ofNight = c != nullptr && toString(c->config) == "night-v8";
-        if (ofNight != (generation % 2 == 1)) wrong++;
+        if (ofNight != ((generation - first) % 2 == 1)) wrong++;
         reads++;
       }
     });
@@ -383,7 +385,27 @@ TEST(Resources, GivesTheGenerationOfACandidateAsTheConfigurationChanges) {
   for (std::thread& reader : readers) reader.join();
   EXPECT_EQ(wrong.load(), 0);
   EXPECT_GE(reads.load(), kReads);
-  EXPECT_EQ(resources.generation(), sets);
+  EXPECT_EQ(resources.generation() - first, sets);
+}
+
+// No two have a generation that is the same, of one table or not, so what is kept by it is of the
+// one it was read from: but one that is moved into another is that one.
+TEST(Resources, HasGenerationsOfItsOwn) {
+  TempDir dir;
+  ResourceTable table;
+  addPackage(table, dir, {"night"});
+  Resources one(table);
+  Resources two(table);
+  const uint32_t ofOne = one.generation();
+  const uint32_t ofTwo = two.generation();
+  EXPECT_NE(ofOne, ofTwo);
+  one.setConfiguration(dev("night"));
+  two.setConfiguration(dev("night"));
+  const uint32_t night = two.generation();
+  const std::set<uint32_t> all = {ofOne, ofTwo, one.generation(), night};
+  EXPECT_EQ(all.size(), 4u);
+  one = std::move(two);
+  EXPECT_EQ(one.generation(), night);
 }
 
 TEST(Resources, SeesAPackageTheTableAdds) {

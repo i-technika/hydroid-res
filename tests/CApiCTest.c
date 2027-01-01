@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
   hydroid_res_config device;
   hydroid_res_value value;
   hydroid_res_table* table;
+  hydroid_res_table* copy;
   hydroid_res_resources* resources;
   hydroid_res_theme* theme;
   hydroid_res_typed_array* array;
@@ -250,6 +251,10 @@ int main(int argc, char** argv) {
                                                  "a.b=true,c.d=false") == 1,
         "add_package_with_flags");
   check(hydroid_res_table_find(table, "@string/config_order", package) != 0, "find with flags");
+  /* No file is there, so this only shows that C can call it. CApiTest.cpp loads one. */
+  check(hydroid_res_table_add_hrt_relinked(table, "no-such-file.hrt") == 0, "add_hrt_relinked");
+  check(strstr(hydroid_res_table_error(table), "no-such-file.hrt: ") != NULL,
+        "why the file is not loaded");
   hydroid_res_table_destroy(table);
 
   table = hydroid_res_table_create();
@@ -262,6 +267,19 @@ int main(int argc, char** argv) {
   options.size = sizeof options;
   check(hydroid_res_table_add_package_with_options(table, argv[1], package, 0x7f, &options) == 1,
         "add_package_with_options");
+
+  /* A copy, which a package is taken out of, and not replaced in by a file that is not there. */
+  copy = hydroid_res_table_copy(table);
+  if (!copy) return 1;
+  check(hydroid_res_table_replace_hrt(copy, "missing.hrt") == 0, "replace_hrt with no file");
+  check(strcmp(hydroid_res_table_error(copy), "") != 0, "why nothing is replaced");
+  check(hydroid_res_table_replace_hrt_relinked(copy, "missing.hrt") == 0,
+        "replace_hrt_relinked with no file");
+  check(hydroid_res_table_remove_package(copy, package) == 1, "remove_package");
+  check(hydroid_res_table_remove_package(copy, package) == 0, "remove_package of none");
+  check(hydroid_res_table_find(copy, "@string/config_order", package) == 0, "find in the copy");
+  check(hydroid_res_table_find(table, "@string/config_order", package) != 0, "find beside it");
+  hydroid_res_table_destroy(copy);
   hydroid_res_table_destroy(table);
   return failures == 0 ? 0 : 1;
 }

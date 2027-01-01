@@ -315,7 +315,6 @@ bool parseRefType(std::string_view name, ResType* type, std::string* otherType) 
 constexpr std::string_view kUnsupported[] = {
     "add-resource",
     "configVarying",
-    "macro",
     "overlayable",
 };
 
@@ -485,6 +484,10 @@ class Parser {
       }
       return true;
     }
+    if (type == "macro") {
+      if (needName()) parseMacro(el, res);
+      return false;  // no resource of the table
+    }
     for (std::string_view unsupported : kUnsupported) {
       if (type == unsupported) {
         error(el, "<" + type + "> is not supported yet");
@@ -530,6 +533,51 @@ class Parser {
     }
     error(el, "unknown resource type '" + type + "'");
     return false;
+  }
+
+  // ParseMacro. aapt2 takes no notice of its android:featureFlag.
+  void parseMacro(pugi::xml_node el, const ParsedResource& res) {
+    if (config_ != Config{}) {
+      error(el,
+            "<macro> tags cannot be declared in configurations other than the default "
+            "configuration'");  // the ' is aapt2's
+      return;
+    }
+    std::optional<Flattened> flat = flatten(el);
+    if (!flat) return;
+    if (!res.product.empty() && res.product != "default") {
+      error(el, "<macro> with a product is not supported yet");
+      return;
+    }
+    const std::string name = "resource 'macro/" + res.name + "'";
+    if (!isValidEntryName(res.name)) {
+      error(el, name + " has invalid entry name '" + res.name + "'");
+      return;
+    }
+    if (std::any_of(out_.macros.begin(), out_.macros.end(), [&](const ParsedMacro& m) {
+          return m.name == res.name && m.source.file == res.source.file;
+        })) {
+      error(el, "duplicate value for " + name + " with config ''");
+      return;
+    }
+    ParsedMacro macro;
+    macro.name = res.name;
+    macro.source = res.source;
+    ParsedItem& contents = macro.contents;
+    contents.source = res.source;
+    if (!flat->styled.spans.empty()) {
+      contents.kind = ParsedItem::Kind::StyledString;
+      contents.text = std::move(flat->styled.text);
+      contents.spans = std::move(flat->styled.spans);
+    } else {
+      // An @+id/ makes no id here, as aapt2 reads the contents only once the ids are made.
+      if (!tryParseItem(el, flat->raw, 0, contents, /*makeId=*/false)) {
+        contents.kind = ParsedItem::Kind::Raw;
+      }
+      contents.text = std::string(trim(flat->raw));
+      macro.string = std::move(flat->styled.text);
+    }
+    out_.macros.push_back(std::move(macro));
   }
 
   // ParseItem, and ParseString for a string.
@@ -613,7 +661,8 @@ class Parser {
 
   // ResourceUtils::TryParseItemForAttribute by format: @null, @empty, a reference, then the
   // literals `formats` allows.
-  bool tryParseItem(pugi::xml_node el, std::string_view raw, uint32_t formats, ParsedItem& item) {
+  bool tryParseItem(pugi::xml_node el, std::string_view raw, uint32_t formats, ParsedItem& item,
+                    bool makeId = true) {
     const std::string_view t = trim(raw);
     if (t == "@null" || t == "@empty") {
       item.literal = t == "@null" ? Value::null() : Value::empty();
@@ -623,13 +672,14 @@ class Parser {
     // The id is in the package as written, not resolved as the reference is, as
     // ResourceParser::ParseXml makes it, which the table builder keeps only in that package
     // (#131).
-    if (ref && ref->create) {
+    if (ref && ref->create && makeId) {
       addId(ref->name.entry, item.source, ref->name.package, ref->name.otherType);
     }
     // @+id/ of a name no id can have is not a reference: <string>@+id/1x</string> is that text.
     if (ref && (!ref->create || isValidEntryName(ref->name.entry))) {
       item.kind = ref->attr ? ParsedItem::Kind::AttrRef : ParsedItem::Kind::Reference;
       item.ref = std::move(ref->name);
+      item.formats = formats;
       resolvePackage(el, item.ref);
       return true;
     }
@@ -1023,7 +1073,7 @@ class Parser {
         attr.children = children_.size() - ids;
         children_.insert(children_.begin() + static_cast<ptrdiff_t>(ids), std::move(attr));
       }
-      styleable.attrs.push_back({std::move(ref), doc_.line(child)});
+      styleable.attrs.push_back({std::move(ref), at(child)});
       return true;
     });
     res.value = std::move(styleable);
