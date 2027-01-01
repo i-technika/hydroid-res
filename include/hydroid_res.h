@@ -17,8 +17,9 @@
  *     hydroid_res_table_error and hydroid_res_locale_config_error may change, and so may an answer
  *     where Android itself changed it: the answers are those of the Android release that
  *     hydroid-res follows, kEmulatedSdkVersion and kEmulatedMinorVersion (hydroid/res/Version.h),
- *     and a later 1.x may follow a later one: 1.0 followed 37.0, and 1.1 follows 37.2. A device
- *     that gives no version, an sdk_version and a minor_version of 0, is of that release too.
+ *     and a later 1.x may follow a later one: 1.0 followed 37.0, and 1.1 and 1.2 follow 37.2. A
+ *     device that gives no version, an sdk_version and a minor_version of 0, is of that release
+ *     too.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
  *     size and may have more of them. What needs more comes as a new function and a new struct.
  *   - an enum may have new values: a value that is none of those here is one of a later 1.x.
@@ -109,10 +110,13 @@ HYDROID_RES_API int hydroid_res_table_add_package_with_flags(
     hydroid_res_table* table, const char* res, const char* name, uint8_t id,
     const char* HYDROID_RES_NULLABLE flags);
 
-/* How a package is loaded, as LoadOptions. Set all of it to 0, as memset does, then `size`, then
- * what is wanted: an option that is 0 is as hydroid_res_table_add_package has it. `size` says which
- * options the program was compiled with, as those of the library it runs with may be more or fewer,
- * and nothing past it is read:
+/* How a package is loaded, as LoadOptions, but for its `libraries`, which have no option here: for
+ * an app with the res/ folders of Android libraries merged into its own, `hydroid-rc compile
+ * --library` makes a .hrt file, which hydroid_res_table_add_hrt loads.
+ *
+ * Set all of it to 0, as memset does, then `size`, then what is wanted: an option that is 0 is as
+ * hydroid_res_table_add_package has it. `size` says which options the program was compiled with, as
+ * those of the library it runs with may be more or fewer, and nothing past it is read:
  *   - An option that is not all within `size` is as 0.
  *   - Within `size`, what is past the options the library knows must be 0. If a byte of it is not,
  *     the load fails, rather than leave out what was asked for.
@@ -210,7 +214,7 @@ HYDROID_RES_API const char* hydroid_res_table_error(const hydroid_res_table* tab
 
 /* Takes out the package `name`, as ResourceTable::removePackage does. 1 if it did; 0 if not, or if
  * memory ran out, and the table holds what it held, with why in hydroid_res_table_error: there is
- * no such package, or others name resources of it, which are to be taken out first. */
+ * no such package, or others name resources of it, which are to be taken out first. New in 1.2. */
 HYDROID_RES_API int hydroid_res_table_remove_package(hydroid_res_table* table, const char* name);
 
 /* Puts the package of the .hrt file at `file` in the place of the one of the same name, as
@@ -229,12 +233,13 @@ HYDROID_RES_API int hydroid_res_table_remove_package(hydroid_res_table* table, c
  * hydroid_res_attribute_set, with its attributes, its `style` and its `source`. A
  * hydroid_res_resources that was given the languages of the app
  * (hydroid_res_resources_set_locale_config) is without them until its next
- * hydroid_res_resources_set_configuration, as after any change of the table. */
+ * hydroid_res_resources_set_configuration, as after any change of the table. New in 1.2. */
 HYDROID_RES_API int hydroid_res_table_replace_hrt(hydroid_res_table* table, const char* file);
 
 /* As hydroid_res_table_replace_hrt, with the file loaded as by hydroid_res_table_add_hrt_relinked:
  * also where it was compiled with other packages than those of the table, each resource of them
- * that it names being found by its name. Where another package has its id, it gets another one. */
+ * that it names being found by its name. Where another package has its id, it gets another one. New
+ * in 1.2. */
 HYDROID_RES_API int hydroid_res_table_replace_hrt_relinked(hydroid_res_table* table,
                                                            const char* file);
 
@@ -257,7 +262,7 @@ HYDROID_RES_API int hydroid_res_table_replace_hrt_data(
  * (hydroid_res_resources_set_locale_config). The ones of before, the themes too, go on with the old
  * values, and are destroyed after the last thread is done with what it read from them: the themes
  * first, then the resources, and then the table. What hydroid_res_table_replace_hrt says of ids is
- * so here too. */
+ * so here too. New in 1.2. */
 HYDROID_RES_API hydroid_res_table* HYDROID_RES_NULLABLE hydroid_res_table_copy(
     const hydroid_res_table* table);
 
@@ -399,6 +404,8 @@ typedef struct hydroid_res_value {
 } hydroid_res_value;
 
 /* ---- The tags of a styled string ----
+ *
+ * All of this is new in 1.2.
  *
  * As StyledString::spans (hydroid/res/ResourceTable.h), of any hydroid_res_value that is a
  * STYLED_STRING, whichever function gave it: that of a resource, a quantity, a theme or a
@@ -614,6 +621,8 @@ HYDROID_RES_API int hydroid_res_resources_quantity_text(const hydroid_res_resour
                                                         uint32_t* HYDROID_RES_NULLABLE generation);
 
 /* ---- The languages of the app ----
+ *
+ * All of this is new in 1.2.
  *
  * As LocaleConfig (hydroid/res/Resources.h): the languages an app says it has, in the file its
  * manifest names by android:localeConfig, res/xml/locales_config.xml, and the one of them that its

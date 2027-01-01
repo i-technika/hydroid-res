@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "AndroidLibraries.h"
 #include "Framework.h"
 #include "HrtFile.h"
 #include "TempDir.h"
@@ -58,8 +59,10 @@ namespace {
 
 using detail::ImageHeader;
 using test::addThroughHrt;
+using test::androidLibraries;
 using test::frameworkTable;
 using test::HrtTable;
+using test::kLibrariesPackage;
 using test::rehash;
 using test::TempDir;
 using test::writeBytes;
@@ -237,6 +240,21 @@ void expectSame(const ResourceTable& direct, const ResourceTable& read,
   }
 }
 
+// A res/ folder of golden/, and how its package is loaded.
+struct GoldenApp {
+  const char* res;
+  const char* name;
+  LoadOptions options = {};
+};
+
+// That with AppCompat and Material Components, if the build fetched them. Here and not in tests of
+// its own, as each would read the framework again, which takes ten times as long as the libraries.
+void addLibrariesTo(std::vector<GoldenApp>& apps) {
+  LoadOptions options = androidLibraries();
+  if (options.libraries.empty()) return;
+  apps.push_back({HYDROID_LIBRARIES_APP_RES_DIR, kLibrariesPackage, std::move(options)});
+}
+
 // The framework, and what each app of golden/ has after it.
 TEST(Hrt, GoldenTablesReadBackTheSame) {
   const HrtTable framework(frameworkTable());
@@ -245,7 +263,7 @@ TEST(Hrt, GoldenTablesReadBackTheSame) {
     SCOPED_TRACE("framework");
     expectSame(frameworkTable(), framework.table, {"ko-rKR-land-night-xhdpi"});
   }
-  const std::pair<const char*, const char*> apps[] = {
+  std::vector<GoldenApp> apps = {
       {HYDROID_TEST_RES_DIR, "com.itechnika.hydroid.golden"},
       {HYDROID_TABLE_RES_DIR, "com.itechnika.hydroid.table"},
       {HYDROID_SPANS_RES_DIR, "com.itechnika.hydroid.spans"},
@@ -253,14 +271,16 @@ TEST(Hrt, GoldenTablesReadBackTheSame) {
       {HYDROID_LOCALECONFIG_RES_DIR, "com.itechnika.hydroid.localeconfig"},
       {HYDROID_NOLOCALE_RES_DIR, "com.itechnika.hydroid.nolocale"},
   };
-  for (const auto& [res, name] : apps) {
+  addLibrariesTo(apps);
+  for (const auto& [res, name, options] : apps) {
     SCOPED_TRACE(name);
     std::vector<Diagnostic> errors;
     ResourceTable direct = frameworkTable();
-    ASSERT_TRUE(direct.addPackage(res, name, kAppPackageId, &errors)) << errorsOf(errors);
+    ASSERT_TRUE(direct.addPackage(res, name, kAppPackageId, options, &errors)) << errorsOf(errors);
     // Compiled with the framework of a .hrt file, it is the same file.
     ResourceTable compiled = framework.table;
-    ASSERT_TRUE(compiled.addPackage(res, name, kAppPackageId, &errors)) << errorsOf(errors);
+    ASSERT_TRUE(compiled.addPackage(res, name, kAppPackageId, options, &errors))
+        << errorsOf(errors);
     EXPECT_TRUE(toHrt(*direct.package(name)) == toHrt(*compiled.package(name)));
 
     const TempDir dir;
@@ -1525,6 +1545,33 @@ std::vector<std::string> unlinked(ResourceTable& table, const std::filesystem::p
 
 using Texts = std::vector<std::string>;
 
+// What is wrong with replacing the package of `file` in `table`, which stays as it was, each
+// package where it was, if anything is. Its bytes do the same.
+Texts unreplaced(ResourceTable& table, const std::filesystem::path& file,
+                 const HrtOptions& options = {}) {
+  const ResourceTable copy = table;
+  std::vector<const Package*> before;
+  for (const Package& p : table.packages()) before.push_back(&p);
+  const uint64_t revision = table.revision();
+  std::vector<Diagnostic> errors;
+  const bool replaced = table.replaceHrt(file, options, &errors);
+  expectTheSameOfBytes(copy, table, file, options, /*replace=*/true, errors);
+  EXPECT_EQ(replaced, errors.empty());
+  EXPECT_EQ(table.packages().size(), before.size());
+  EXPECT_EQ(table.revision() != revision, replaced);
+  if (!replaced) {
+    size_t i = 0;
+    for (const Package& p : table.packages()) EXPECT_EQ(&p, before.at(i++));
+  }
+  Texts out;
+  for (const Diagnostic& d : errors) {
+    EXPECT_EQ(d.file, file);
+    EXPECT_EQ(d.line, 0);
+    out.push_back(d.message);
+  }
+  return out;
+}
+
 // What was compiled with version 1 of an app is, linked again, what version 2 makes of the same
 // folder, to the byte.
 TEST(Hrt, LinkedAgainIsAsCompiledAgain) {
@@ -1643,26 +1690,121 @@ TEST(Hrt, LinkedAgainTakesAnIdThatIsFree) {
             "is already loaded"});
 }
 
+// What each attribute of the app with libraries is in the style Theme.Screen of com.screen.
+std::string themeOf(const ResourceTable& table) {
+  const Resources resources(table);
+  Theme theme(resources);
+  EXPECT_TRUE(theme.applyStyle(*table.find("com.screen:style/Theme.Screen"), true));
+  const Package& app = *table.package(kLibrariesPackage);
+  std::ostringstream out;
+  for (const TypeTable& type : app.types) {
+    if (type.type != ResType::Attr) continue;
+    for (const Entry& entry : type.entries) {
+      const std::optional<ResolvedValue> v = theme.attr(makeResId(app.id, type.id, entry.id));
+      if (!v) continue;
+      out << entry.name << ' ' << table.nameOf(v->id).value_or("") << ' '
+          << describe(*v->package, ResType::Style, v->value) << '\n';
+    }
+  }
+  return out.str();
+}
+
+// A screen that names what is private in the app with libraries, which the table `app` has. Linked
+// again with a version of the app that has a library more, and so other ids, and kept as that
+// version replaces the app, it is as compiled with that version.
+void checkScreenOfLibraries(const ResourceTable& app) {
+  const TempDir dir;
+  dir.write("more/values/v.xml", R"(<resources>
+  <attr name="aaa" format="string"/><color name="aaa">#111</color><dimen name="aaa">1dp</dimen>
+  <string name="aaa">a</string><style name="Aaa"/>
+</resources>)");
+  const std::string package = kLibrariesPackage;
+  const std::string xmlns = " xmlns:app='http://schemas.android.com/apk/prv/res/" + package + "'";
+  dir.write("screen/values/v.xml", "<resources" + xmlns + R"(>
+  <string name="up">@app:string/abc_action_bar_up_description</string>
+  <style name="Theme.Screen" parent="@app:style/Theme.Golden.Material3">
+    <item name="app:colorPrimary">@app:color/mtrl_btn_text_color_selector</item>
+    <item name="app:materialButtonStyle">@style/Button</item>
+  </style>
+  <style name="Button" parent="@app:style/Widget.Material3.Button.OutlinedButton">
+    <item name="app:cornerRadius">5dp</item><item name="app:iconGravity">textEnd</item>
+    <item name="android:textColor">?app:attr/colorError</item>
+  </style>
+  <declare-styleable name="Screen"><attr name="*app:cornerRadius"/><attr name="android:text"/>
+  </declare-styleable>
+  <color name="c">@*)" + package + ":color/golden_primary</color></resources>");
+  dir.write("screen/layout/main.xml",
+            "<com.google.android.material.button.MaterialButton" + xmlns + R"(
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    style="?app:attr/materialButtonOutlinedStyle" android:text="@string/up"
+    android:textColor="?app:attr/colorPrimary" app:cornerRadius="4dp" app:iconGravity="textTop"/>)");
+  const auto addScreen = [&](ResourceTable& table) {
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(table.addPackage(dir.path() / "screen", "com.screen", kScreenId, &errors))
+        << errorsOf(errors);
+  };
+  const auto fileOf = [&](const ResourceTable& table, const std::string& name) {
+    const std::filesystem::path file = dir.path() / (name + ".hrt");
+    writeBytes(file, toHrt(*table.package(name)));
+    return file;
+  };
+  ResourceTable one = app;
+  ASSERT_NO_FATAL_FAILURE(addScreen(one));
+  LoadOptions options = androidLibraries();
+  options.libraries.push_back(dir.path() / "more");
+  ResourceTable read = frameworkTable();
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(
+      read.addPackage(HYDROID_LIBRARIES_APP_RES_DIR, package, kAppPackageId, options, &errors))
+      << errorsOf(errors);
+  ResourceTable two = read;
+  ASSERT_NO_FATAL_FAILURE(addScreen(two));
+  for (const char* name :
+       {":attr/colorPrimary", ":color/mtrl_btn_text_color_selector",
+        ":string/abc_action_bar_up_description", ":style/Widget.Material3.Button.OutlinedButton"}) {
+    const std::optional<ResId> id = two.find(package + name);
+    ASSERT_TRUE(id) << name;
+    EXPECT_NE(one.find(package + name), id) << name;
+    EXPECT_FALSE(two.entry(*id)->isPublic) << name;
+  }
+  const std::string theme = themeOf(two);
+  EXPECT_NE(theme.find("colorPrimary " + package + ":color/mtrl_btn_text_color_selector "),
+            std::string::npos);
+  EXPECT_NE(theme.find("materialButtonStyle com.screen:style/Button "), std::string::npos);
+
+  ASSERT_EQ(unlinked(read, fileOf(one, "com.screen")), Texts());
+  EXPECT_TRUE(toHrt(*read.package("com.screen")) == toHrt(*two.package("com.screen")));
+  EXPECT_TRUE(themeOf(read) == theme);
+
+  ASSERT_EQ(unreplaced(one, fileOf(two, package)), Texts());
+  for (const std::string& name : {package, std::string("com.screen")}) {
+    EXPECT_TRUE(toHrt(*one.package(name)) == toHrt(*two.package(name))) << name;
+  }
+  EXPECT_TRUE(themeOf(one) == theme);
+}
+
 // The large ones of golden/, with an id that is taken.
 TEST(Hrt, GoldenTablesLinkedAgainAreAsCompiledAgain) {
   const TempDir dir;
   std::filesystem::create_directories(dir.path() / "res");
-  const std::pair<const char*, const char*> apps[] = {
+  std::vector<GoldenApp> apps = {
       {HYDROID_TEST_RES_DIR, "com.itechnika.hydroid.golden"},
       {HYDROID_TREES_RES_DIR, "com.itechnika.hydroid.trees"},
   };
-  for (const auto& [res, name] : apps) {
+  addLibrariesTo(apps);
+  for (const auto& [res, name, options] : apps) {
     SCOPED_TRACE(name);
     ResourceTable table = frameworkTable();
-    ASSERT_TRUE(table.addPackage(res, name, kAppPackageId));
+    ASSERT_TRUE(table.addPackage(res, name, kAppPackageId, options));
     const std::filesystem::path file = dir.path() / "golden.hrt";
     writeBytes(file, toHrt(*table.package(name)));
     ResourceTable direct = frameworkTable();
     ASSERT_TRUE(direct.addPackage(dir.path() / "res", "com.other", kAppPackageId));
     ResourceTable read = direct;
-    ASSERT_TRUE(direct.addPackage(res, name, 0x80));
+    ASSERT_TRUE(direct.addPackage(res, name, 0x80, options));
     ASSERT_EQ(unlinked(read, file), Texts());
     EXPECT_TRUE(toHrt(*read.package(name)) == toHrt(*direct.package(name)));
+    if (name == std::string_view(kLibrariesPackage)) checkScreenOfLibraries(table);
   }
 }
 
@@ -2016,34 +2158,7 @@ TEST_P(HrtBytes, NoneBreaksLinkingAgain) {
   EXPECT_GT(read, 0u);
 }
 
-// What is wrong with replacing the package of `file` in `table`, which stays as it was, each
-// package where it was, if anything is. Its bytes do the same.
-Texts unreplaced(ResourceTable& table, const std::filesystem::path& file,
-                 const HrtOptions& options = {}) {
-  const ResourceTable copy = table;
-  std::vector<const Package*> before;
-  for (const Package& p : table.packages()) before.push_back(&p);
-  const uint64_t revision = table.revision();
-  std::vector<Diagnostic> errors;
-  const bool replaced = table.replaceHrt(file, options, &errors);
-  expectTheSameOfBytes(copy, table, file, options, /*replace=*/true, errors);
-  EXPECT_EQ(replaced, errors.empty());
-  EXPECT_EQ(table.packages().size(), before.size());
-  EXPECT_EQ(table.revision() != revision, replaced);
-  if (!replaced) {
-    size_t i = 0;
-    for (const Package& p : table.packages()) EXPECT_EQ(&p, before.at(i++));
-  }
-  Texts out;
-  for (const Diagnostic& d : errors) {
-    EXPECT_EQ(d.file, file);
-    EXPECT_EQ(d.line, 0);
-    out.push_back(d.message);
-  }
-  return out;
-}
-
-// And with removing `name`.
+// What is wrong with removing `name`, as unreplaced says it.
 Texts unremoved(ResourceTable& table, std::string_view name) {
   const size_t packages = table.packages().size();
   const uint64_t revision = table.revision();

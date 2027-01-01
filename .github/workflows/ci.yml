@@ -48,7 +48,7 @@ jobs:
           path: |
             build/debug/_deps/*-src
             build/debug/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install a decimal-comma locale
         if: runner.os == 'Linux'
         run: sudo locale-gen de_DE.UTF-8
@@ -81,7 +81,7 @@ jobs:
           path: |
             build/debug/_deps/*-src
             build/debug/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install a decimal-comma locale
         if: runner.os == 'Linux'
         run: sudo locale-gen de_DE.UTF-8
@@ -140,7 +140,7 @@ jobs:
           path: |
             build/debug/_deps/*-src
             build/debug/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install a decimal-comma locale
         run: sudo locale-gen de_DE.UTF-8
       - name: Configure
@@ -169,7 +169,7 @@ jobs:
           path: |
             build/debug/_deps/*-src
             build/debug/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install Ubuntu's pugixml, expat, GoogleTest and nlohmann/json, which the default build must ignore
         run: |
           sudo apt-get update
@@ -250,7 +250,7 @@ jobs:
           path: |
             build/sanitize/_deps/*-src
             build/sanitize/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install a decimal-comma locale
         run: sudo locale-gen de_DE.UTF-8
       - name: Configure
@@ -325,7 +325,7 @@ jobs:
           path: |
             build/release/_deps/*-src
             build/release/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install a decimal-comma locale
         if: runner.os == 'Linux'
         run: sudo locale-gen de_DE.UTF-8
@@ -356,7 +356,7 @@ jobs:
           path: |
             build/debug/_deps/*-src
             build/debug/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install a decimal-comma locale
         run: |
           command -v locale-gen > /dev/null || { sudo apt-get update && sudo apt-get install -y locales; }
@@ -394,7 +394,7 @@ jobs:
           path: |
             build/tsan/_deps/*-src
             build/tsan/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install a decimal-comma locale
         run: sudo locale-gen de_DE.UTF-8
       - name: Leave ThreadSanitizer the address space it expects
@@ -438,7 +438,7 @@ jobs:
             build/release/_deps/*-subbuild
             build/wasm/_deps/*-src
             build/wasm/_deps/*-subbuild
-          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake', 'golden/libraries/libraries.txt') }}
       - name: Install Emscripten
         run: |
           git init --quiet "$RUNNER_TEMP/emsdk"
