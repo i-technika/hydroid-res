@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "core/Formats.h"
 #include "core/ValuesParser.h"
 #include "core/Whitespace.h"
 #include "core/Xml.h"

@@ -250,6 +250,10 @@ int main(int argc, char** argv) {
                                                  "a.b=true,c.d=false") == 1,
         "add_package_with_flags");
   check(hydroid_res_table_find(table, "@string/config_order", package) != 0, "find with flags");
+  /* No file is there, so this only shows that C can call it. CApiTest.cpp loads one. */
+  check(hydroid_res_table_add_hrt_relinked(table, "no-such-file.hrt") == 0, "add_hrt_relinked");
+  check(strstr(hydroid_res_table_error(table), "no-such-file.hrt: ") != NULL,
+        "why the file is not loaded");
   hydroid_res_table_destroy(table);
 
   table = hydroid_res_table_create();

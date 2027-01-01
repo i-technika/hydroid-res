@@ -657,6 +657,78 @@ TEST(CApi, LoadsWithFeatureFlags) {
   EXPECT_EQ(hydroid_res_table_find(c.table, "com.example:string/s", nullptr), 0u);
 }
 
+// A file that was compiled with another version of the app is linked again by the names in it, and
+// where some of them are not there, the error has a line for each and the table is as it was.
+TEST(CApi, LoadsAHrtFileThatIsLinkedAgain) {
+  TempDir dir;
+  const auto app = [&](const std::string& folder, const std::string& values) {
+    dir.write(folder + "/values/v.xml", "<resources>" + values + "</resources>");
+    return (dir.path() / folder).u8string();
+  };
+  const std::string mode =
+      "<attr name='mode'><enum name='off' value='0'/><enum name='on' value='1'/></attr>";
+  const std::string one = app("one", mode + "<string name='s'>one</string>");
+  const std::string two =
+      app("two", "<attr name='first'/>" + mode + "<string name='a'/><string name='s'>two</string>");
+  const std::string three = app(
+      "three", "<attr name='mode'><enum name='on' value='2'/></attr><color name='s'>#fff</color>");
+  const std::string screen = (dir.path() / "screen.hrt").u8string();
+  {
+    dir.write("screen/values/v.xml",
+              "<resources><string name='title'>@*com.app:string/s</string>"
+              "<style name='S'><item name='*com.app:mode'>on</item></style></resources>");
+    ResourceTable table;
+    ASSERT_TRUE(table.addPackage(dir.path() / "one", "com.app", kAppPackageId));
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(table.addPackage(dir.path() / "screen", "com.screen", 0x80, &errors))
+        << errors.at(0);
+    dir.write("screen.hrt", toHrt(*table.package("com.screen")));
+  }
+
+  // Without that, only the app it was compiled with will do.
+  for (const std::string& with : {one, two}) {
+    SCOPED_TRACE(with);
+    CTable c;
+    ASSERT_EQ(hydroid_res_table_add_package(c.table, with.c_str(), "com.app", 0x7f), 1);
+    EXPECT_EQ(hydroid_res_table_add_hrt(c.table, screen.c_str()), with == one ? 1 : 0);
+  }
+
+  CTable c;
+  ASSERT_EQ(hydroid_res_table_add_package(c.table, two.c_str(), "com.app", 0x7f), 1);
+  ASSERT_EQ(hydroid_res_table_add_hrt_relinked(c.table, screen.c_str()), 1)
+      << hydroid_res_table_error(c.table);
+  EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  {
+    const CResources r(c.table);
+    hydroid_res_value value;
+    const uint32_t title = hydroid_res_table_find(c.table, "com.screen:string/title", nullptr);
+    ASSERT_EQ(hydroid_res_resources_resolved_value(r.resources, title, 0, &value, nullptr, nullptr),
+              1);
+    EXPECT_STREQ(value.string, "two");
+  }
+  // Its name is taken now.
+  EXPECT_EQ(hydroid_res_table_add_hrt_relinked(c.table, screen.c_str()), 0);
+
+  CTable other;
+  ASSERT_EQ(hydroid_res_table_add_package(other.table, three.c_str(), "com.app", 0x7f), 1);
+  EXPECT_EQ(hydroid_res_table_add_hrt_relinked(other.table, screen.c_str()), 0);
+  const std::string error = hydroid_res_table_error(other.table);
+  EXPECT_EQ(std::count(error.begin(), error.end(), '\n'), 2) << error;
+  EXPECT_NE(error.find("screen.hrt: \"on\" of com.app:attr/mode, which it names, is 2 in the "
+                       "package com.app that is loaded, and was 1 in the one it was compiled "
+                       "with\n"),
+            std::string::npos)
+      << error;
+  EXPECT_NE(
+      error.find("screen.hrt: com.app:string/s, which it names, is not in the package com.app "
+                 "that is loaded\n"),
+      std::string::npos)
+      << error;
+  EXPECT_EQ(hydroid_res_table_find(other.table, "com.screen:string/title", nullptr), 0u);
+  EXPECT_EQ(hydroid_res_table_add_hrt_relinked(other.table, "\xff"), 0);
+  EXPECT_STRNE(hydroid_res_table_error(other.table), "");
+}
+
 // The options are those within their size, and an option that is not known is an error unless it is
 // 0. They are given in as many bytes as they say, so that ASan sees a read past them.
 TEST(CApi, TakesTheOptionsWithinTheirSize) {

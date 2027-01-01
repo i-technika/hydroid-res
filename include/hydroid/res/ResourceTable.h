@@ -475,6 +475,7 @@ struct HrtOptions {
   //   - Where another package has its package id, it takes the lowest that is left from 0x80 on, or
   //     else from 0x02 to 0x7e, so what it holds is to be found by name. The framework, 0x01, has
   //     none but its own.
+  // `hydroid-rc needs` prints what a file names, and those texts, without the packages.
   // It costs nothing where the packages are those the file was compiled with, and else memory for
   // the pages of the file with an id that changes.
   bool relink = false;

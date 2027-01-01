@@ -315,6 +315,13 @@ if(TARGET hydroid-rc)
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-libraries"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcLibraries.cmake)
+  # It lists what a .hrt file names of other packages, with none of them there (#468).
+  add_test(NAME HydroidRc.ListsWhatAFileNeeds
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DLATER=${CMAKE_CURRENT_SOURCE_DIR}/needs/later.hrt"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-needs"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcNeeds.cmake)
   # It writes nothing but what it is asked for, also when several run at once, and says what is
   # wrong with what it is asked for (#407 to #412, #423, #424).
   add_test(NAME HydroidRc.WritesOnlyItsOwnFiles
