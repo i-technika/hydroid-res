@@ -529,8 +529,8 @@ HYDROID_RES_API const char* hydroid_res_locale_config_error(
  * which hydroid_res_resources_set_configuration takes. Each has what the resources are picked by,
  * as parseLanguageTag (hydroid/res/ConfigParser.h) reads the name, and so may not be the tag that
  * is written, which Android's LocaleConfig keeps more of:
- *   - An extended language and the extensions are left out: "zh-yue-HK" is "zh", and
- *     "ar-EG-u-nu-latn" is "ar-EG".
+ *   - An extended language is left out with all that follows it, and so are the extensions:
+ *     "zh-yue-HK" is "zh", and "ar-EG-u-nu-latn" is "ar-EG".
  *   - Several variants are made one, as Android's resources do: "sl-rozaj-biske" is "sl-biske", and
  *     "ca-ES-valencia-1996" is "ca-ES-1996ncia".
  *   - A language with an old code has the one that is written, "iw" or "he", where Android's has
