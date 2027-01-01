@@ -1,6 +1,7 @@
 #include "hydroid/res/ResourceTable.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
@@ -218,6 +219,137 @@ bool ResourceTable::addHrt(const std::filesystem::path& file, const HrtOptions& 
   return true;
 }
 
+bool ResourceTable::removePackage(std::string_view name, std::vector<Diagnostic>* errors) {
+  std::vector<std::shared_ptr<const Package>>& all = packages_.packages_;
+  const auto at =
+      std::find_if(all.begin(), all.end(), [&](const auto& p) { return p->name == name; });
+  const std::string cannot = "cannot remove " + std::string(name) + ": ";
+  std::vector<std::string> why;
+  if (at == all.end()) why.push_back(cannot + "it is not loaded");
+  for (const Package& p : packages_) {
+    if (detail::dependsOn(p, name)) {
+      why.push_back(cannot + p.name + ", which is loaded, names resources of it");
+    }
+  }
+  if (!why.empty()) {
+    if (errors) {
+      for (std::string& each : why) errors->push_back({{}, 0, std::move(each)});
+    }
+    return false;
+  }
+  all.erase(at);
+  revision_.value = Revision::next();
+  return true;
+}
+
+bool ResourceTable::replaceHrt(const std::filesystem::path& file, std::vector<Diagnostic>* errors) {
+  return replaceHrt(file, HrtOptions(), errors);
+}
+
+bool ResourceTable::replaceHrt(const std::filesystem::path& file, const HrtOptions& options,
+                               std::vector<Diagnostic>* errors) {
+  std::vector<std::string> why;
+  ResourceTable next = replaced(file, options, &why);
+  if (!why.empty()) {
+    if (errors) {
+      for (std::string& each : why) errors->push_back({file, 0, std::move(each)});
+    }
+    return false;
+  }
+  // Nothing throws from here on.
+  *this = std::move(next);
+  return true;
+}
+
+ResourceTable ResourceTable::replaced(const std::filesystem::path& file, const HrtOptions& options,
+                                      std::vector<std::string>* why) const {
+  using Shared = std::shared_ptr<const Package>;
+  ResourceTable next;
+  std::string problem;
+  const Shared loaded = detail::openHrt(file, options.relink, &problem);
+  if (!loaded) {
+    why->push_back(std::move(problem));
+    return next;
+  }
+  const Package* const before = package(loaded->name.view());
+  if (!before) {
+    why->push_back("cannot replace " + loaded->name + ": it is not loaded");
+    return next;
+  }
+
+  // The id it would be added with to what stays.
+  ResourceTable rest;
+  std::vector<Shared> left = packages_.packages_;
+  for (Shared& p : left) {
+    if (p.get() == before) {
+      p = loaded;
+    } else {
+      rest.packages_.packages_.push_back(p);
+    }
+  }
+  uint8_t id = loaded->id;
+  if (problem = whyTaken(rest, loaded->name, id); !problem.empty()) {
+    const std::optional<uint8_t> free = options.relink ? freeId(rest, id) : std::nullopt;
+    if (!free) {
+      why->push_back(std::move(problem));
+      return next;
+    }
+    id = *free;
+  }
+
+  // Each after those it names something of, and else in the order they are in: the table is then
+  // what it would be if it were made so from nothing.
+  std::vector<Shared>& done = next.packages_.packages_;
+  while (!left.empty()) {
+    // One of `left` that `of` is to go after, but itself, which a file that is made so may name.
+    const auto waitsFor = [&](const Shared& of) -> const Package* {
+      for (const Shared& p : left) {
+        if (p != of && detail::dependsOn(*of, p->name)) return p.get();
+      }
+      return nullptr;
+    };
+    const auto at =
+        std::find_if(left.begin(), left.end(), [&](const Shared& p) { return !waitsFor(p); });
+    if (at == left.end()) {
+      // What a table has was all added after what it names, so the new one is in every circle.
+      why->push_back("it was compiled with the package " + waitsFor(loaded)->name +
+                     ", which names resources of " + loaded->name +
+                     ", or of a package that does: neither can be loaded before the other");
+      return next;
+    }
+    Shared p = std::move(*at);
+    left.erase(at);
+
+    problem = detail::unmetDependency(*p, next);
+    if (p == loaded) {
+      if (options.relink && (id != p->id || !problem.empty())) {
+        *why = detail::relink(*p, next, id);
+      } else if (!problem.empty()) {
+        why->push_back(std::move(problem));
+      }
+      // Of what names resources of it there is nothing to say then.
+      if (!why->empty()) return next;
+    } else if (!problem.empty()) {
+      // Other tables may have it, so it stays as it is.
+      const Shared copy = detail::copyOf(*p);
+      const std::vector<std::string> unlinked = detail::relink(*copy, next, p->id);
+      for (const std::string& each : unlinked) {
+        why->push_back("with this file in place of " + loaded->name + ", " + p->name +
+                       " cannot be linked again: " + each);
+      }
+      // One that cannot goes on as it was, for what names resources of that.
+      if (unlinked.empty()) p = copy;
+    }
+    done.push_back(std::move(p));
+  }
+  return next;
+}
+
+uint64_t ResourceTable::Revision::next() noexcept {
+  static std::atomic<uint64_t> last{0};
+  return ++last;
+}
+
 void ResourceTable::add(std::shared_ptr<const Package> package,
                         const std::vector<Diagnostic>& notices, std::vector<Diagnostic>* errors) {
   // The package last, as a push_back that fails leaves packages_ as it was (#257).
@@ -231,7 +363,7 @@ void ResourceTable::add(std::shared_ptr<const Package> package,
     while (errors && errors->size() > given) errors->pop_back();
     throw;
   }
-  revision_.value++;
+  revision_.value = Revision::next();
 }
 
 const Package* ResourceTable::package(uint8_t id) const {

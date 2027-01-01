@@ -80,7 +80,9 @@ struct ResolvedValue {
 // Every member may be called from any thread at any time, but not while the table changes. A
 // candidate it returns, or a ResolvedValue points to, is of the table: it stays what it is as the
 // configuration changes and the table adds packages, though another may be picked then
-// (generation()), and is good for as long as any pointer into the table (ResourceTable).
+// (generation()), and is good for as long as any pointer into the table (ResourceTable). That ends
+// as the table takes out or replaces a package, which each Resources of it takes in at its next
+// call as any other change.
 class Resources {
  public:
   // For `table`, which must outlive this, and the default configuration, which takes the values
@@ -139,7 +141,7 @@ class Resources {
   //   - The longer side of the screen in pixels is its width, so a phone held upright, of
   //     1080x2400, is 2400x1080 and takes values-2000x1000/, not values-800x480/.
   //   - navHidden is Any, as Android tells its resources nothing of it.
-  // The generation goes up if that changes what is picked (generation()). Each Resources looks for
+  // The generation changes if that changes what is picked (generation()). Each Resources looks for
   // the locales of the table in all its values once for each revision of it, and chooses the locale
   // again only when `locales`, the table or the LocaleConfig have changed, so a call that changes
   // the rest of the device, as a window is resized, costs little however many values the table
@@ -167,9 +169,10 @@ class Resources {
   // worst is older than they are, and has them thrown away at the next look. Not by one read
   // after them: setConfiguration may have been called in between, on another thread, and the
   // values of the configuration before would be kept as those of the new one.
-  // Each Resources counts its own, so only two of the same one can be compared. One that another is
-  // assigned to, or moved into, goes on with the number of that one, which may be what it was
-  // before with other values: throw away what is kept, and read the number again.
+  // No other Resources of the program has or had the same, but for one that was moved into this one
+  // or assigned to it, whose number it goes on with. So what is kept by the number is never taken
+  // for that of another Resources, as one of a changed copy of the table (ResourceTable). That is
+  // from 1.2 on: before, each counted its own.
   HYDROID_RES_API uint32_t generation() const;
 
   // The value of the resource `id` for the configuration, or nullptr if the table has no such

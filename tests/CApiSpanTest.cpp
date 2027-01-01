@@ -361,5 +361,81 @@ TEST(CApiSpan, ForgetsATextOfATableThatWent) {
   std::cout << again << " of 60 texts were where the one before was\n";
 }
 
+// And a package that takes the memory of one that was replaced, or taken out, in the same table or
+// in a copy that takes its place. Each is read after two changes: as a package is replaced the one
+// before is still there, so that only the next can be where that was.
+TEST(CApiSpan, ForgetsATextOfAPackageThatWasReplaced) {
+  // Each of 900 units and 1200 bytes, with the tag at the 700th unit, and attributes of as many
+  // bytes, of which the second starts at another.
+  struct App {
+    std::string text;
+    size_t start;  // of the tag, in bytes
+    size_t end;
+    std::string face;
+  };
+  const App apps[] = {
+      {repeat("\u00e9", 300) + repeat("a", 400) + "<font color='#ff0000' face='a'>" +
+           repeat("a", 10) + "</font>" + repeat("a", 190),
+       1000, 1010, "a"},
+      {repeat("a", 600) + repeat("\u00e9", 100) + "<font color='#f00' face='abcd'>" +
+           repeat("\u00e9", 10) + "</font>" + repeat("\u00e9", 190),
+       800, 820, "abcd"}};
+  const TempDir hrt;
+  std::string files[2];
+  for (size_t i = 0; i < 2; i++) {
+    const TempDir dir;
+    writeApp(dir, {{"s", apps[i].text}});
+    ResourceTable table;
+    ASSERT_TRUE(table.addPackage(dir.path(), kPackage, kAppPackageId));
+    const std::filesystem::path file = hrt.path() / (std::to_string(i) + ".hrt");
+    ASSERT_NO_FATAL_FAILURE(test::writeBytes(file, toHrt(table.packages().back())));
+    files[i] = file.u8string();
+  }
+
+  const auto replace = [](Table& table, const char* file) {
+    return hydroid_res_table_replace_hrt(table.get(), file);
+  };
+  const auto replaceInACopy = [](Table& table, const char* file) {
+    Table copy(hydroid_res_table_copy(table.get()));
+    const int replaced = hydroid_res_table_replace_hrt(copy.get(), file);
+    table = std::move(copy);
+    return replaced;
+  };
+  const auto removeAndAdd = [](Table& table, const char* file) {
+    const int removed = hydroid_res_table_remove_package(table.get(), kPackage);
+    return removed == 1 ? hydroid_res_table_add_hrt(table.get(), file) : removed;
+  };
+  using Change = int (*)(Table&, const char*);
+  const std::pair<const char*, Change> changes[] = {
+      {"replaced", replace}, {"replaced in a copy", replaceInACopy}, {"removed", removeAndAdd}};
+  for (const auto& [how, change] : changes) {
+    SCOPED_TRACE(how);
+    Table table(hydroid_res_table_create());
+    ASSERT_EQ(hydroid_res_table_add_hrt(table.get(), files[0].c_str()), 1);
+    uintptr_t last = 0;
+    size_t again = 0;
+    for (size_t round = 0; round < 20; round++) {
+      SCOPED_TRACE(round);
+      const App& app = apps[round % 2];
+      for (size_t i = 0; i < 2; i++) {
+        ASSERT_EQ(change(table, files[round % 2].c_str()), 1)
+            << hydroid_res_table_error(table.get());
+      }
+      const hydroid_res_value value = stringOf(table, "s");
+      const auto at = reinterpret_cast<uintptr_t>(value.string);
+      if (at == last) again++;
+      last = at;
+      ASSERT_EQ(hydroid_res_value_span_count(&value), 1u);
+      ASSERT_TRUE(isAt(value, 0, 700, 710, app.start, app.end));
+      hydroid_res_span_attribute a{};
+      ASSERT_EQ(hydroid_res_value_span_attribute(&value, 0, 1, &a), 1);
+      ASSERT_EQ(std::string_view(a.name, a.name_length), "face");
+      ASSERT_EQ(std::string_view(a.value, a.value_length), app.face);
+    }
+    // Not checked, as it is up to the system.
+    std::cout << how << ": " << again << " of 20 texts were where the one before was\n";
+  }
+}
+
 }  // namespace
 }  // namespace hydroid::res

@@ -938,6 +938,85 @@ around a name do not count. A file whose XML files name something in `android`, 
 without it, does not say what: that is a warning. One of a later version that this one cannot link
 again is an error, as there may be more that it names.
 
+### Replacing a package while the app runs
+
+`ResourceTable::replaceHrt` puts the package of a new `.hrt` file in the place of the one of the same
+name, as when a screen is downloaded again, and `removePackage` takes one out:
+
+```cpp
+if (!table.replaceHrt("home-2.hrt", options, &errors)) { /* the table is as it was */ }
+if (!table.removePackage("com.example.home", &errors)) { /* so is it here */ }
+```
+
+The table is then what it would be if it had been made so from the start, and the next call of each
+`Resources` and `Theme` of it gives the new values. The memory of the old package, and its file, are
+let go once no table has it.
+
+- **Packages that name resources of the one that is replaced**, as screens do of the app, are linked
+  again with the new one, by name, as with `HrtOptions::relink`, whether they came from a `.hrt` file
+  or from a folder. Where a name is not there any more, or means another thing, nothing is replaced,
+  and `errors` says which package names it. A package that others name resources of is not taken out:
+  take those out first.
+- **Ids may change**, also in the packages that are linked again, where the new package has another
+  package id. Find them again by name. A `Theme` keeps the ids of its styles, so `clear()` it and
+  apply the styles again. [Constants](#resource-constants) are good with the package they were made
+  with alone.
+- **What was read from the table before is not to be used any more**: strings, `XmlNode`,
+  `TypedArray`, `FontFamily`, `Candidate`, `ResolvedValue`. It goes with the package, unless a copy of
+  the table still has that. A `Config` and a color stay.
+- **Read a `ColorStateList` and an `AttributeSet` again too.** They keep their memory, but have ids
+  in them: the states of each color, and the attributes, the `style` and the `source` of an element.
+  With the ids of now they give a wrong color or value, and no error.
+- **An app with a `LocaleConfig`** calls `setConfiguration` again. As on Android, a table that
+  changed is read in one language until then, without the `LocaleConfig` that the `Resources` was
+  given. If the new file has another one, give it that first.
+- **Save the new file under another name**, and delete the old one after. Windows may refuse to put
+  one in the place of a file that is mapped, and nothing may write to that on any system.
+
+A table may not change while another thread reads it. An app that reads on several threads changes a
+copy, which shares the packages and so costs little, and puts it in the place of the old one at once:
+
+```cpp
+struct Loaded {
+  explicit Loaded(hydroid::res::ResourceTable t)
+      : table(std::move(t)), resources(table), theme(resources) {}
+  const hydroid::res::ResourceTable table;
+  hydroid::res::Resources resources;  // of `table`, so it goes before it
+  hydroid::res::Theme theme;          // of `resources`, so it goes before that
+};
+std::shared_ptr<Loaded> current;  // read and replaced under a mutex
+
+hydroid::res::ResourceTable next = current->table;
+if (next.replaceHrt("home-2.hrt", options, &errors)) {
+  auto loaded = std::make_shared<Loaded>(std::move(next));
+  const hydroid::res::ResourceTable& table = loaded->table;
+  hydroid::res::Resources& resources = loaded->resources;
+  resources.setConfiguration(device, locales);
+  // The LocaleConfig, if the app has one, which the next setConfiguration takes in.
+  if (const auto id = table.find("com.example:xml/locales_config")) {
+    if (const auto languages = hydroid::res::getLocaleConfig(resources, *id, &errors)) {
+      resources.setLocaleConfig(*languages);
+      resources.setConfiguration(device, locales);
+    }
+  }
+  // The styles, by the ids they have now.
+  if (const auto id = table.find("com.example:style/Theme.App")) {
+    loaded->theme.applyStyle(*id, true);
+  }
+  // Under the mutex: current = loaded;
+}
+```
+
+A thread takes a copy of `current` for as long as it reads, a frame for example, and all it read is
+good until then. The old table goes with the last of those copies, and its `Resources` and each
+`Theme` of that go with it: a `Theme` is of the `Resources` it was made with, so one that is kept
+would go on with the old values, and then read memory that is gone. `generation()` tells the two
+apart: no two `Resources` have the same. The ids of the new table are others here too, so what the
+list above says of them, and of what has them in it, is so for the copy.
+
+In C these are `hydroid_res_table_replace_hrt`, `hydroid_res_table_replace_hrt_relinked`, which is
+as with `relink`, `hydroid_res_table_remove_package` and `hydroid_res_table_copy`.
+
 ## Android libraries
 
 The views of AppCompat and Material Components need the resources of those libraries: their themes,

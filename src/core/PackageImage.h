@@ -185,6 +185,12 @@ std::shared_ptr<const Package> openHrt(const std::filesystem::path& file, bool m
 // "" if it can.
 std::string unmetDependency(const Package& package, const ResourceTable& table);
 
+// Whether `package` was compiled with the package `name`, and names something of it.
+bool dependsOn(const Package& package, std::string_view name);
+
+// The same package in memory of its own, which relink() may be given.
+std::shared_ptr<const Package> copyOf(const Package& package);
+
 // Why relink() cannot take `package`, whatever packages are loaded: it has something of a later
 // version that this one does not know and would have to change. "" if it can.
 std::string whyNotRelinked(const Package& package);

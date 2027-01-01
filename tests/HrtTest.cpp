@@ -2,9 +2,20 @@
 // they were compiled from, which the other tests hold to aapt2 and to Android. And a .hrt file that
 // is not whole, not of this version or not of these packages is an error, whatever is in it.
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -12,13 +23,16 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -65,7 +79,7 @@ std::string whyNot(ResourceTable& table, const std::filesystem::path& file) {
   if (table.addHrt(file, &errors)) {
     EXPECT_TRUE(errors.empty()) << errorsOf(errors);
     EXPECT_EQ(table.packages().size(), packages + 1);
-    EXPECT_EQ(table.revision(), revision + 1);
+    EXPECT_NE(table.revision(), revision);
     return "";
   }
   EXPECT_EQ(table.packages().size(), packages);
@@ -1415,7 +1429,7 @@ std::vector<std::string> unlinked(ResourceTable& table, const std::filesystem::p
   const bool added = table.addHrt(file, relinking(), &errors);
   EXPECT_EQ(added, errors.empty());
   EXPECT_EQ(table.packages().size(), packages + (added ? 1 : 0));
-  EXPECT_EQ(table.revision(), revision + (added ? 1 : 0));
+  EXPECT_EQ(table.revision() != revision, added);
   std::vector<std::string> out;
   for (const Diagnostic& d : errors) {
     EXPECT_EQ(d.file, file);
@@ -1906,6 +1920,600 @@ TEST_P(HrtBytes, NoneBreaksLinkingAgain) {
   EXPECT_GT(rejected, 100u);
   EXPECT_GT(accepted, 100u);
   EXPECT_GT(read, 0u);
+}
+
+// What is wrong with replacing the package of `file` in `table`, which stays as it was, each
+// package where it was, if anything is.
+Texts unreplaced(ResourceTable& table, const std::filesystem::path& file,
+                 const HrtOptions& options = {}) {
+  std::vector<const Package*> before;
+  for (const Package& p : table.packages()) before.push_back(&p);
+  const uint64_t revision = table.revision();
+  std::vector<Diagnostic> errors;
+  const bool replaced = table.replaceHrt(file, options, &errors);
+  EXPECT_EQ(replaced, errors.empty());
+  EXPECT_EQ(table.packages().size(), before.size());
+  EXPECT_EQ(table.revision() != revision, replaced);
+  if (!replaced) {
+    size_t i = 0;
+    for (const Package& p : table.packages()) EXPECT_EQ(&p, before.at(i++));
+  }
+  Texts out;
+  for (const Diagnostic& d : errors) {
+    EXPECT_EQ(d.file, file);
+    EXPECT_EQ(d.line, 0);
+    out.push_back(d.message);
+  }
+  return out;
+}
+
+// And with removing `name`.
+Texts unremoved(ResourceTable& table, std::string_view name) {
+  const size_t packages = table.packages().size();
+  const uint64_t revision = table.revision();
+  std::vector<Diagnostic> errors;
+  const bool removed = table.removePackage(name, &errors);
+  EXPECT_EQ(removed, errors.empty());
+  EXPECT_EQ(table.packages().size(), packages - (removed ? 1 : 0));
+  EXPECT_EQ(table.revision() != revision, removed);
+  Texts out;
+  for (const Diagnostic& d : errors) {
+    EXPECT_TRUE(d.file.empty());
+    out.push_back(d.message);
+  }
+  return out;
+}
+
+// com.app of two strings and a color, com.one, which names them, com.two, which names a string, and
+// com.part, which names com.one alone: for what the large ones of Versions do not show.
+struct Chain {
+  Chain() {
+    app("app",
+        "<string name='s'>one</string><string name='t'>t</string><color name='c'>#111</color>");
+    app("one",
+        "<string name='s'>@*com.app:string/s</string><string name='t'>@*com.app:string/t</string>"
+        "<color name='c'>@*com.app:color/c</color>");
+    app("two", "<string name='s'>@*com.app:string/s</string>");
+    app("part", "<string name='s'>@*com.one:string/s</string>");
+  }
+
+  // The res/ folder `folder` of `resources`.
+  void app(const std::string& folder, const std::string& resources) const {
+    dir.write(folder + "/values/v.xml", "<resources>" + resources + "</resources>");
+  }
+
+  void add(ResourceTable& table, const std::string& folder, const char* name, uint8_t id) const {
+    std::vector<Diagnostic> errors;
+    EXPECT_TRUE(table.addPackage(dir.path() / folder, name, id, &errors)) << errorsOf(errors);
+  }
+
+  // com.app of the folder `app` with the id `id`, and the three after it.
+  ResourceTable with(const std::string& app, uint8_t id = kAppPackageId) const {
+    ResourceTable table;
+    add(table, app, "com.app", id);
+    add(table, "one", "com.one", 0x80);
+    add(table, "two", "com.two", 0x81);
+    add(table, "part", "com.part", 0x82);
+    return table;
+  }
+
+  // Writes `package` to a file `name`.
+  std::filesystem::path file(const Package& package, const std::string& name) const {
+    writeBytes(dir.path() / name, toHrt(package));
+    return dir.path() / name;
+  }
+
+  // The file of com.app of the folder `folder`, with the id `id`.
+  std::filesystem::path appFile(const std::string& folder, uint8_t id = kAppPackageId) const {
+    ResourceTable table;
+    add(table, folder, "com.app", id);
+    return file(*table.package("com.app"), folder + std::to_string(id) + ".hrt");
+  }
+
+  TempDir dir;
+};
+
+// A table that has the framework and the app replaced is, to the byte, the one that is made with
+// the new ones from nothing: with the screens that name what is in them, and the one that names a
+// screen, from folders and from .hrt files. A table that has the packages of before keeps them.
+TEST(Hrt, ReplacedIsAsMadeFromNothing) {
+  const Versions versions;
+  const auto made = [&](const char* version) {
+    ResourceTable table = versions.app(version);
+    versions.add(table, "screen", "com.screen", kScreenId);
+    versions.add(table, "part", "com.part", 0x81);
+    return table;
+  };
+  const ResourceTable one = made("1");
+  const ResourceTable two = made("2");
+  const HrtTable files(one);
+  const std::filesystem::path android = versions.file(*two.package("android"));
+  const std::filesystem::path app = versions.file(*two.package("com.app"));
+  Texts before;
+  for (const Package& p : one.packages()) before.emplace_back(toHrt(p));
+  for (const ResourceTable* from : {&one, &files.table}) {
+    SCOPED_TRACE(from == &one ? "folders" : "files");
+    ResourceTable table = *from;
+    EXPECT_EQ(unreplaced(table, android), Texts());
+    EXPECT_EQ(unreplaced(table, app), Texts());
+    expectSame(two, table, {"", "ko"});
+    for (size_t i = 0; i < before.size(); i++) {
+      EXPECT_TRUE(toHrt(from->packages()[i]) == before[i]) << i;
+    }
+  }
+}
+
+// So is one with the res/ folders of libraries merged in, and what a <macro> holds in place of its
+// name: as the app is replaced, which a screen names by both, and as such a screen is.
+TEST(Hrt, ReplacedWithLibrariesAndMacrosIsAsMadeFromNothing) {
+  const Versions versions;
+  const TempDir& dir = versions.dir;
+  dir.write("high1/values/v.xml", R"(<resources>
+  <macro name="paint">#111111</macro><string name="both">high 1</string>
+  <style name="Lib"><item name="tint">@macro/paint</item><item name="mode">on</item></style>
+</resources>)");
+  dir.write("low1/values/v.xml", R"(<resources>
+  <macro name="paint">#999999</macro><string name="both">low 1</string>
+  <color name="painted">@macro/paint</color><string name="low">low 1</string>
+</resources>)");
+  // With more in it, so that the ids are others, the style from the other library, and the macro
+  // of a reference.
+  dir.write("high2/values/v.xml", R"(<resources>
+  <macro name="paint">@color/c</macro><string name="aa">a</string><color name="aa">#222</color>
+  <string name="both">high 2</string><style name="Aa"/>
+</resources>)");
+  dir.write("low2/values/v.xml", R"(<resources>
+  <color name="painted">@macro/paint</color><string name="low">low 2</string>
+  <style name="Lib"><item name="tint">@macro/paint</item><item name="mode">off</item></style>
+</resources>)");
+  dir.write("lib/values/v.xml", R"(<resources>
+  <macro name="text">@*com.app:string/low</macro><string name="a">@macro/text</string>
+</resources>)");
+  dir.write("uses/values/v.xml", R"(<resources>
+  <string name="b">@*com.app:string/both</string><color name="p">@*com.app:color/painted</color>
+  <style name="S" parent="*com.app:Lib"><item name="com.app:tint">@*com.app:color/painted</item>
+  </style>
+</resources>)");
+  const auto add = [&](ResourceTable& table, const std::string& folder, const char* name,
+                       uint8_t id, const std::vector<std::string>& libraries) {
+    LoadOptions options;
+    for (const std::string& library : libraries) options.libraries.push_back(dir.path() / library);
+    std::vector<Diagnostic> errors;
+    EXPECT_TRUE(table.addPackage(dir.path() / folder, name, id, options, &errors))
+        << errorsOf(errors);
+  };
+  const auto made = [&](const std::string& version) {
+    ResourceTable table;
+    versions.add(table, "android1", "android", kFrameworkPackageId);
+    add(table, "app" + version, "com.app", kAppPackageId, {"high" + version, "low" + version});
+    add(table, "uses", "com.uses", kScreenId, {"lib"});
+    return table;
+  };
+  const ResourceTable one = made("1");
+  const ResourceTable two = made("2");
+  const auto valueOf = [](const ResourceTable& table, const char* name) {
+    const Resources resources(table);
+    const std::optional<ResId> id = table.find(name);
+    const std::optional<ResolvedValue> v = id ? resources.getValue(*id) : std::nullopt;
+    return v ? textOf(*v) : "none";
+  };
+  EXPECT_EQ(valueOf(one, "com.uses:string/a"), "\"low 1\"");
+  EXPECT_EQ(valueOf(one, "com.uses:string/b"), "\"high 1\"");
+  EXPECT_EQ(valueOf(one, "com.uses:color/p"), "#ff111111");
+  EXPECT_NE(one.find("com.app:string/both"), two.find("com.app:string/both"));
+
+  const std::filesystem::path app = versions.file(*two.package("com.app"));
+  const std::filesystem::path uses = versions.file(*two.package("com.uses"));
+  const HrtTable files(one);
+  for (const ResourceTable* from : {&one, &files.table}) {
+    SCOPED_TRACE(from == &one ? "folders" : "files");
+    ResourceTable table = *from;
+    ASSERT_EQ(unreplaced(table, app), Texts());
+    expectSame(two, table, {""});
+    EXPECT_EQ(valueOf(table, "com.uses:string/a"), "\"low 2\"");
+    EXPECT_EQ(valueOf(table, "com.uses:string/b"), "\"high 2\"");
+    EXPECT_EQ(valueOf(table, "com.uses:color/p"), "#ff654321");
+
+    // The screen that was compiled with the other app, in place of that of this one.
+    table = *from;
+    EXPECT_EQ(unreplaced(table, uses).size(), 1u);
+    ASSERT_EQ(unreplaced(table, uses, relinking()), Texts());
+    expectSame(made("1"), table, {""});
+  }
+}
+
+// Each Resources and Theme of a table gives what the new packages have at the next call, and those
+// of a copy that was not changed what they gave.
+TEST(Hrt, ResourcesAndThemesTakeInWhatIsReplaced) {
+  const Versions versions;
+  ResourceTable table = versions.app("1");
+  versions.add(table, "screen", "com.screen", kScreenId);
+  const ResourceTable two = versions.app("2");
+  const std::filesystem::path app = versions.file(*two.package("com.app"));
+  const ResourceTable copy = table;
+
+  const Resources resources(table);
+  const Resources ofCopy(copy);
+  Theme theme(resources);
+  Theme themeOfCopy(ofCopy);
+  const ResId style = *table.find("com.screen:style/S");
+  ASSERT_TRUE(theme.applyStyle(style, true));
+  ASSERT_TRUE(themeOfCopy.applyStyle(style, true));
+  const auto tint = [](const ResourceTable& of, const Theme& with) {
+    const std::optional<ResolvedValue> v = with.attr(*of.find("com.app:attr/tint"));
+    return v ? describe(*v->package, ResType::Style, v->value) : "none";
+  };
+  const auto mine = [](const ResourceTable& of, const Resources& with) {
+    const std::optional<ResolvedValue> v = with.getValue(*of.find("com.screen:string/mine"));
+    return v ? textOf(*v) : "none";
+  };
+  EXPECT_EQ(tint(table, theme), "#ff123456");
+  EXPECT_EQ(mine(table, resources), "\"one\"");
+  const uint32_t generation = resources.generation();
+  const uint32_t generationOfCopy = ofCopy.generation();
+  const std::optional<ResolvedValue> kept = ofCopy.getValue(*copy.find("com.app:color/c"));
+
+  ASSERT_EQ(unreplaced(table, app), Texts());
+  EXPECT_NE(resources.generation(), generation);
+  EXPECT_EQ(tint(table, theme), "#ff654321");
+  EXPECT_EQ(mine(table, resources), "\"two\"");
+  const TypedArray array =
+      obtainStyledAttributes(theme, nullptr, {*table.find("com.app:attr/tint")});
+  EXPECT_EQ(array.getColor(0), 0xff654321u);
+  // The style of the app itself has another id, by which it is to be applied again.
+  const ResId before = *copy.find("com.app:style/Theme");
+  const ResId now = *table.find("com.app:style/Theme");
+  EXPECT_NE(before, now);
+  theme.clear();
+  ASSERT_TRUE(theme.applyStyle(now, true));
+  EXPECT_EQ(tint(table, theme), "#ff000000");
+
+  EXPECT_EQ(ofCopy.generation(), generationOfCopy);
+  EXPECT_EQ(tint(copy, themeOfCopy), "#ff123456");
+  EXPECT_EQ(mine(copy, ofCopy), "\"one\"");
+  ASSERT_TRUE(kept);
+  EXPECT_EQ(textOf(*kept), "#ff123456");
+
+  // And what is taken out is there no more.
+  const ResId gone = *table.find("com.screen:string/mine");
+  const uint32_t withIt = resources.generation();
+  ASSERT_EQ(unremoved(table, "com.screen"), Texts());
+  EXPECT_NE(resources.generation(), withIt);
+  EXPECT_FALSE(resources.getValue(gone));
+  EXPECT_EQ(mine(copy, ofCopy), "\"one\"");
+}
+
+// What is kept by the revision or the generation of a table is never taken for that of another,
+// though the same was done to both (an app that goes on from a table to a changed copy).
+TEST(Hrt, CopiesThatChangeAlikeHaveRevisionsOfTheirOwn) {
+  const Chain chain;
+  chain.app("app2",
+            "<string name='s'>2</string><string name='t'>t</string><color name='c'>#222</color>");
+  chain.app("app3",
+            "<string name='s'>3</string><string name='t'>t</string><color name='c'>#333</color>");
+  const ResourceTable table = chain.with("app");
+  ResourceTable second = table;
+  ResourceTable third = table;
+  EXPECT_EQ(second.revision(), table.revision());
+  ASSERT_EQ(unreplaced(second, chain.appFile("app2")), Texts());
+  ASSERT_EQ(unreplaced(third, chain.appFile("app3")), Texts());
+  const std::set<uint64_t> revisions = {table.revision(), second.revision(), third.revision()};
+  EXPECT_EQ(revisions.size(), 3u);
+  const Resources of(table);
+  const Resources ofSecond(second);
+  const Resources ofThird(third);
+  const std::set<uint32_t> generations = {of.generation(), ofSecond.generation(),
+                                          ofThird.generation()};
+  EXPECT_EQ(generations.size(), 3u);
+}
+
+// One that others name resources of stays, and each of those is told of.
+TEST(Hrt, RemovesAPackageThatNoneNames) {
+  const Versions versions;
+  const ResourceTable apps = versions.app("1");
+  ResourceTable table = apps;
+  versions.add(table, "screen", "com.screen", kScreenId);
+  versions.add(table, "part", "com.part", 0x81);
+  const ResourceTable all = table;
+  const std::filesystem::path screen = versions.file(*table.package("com.screen"));
+  EXPECT_EQ(unremoved(table, "com.app"),
+            (Texts{"cannot remove com.app: com.screen, which is loaded, names resources of it",
+                   "cannot remove com.app: com.part, which is loaded, names resources of it"}));
+  EXPECT_EQ(unremoved(table, "com.screen"),
+            Texts{"cannot remove com.screen: com.part, which is loaded, names resources of it"});
+  EXPECT_EQ(unremoved(table, "com.none"), Texts{"cannot remove com.none: it is not loaded"});
+  EXPECT_FALSE(table.removePackage("com.app"));
+
+  // By a name that goes with it.
+  EXPECT_EQ(unremoved(table, table.package("com.part")->name), Texts());
+  EXPECT_EQ(unremoved(table, "com.screen"), Texts());
+  ASSERT_EQ(table.packages().size(), 2u);
+  for (size_t i = 0; i < 2; i++) EXPECT_EQ(&table.packages()[i], &apps.packages()[i]);
+  EXPECT_FALSE(table.find("com.screen:string/mine"));
+  EXPECT_EQ(unremoved(table, "com.screen"), Texts{"cannot remove com.screen: it is not loaded"});
+  EXPECT_EQ(all.packages().size(), 4u);
+
+  // And it can be added again, with the id that is free again.
+  EXPECT_EQ(whyNot(table, screen), "");
+  // The first of a table too, whose place the next takes.
+  ResourceTable last = Chain().with("app");
+  EXPECT_EQ(unremoved(last, "com.part"), Texts());
+  EXPECT_EQ(unremoved(last, "com.two"), Texts());
+  EXPECT_EQ(unremoved(last, "com.one"), Texts());
+  EXPECT_EQ(unremoved(last, "com.app"), Texts());
+  EXPECT_TRUE(last.packages().empty());
+}
+
+// Where a package that is loaded names what the new one has not, or has as another thing, all of
+// it is told of, and nothing changes.
+TEST(Hrt, ReplacesNothingThatOthersStillName) {
+  const Chain chain;
+  ResourceTable table = chain.with("app");
+  const auto cannot = [](const std::string& package, const std::string& why) {
+    return "with this file in place of com.app, " + package + " cannot be linked again: " + why;
+  };
+  const std::string in = ", which it names, is not in the package com.app that is loaded";
+  chain.app("less", "<integer name='s'>1</integer><string name='t'>t</string>");
+  EXPECT_EQ(
+      unreplaced(table, chain.appFile("less")),
+      (Texts{cannot("com.one", "com.app:color/c" + in), cannot("com.one", "com.app:string/s" + in),
+             cannot("com.two", "com.app:string/s" + in)}));
+  // com.one and com.part are not in the way then, which goes by what is left.
+  EXPECT_EQ(unremoved(table, "com.part"), Texts());
+  EXPECT_EQ(unremoved(table, "com.one"), Texts());
+  EXPECT_EQ(unremoved(table, "com.two"), Texts());
+  EXPECT_EQ(unreplaced(table, chain.appFile("less")), Texts());
+  EXPECT_TRUE(table.find("com.app:integer/s"));
+  EXPECT_FALSE(table.find("com.app:string/s"));
+}
+
+// A file that cannot be read, or is of a package that is not there, replaces nothing.
+TEST(Hrt, ReplacesOnlyAPackageThatIsThere) {
+  const Chain chain;
+  ResourceTable table = chain.with("app");
+  EXPECT_EQ(unreplaced(table, chain.dir.path() / "missing.hrt"), Texts{"cannot read the file"});
+  writeBytes(chain.dir.path() / "not.hrt", "not one");
+  EXPECT_EQ(unreplaced(table, chain.dir.path() / "not.hrt"), Texts{"not a .hrt file"});
+  ResourceTable other;
+  chain.add(other, "app", "com.other", 0x90);
+  const std::filesystem::path file = chain.file(*other.package("com.other"), "other.hrt");
+  EXPECT_EQ(unreplaced(table, file), Texts{"cannot replace com.other: it is not loaded"});
+  EXPECT_EQ(unreplaced(table, file, relinking()),
+            Texts{"cannot replace com.other: it is not loaded"});
+  ResourceTable none;
+  EXPECT_EQ(unreplaced(none, file), Texts{"cannot replace com.other: it is not loaded"});
+  EXPECT_FALSE(none.replaceHrt(file));
+}
+
+// The same package again leaves those that name it alone, and where they are.
+TEST(Hrt, ReplacedByTheSameLeavesTheOthersWhereTheyAre) {
+  const Chain chain;
+  ResourceTable table = chain.with("app");
+  const ResourceTable before = table;
+  ASSERT_EQ(unreplaced(table, chain.appFile("app")), Texts());
+  EXPECT_NE(&table.packages()[0], &before.packages()[0]);
+  for (size_t i = 1; i < 4; i++) EXPECT_EQ(&table.packages()[i], &before.packages()[i]) << i;
+}
+
+// The options are for the new package: a screen that was compiled with another app than the one
+// there is replaced with relink alone.
+TEST(Hrt, ReplacesAScreenByOneThatIsLinkedAgain) {
+  const Versions versions;
+  ResourceTable two = versions.app("2");
+  versions.add(two, "screen", "com.screen", kScreenId);
+  versions.add(two, "part", "com.part", 0x81);
+  const std::filesystem::path screen = versions.file(*two.package("com.screen"));
+  versions.dir.write("old/values/v.xml", R"(<resources>
+  <attr name="which"><enum name="first" value="1"/></attr>
+  <string name="alias">old</string><style name="S"/>
+</resources>)");
+  ResourceTable table = versions.app("1");
+  versions.add(table, "old", "com.screen", kScreenId);
+  versions.add(table, "part", "com.part", 0x81);
+  EXPECT_EQ(unreplaced(table, screen),
+            Texts{"it was compiled with another package android than the one that is loaded: "
+                  "compile it again with that"});
+  ASSERT_EQ(unreplaced(table, screen, relinking()), Texts());
+  ResourceTable one = versions.app("1");
+  versions.add(one, "screen", "com.screen", kScreenId);
+  versions.add(one, "part", "com.part", 0x81);
+  expectSame(one, table, {"", "ko"});
+}
+
+// The new one has its own id, or with relink one that is free, which goes into all that names it.
+TEST(Hrt, ReplacedMayHaveAnotherId) {
+  const Chain chain;
+  const ResourceTable before = chain.with("app");
+  ResourceTable table = before;
+  ASSERT_EQ(unreplaced(table, chain.appFile("app", 0x7e)), Texts());
+  expectSame(chain.with("app", 0x7e), table, {""});
+  EXPECT_FALSE(table.package(kAppPackageId));
+
+  table = before;
+  const std::filesystem::path taken = chain.appFile("app", 0x81);
+  EXPECT_EQ(unreplaced(table, taken),
+            Texts{"cannot load com.app with the package id 0x81: com.two with the package id 0x81 "
+                  "is already loaded"});
+  ASSERT_EQ(unreplaced(table, taken, relinking()), Texts());
+  expectSame(chain.with("app", 0x83), table, {""});
+}
+
+// One that names resources of a package after it goes behind that, with what names it behind it in
+// turn, and one that would have to go both before and behind another replaces nothing.
+TEST(Hrt, ReplacedGoesAfterWhatItNames) {
+  const Chain chain;
+  chain.app("lib", "<string name='l'>lib</string>");
+  chain.app("needs",
+            "<string name='s'>@*com.lib:string/l</string><string name='t'>t</string>"
+            "<color name='c'>#222</color>");
+  ResourceTable direct;
+  chain.add(direct, "lib", "com.lib", 0x90);
+  chain.add(direct, "needs", "com.app", kAppPackageId);
+  const std::filesystem::path file = chain.file(*direct.package("com.app"), "needs.hrt");
+  chain.add(direct, "one", "com.one", 0x80);
+  ResourceTable table;
+  chain.add(table, "app", "com.app", kAppPackageId);
+  chain.add(table, "one", "com.one", 0x80);
+  chain.add(table, "lib", "com.lib", 0x90);
+  const ResourceTable before = table;
+  ASSERT_EQ(unreplaced(table, file), Texts());
+  expectSame(direct, table, {""});
+
+  table = before;
+  EXPECT_EQ(unremoved(table, "com.lib"), Texts());
+  EXPECT_EQ(unreplaced(table, file),
+            Texts{"it was compiled with the package com.lib, which must be loaded before it"});
+
+  // com.lib names com.one now, which names com.app.
+  chain.app("around", "<string name='l'>@*com.one:string/s</string>");
+  chain.add(table, "around", "com.lib", 0x90);
+  for (const HrtOptions& options : {HrtOptions(), relinking()}) {
+    EXPECT_EQ(
+        unreplaced(table, file, options),
+        Texts{"it was compiled with the package com.lib, which names resources of com.app, or "
+              "of a package that does: neither can be loaded before the other"});
+  }
+}
+
+// A package that is replaced goes with its memory, and its file, of which nothing is mapped or open
+// any more: Windows deletes no file that is mapped.
+TEST(Hrt, ReplacingAgainAndAgainKeepsNothing) {
+  const Chain chain;
+  chain.app("app2",
+            "<string name='s'>two</string><string name='t'>t</string><color name='c'>#222</color>");
+  const std::string bytes[] = {std::string(toHrt(*chain.with("app").package("com.app"))),
+                               std::string(toHrt(*chain.with("app2").package("com.app")))};
+  // The files of the test that are mapped, and all that are open, where the system says.
+  const auto inUse = [&] {
+    std::pair<size_t, size_t> out;
+#if defined(__linux__)
+    std::ifstream maps("/proc/self/maps");
+    std::set<std::string> files;
+    for (std::string line; std::getline(maps, line);) {
+      const size_t at = line.find("/replaced-");
+      if (at != std::string::npos) files.insert(line.substr(at));
+    }
+    out.first = files.size();
+    for ([[maybe_unused]] const auto& file : std::filesystem::directory_iterator("/proc/self/fd")) {
+      out.second++;
+    }
+#elif defined(_WIN32)
+    DWORD handles = 0;
+    EXPECT_TRUE(GetProcessHandleCount(GetCurrentProcess(), &handles));
+    out.second = handles;
+#endif
+    return out;
+  };
+  ResourceTable table = chain.with("app");
+  const Resources resources(table);
+  std::filesystem::path last;
+  std::pair<size_t, size_t> early;
+  constexpr int kTimes = 200;
+  for (int i = 0; i < kTimes; i++) {
+    SCOPED_TRACE(i);
+    const std::filesystem::path file =
+        chain.dir.path() / ("replaced-" + std::to_string(i) + ".hrt");
+    writeBytes(file, bytes[i % 2 == 0 ? 1 : 0]);
+    ASSERT_EQ(unreplaced(table, file), Texts());
+    const std::optional<ResolvedValue> v = resources.getValue(*table.find("com.part:string/s"));
+    ASSERT_TRUE(v);
+    EXPECT_EQ(textOf(*v), i % 2 == 0 ? "\"two\"" : "\"one\"");
+    if (!last.empty()) {
+      std::error_code error;
+      EXPECT_TRUE(std::filesystem::remove(last, error)) << error.message();
+    }
+    last = file;
+    if (i == 9) early = inUse();
+  }
+  const std::pair<size_t, size_t> late = inUse();
+#if defined(__linux__)
+  EXPECT_EQ(early.first, 1u);
+  EXPECT_EQ(late.first, 1u);
+#endif
+  // A few that the system opens for itself are none of these.
+  EXPECT_LE(late.second, early.second + 20);
+  ASSERT_EQ(unremoved(table, "com.part"), Texts());
+  ASSERT_EQ(unremoved(table, "com.two"), Texts());
+  ASSERT_EQ(unremoved(table, "com.one"), Texts());
+  ASSERT_EQ(unremoved(table, "com.app"), Texts());
+  std::error_code error;
+  EXPECT_TRUE(std::filesystem::remove(last, error)) << error.message();
+}
+
+// An app that reads on as it replaces a package: in a copy, which then takes the place of the table
+// with a Resources of its own. Each reader has one of the two whole, for as long as it holds it.
+TEST(Hrt, IsReplacedInACopyAsOthersRead) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+  GTEST_SKIP() << "WebAssembly has no threads unless it is built with -pthread";
+#endif
+  struct Loaded {
+    explicit Loaded(ResourceTable t) : table(std::move(t)), resources(table) {}
+    const ResourceTable table;
+    const Resources resources;
+  };
+  const Versions versions;
+  const ResourceTable apps[] = {versions.app("1"), versions.app("2")};
+  std::filesystem::path files[2];
+  for (size_t i = 0; i < 2; i++) {
+    files[i] = versions.dir.path() / ("app" + std::to_string(i) + ".hrt");
+    writeBytes(files[i], toHrt(*apps[i].package("com.app")));
+  }
+  ResourceTable first = apps[0];
+  versions.add(first, "screen", "com.screen", kScreenId);
+
+  std::mutex mutex;
+  std::shared_ptr<const Loaded> current = std::make_shared<Loaded>(std::move(first));
+  const auto now = [&] {
+    const std::lock_guard<std::mutex> lock(mutex);
+    return current;
+  };
+  constexpr int kReaders = 3;
+  constexpr int kReads = 300;
+  std::atomic<int> started{0};
+  std::atomic<int> reads{0};
+  std::atomic<int> wrong{0};
+  std::atomic<int> failed{0};
+  std::atomic<bool> done{false};
+  std::thread changer([&] {
+    while (started < kReaders) std::this_thread::yield();
+    for (size_t i = 1; i <= 100 || reads < kReads; i++) {
+      ResourceTable next = now()->table;
+      if (!next.replaceHrt(files[i % 2])) failed++;
+      std::shared_ptr<const Loaded> loaded = std::make_shared<Loaded>(std::move(next));
+      const std::lock_guard<std::mutex> lock(mutex);
+      current.swap(loaded);
+    }
+    done = true;
+  });
+  std::vector<std::thread> readers;
+  for (int t = 0; t < kReaders; t++) {
+    readers.emplace_back([&] {
+      started++;
+      // What was read at each generation, as an app keeps what it makes of the values.
+      std::map<uint32_t, std::string> kept;
+      while (!done) {
+        const std::shared_ptr<const Loaded> with = now();
+        const ResourceTable& table = with->table;
+        uint32_t generation = 0;
+        const std::optional<ResolvedValue> text =
+            with->resources.getValue(*table.find("com.screen:string/mine"), 0, &generation);
+        Theme theme(with->resources);
+        theme.applyStyle(*table.find("com.screen:style/S"), true);
+        const std::optional<ResolvedValue> tint = theme.attr(*table.find("com.app:attr/tint"));
+        const std::string read =
+            (text ? textOf(*text) : "none") + " " +
+            (tint ? describe(*tint->package, ResType::Style, tint->value) : "none");
+        if (read != "\"one\" #ff123456" && read != "\"two\" #ff654321") wrong++;
+        if (kept.emplace(generation, read).first->second != read) wrong++;
+        reads++;
+      }
+    });
+  }
+  changer.join();
+  for (std::thread& reader : readers) reader.join();
+  EXPECT_EQ(wrong.load(), 0);
+  EXPECT_EQ(failed.load(), 0);
+  EXPECT_GE(reads.load(), kReads);
 }
 
 // What `package` names something of must be there, and be what it was compiled with.

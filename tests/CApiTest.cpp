@@ -5,15 +5,18 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -543,6 +546,227 @@ TEST(CApi, LoadsAHrtFile) {
   ASSERT_EQ(hydroid_res_resources_value(r.resources, id, &value, nullptr), 1);
   EXPECT_EQ(source(value), "raw/data.bin");
   EXPECT_STREQ(value.string, "res/raw/data.bin");
+}
+
+// As Hrt.ReplacedIsAsMadeFromNothing and RemovesAPackageThatNoneNames, in C: what each returns, and
+// says of what it cannot do.
+TEST(CApi, ReplacesAndRemovesAPackage) {
+  TempDir dir;
+  dir.write("app1/values/v.xml", "<resources><string name='s'>one</string></resources>");
+  dir.write("app2/values/v.xml",
+            "<resources><bool name='b'>true</bool><string name='s'>two</string></resources>");
+  dir.write("app3/values/v.xml", "<resources><bool name='s'>true</bool></resources>");
+  dir.write("screen/values/v.xml",
+            "<resources><string name='mine'>@*com.app:string/s</string></resources>");
+  const auto path = [&](const char* name) { return (dir.path() / name).u8string(); };
+  for (const char* app : {"app1", "app2", "app3"}) {
+    ResourceTable table;
+    ASSERT_TRUE(table.addPackage(dir.path() / app, "com.app", kAppPackageId));
+    dir.write(std::string(app) + ".hrt", toHrt(*table.package(kAppPackageId)));
+  }
+
+  CTable c;  // after `dir`, whose files it has mapped
+  ASSERT_EQ(hydroid_res_table_add_hrt(c.table, path("app1.hrt").c_str()), 1);
+  ASSERT_EQ(hydroid_res_table_add_package(c.table, path("screen").c_str(), "com.screen", 0x80), 1);
+  const CResources r(c.table);
+  const auto mine = [](const hydroid_res_table* table, const hydroid_res_resources* resources) {
+    const uint32_t id = hydroid_res_table_find(table, "com.screen:string/mine", nullptr);
+    hydroid_res_value value{};
+    EXPECT_EQ(hydroid_res_resources_resolved_value(resources, id, 0, &value, nullptr, nullptr), 1);
+    return value.string ? std::string(value.string) : "none";
+  };
+  EXPECT_EQ(mine(c.table, r.resources), "one");
+
+  CTable none;
+  EXPECT_EQ(hydroid_res_table_replace_hrt(none.table, path("app2.hrt").c_str()), 0);
+  std::string error = hydroid_res_table_error(none.table);
+  EXPECT_NE(error.find("app2.hrt: cannot replace com.app: it is not loaded\n"), std::string::npos)
+      << error;
+  EXPECT_EQ(hydroid_res_table_replace_hrt(none.table, "\xff"), 0);
+  EXPECT_STRNE(hydroid_res_table_error(none.table), "");
+
+  // In a copy, which the table knows nothing of.
+  struct Owner {
+    ~Owner() { hydroid_res_table_destroy(table); }
+    hydroid_res_table* table;
+  } copy{hydroid_res_table_copy(none.table)};
+  ASSERT_NE(copy.table, nullptr);
+  EXPECT_STREQ(hydroid_res_table_error(copy.table), "");
+  hydroid_res_table_destroy(copy.table);
+  copy.table = hydroid_res_table_copy(c.table);
+  ASSERT_NE(copy.table, nullptr);
+  ASSERT_EQ(hydroid_res_table_replace_hrt(copy.table, path("app2.hrt").c_str()), 1)
+      << hydroid_res_table_error(copy.table);
+  EXPECT_STREQ(hydroid_res_table_error(copy.table), "");
+  {
+    const CResources ofCopy(copy.table);
+    EXPECT_EQ(mine(copy.table, ofCopy.resources), "two");
+    EXPECT_EQ(mine(c.table, r.resources), "one");
+    EXPECT_NE(generationOf(ofCopy.resources), generationOf(r.resources));
+  }
+
+  const uint32_t before = generationOf(r.resources);
+  EXPECT_EQ(hydroid_res_table_replace_hrt(c.table, path("app3.hrt").c_str()), 0);
+  error = hydroid_res_table_error(c.table);
+  EXPECT_NE(
+      error.find("app3.hrt: with this file in place of com.app, com.screen cannot be linked "
+                 "again: com.app:string/s, which it names, is not in the package com.app that "
+                 "is loaded\n"),
+      std::string::npos)
+      << error;
+  EXPECT_EQ(hydroid_res_table_remove_package(c.table, "com.app"), 0);
+  EXPECT_STREQ(hydroid_res_table_error(c.table),
+               "cannot remove com.app: com.screen, which is loaded, names resources of it\n");
+  EXPECT_EQ(generationOf(r.resources), before);
+  EXPECT_EQ(mine(c.table, r.resources), "one");
+
+  ASSERT_EQ(hydroid_res_table_replace_hrt(c.table, path("app2.hrt").c_str()), 1)
+      << hydroid_res_table_error(c.table);
+  EXPECT_EQ(mine(c.table, r.resources), "two");
+  EXPECT_NE(generationOf(r.resources), before);
+  EXPECT_EQ(hydroid_res_table_remove_package(c.table, "com.screen"), 1);
+  EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  EXPECT_EQ(hydroid_res_table_remove_package(c.table, "com.app"), 1);
+  EXPECT_EQ(hydroid_res_table_find(c.table, "com.app:string/s", nullptr), 0u);
+  EXPECT_EQ(hydroid_res_table_remove_package(c.table, "com.app"), 0);
+  EXPECT_STREQ(hydroid_res_table_error(c.table), "cannot remove com.app: it is not loaded\n");
+  EXPECT_NE(hydroid_res_table_find(copy.table, "com.app:string/s", nullptr), 0u);
+}
+
+// As Hrt.ReplacesAScreenByOneThatIsLinkedAgain, in C: a new screen that was compiled with another
+// app than the one there is, whose resources are found by their names.
+TEST(CApi, ReplacesAPackageByItsNames) {
+  TempDir dir;
+  dir.write("one/values/v.xml",
+            "<resources><string name='gone'>g</string><string name='s'>one</string></resources>");
+  dir.write("two/values/v.xml",
+            "<resources><string name='a'>a</string><string name='b'>b</string>"
+            "<string name='s'>two</string></resources>");
+  const auto screen = [](const std::string& strings) {
+    return "<resources><string name='title'>@*com.app:string/s</string>" + strings + "</resources>";
+  };
+  dir.write("old/values/v.xml", screen(""));
+  dir.write("new/values/v.xml", screen("<string name='more'>more</string>"));
+  dir.write("bad/values/v.xml", screen("<string name='more'>@*com.app:string/gone</string>"));
+  const auto path = [&](const char* name) { return (dir.path() / name).u8string(); };
+  for (const char* name : {"new", "bad"}) {
+    ResourceTable table;
+    ASSERT_TRUE(table.addPackage(dir.path() / "one", "com.app", kAppPackageId));
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(table.addPackage(dir.path() / name, "com.screen", 0x80, &errors)) << errors.at(0);
+    dir.write(std::string(name) + ".hrt", toHrt(*table.package("com.screen")));
+  }
+
+  CTable c;  // after `dir`, whose files it has mapped
+  ASSERT_EQ(hydroid_res_table_add_package(c.table, path("two").c_str(), "com.app", 0x7f), 1);
+  // Not there yet, so there is none to replace.
+  EXPECT_EQ(hydroid_res_table_replace_hrt_relinked(c.table, path("new.hrt").c_str()), 0);
+  ASSERT_EQ(hydroid_res_table_add_package(c.table, path("old").c_str(), "com.screen", 0x80), 1);
+  const CResources r(c.table);
+  const uint32_t before = generationOf(r.resources);
+
+  // Without that, only the app it was compiled with will do.
+  EXPECT_EQ(hydroid_res_table_replace_hrt(c.table, path("new.hrt").c_str()), 0);
+  EXPECT_STRNE(hydroid_res_table_error(c.table), "");
+  EXPECT_EQ(hydroid_res_table_replace_hrt_relinked(c.table, path("bad.hrt").c_str()), 0);
+  const std::string error = hydroid_res_table_error(c.table);
+  EXPECT_NE(error.find("bad.hrt: com.app:string/gone, which it names, is not in the package "
+                       "com.app that is loaded\n"),
+            std::string::npos)
+      << error;
+  EXPECT_EQ(hydroid_res_table_replace_hrt_relinked(c.table, "\xff"), 0);
+  EXPECT_STRNE(hydroid_res_table_error(c.table), "");
+  EXPECT_EQ(generationOf(r.resources), before);
+  EXPECT_EQ(hydroid_res_table_find(c.table, "com.screen:string/more", nullptr), 0u);
+
+  ASSERT_EQ(hydroid_res_table_replace_hrt_relinked(c.table, path("new.hrt").c_str()), 1)
+      << hydroid_res_table_error(c.table);
+  EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  EXPECT_NE(generationOf(r.resources), before);
+  EXPECT_NE(hydroid_res_table_find(c.table, "com.screen:string/more", nullptr), 0u);
+  const uint32_t title = hydroid_res_table_find(c.table, "com.screen:string/title", nullptr);
+  hydroid_res_value value{};
+  ASSERT_EQ(hydroid_res_resources_resolved_value(r.resources, title, 0, &value, nullptr, nullptr),
+            1);
+  EXPECT_STREQ(value.string, "two");
+}
+
+// As Hrt.IsReplacedInACopyAsOthersRead, in C: a table and its resources take the place of others at
+// once, and those go after the last thread that reads them.
+TEST(CApi, ReplacesInACopyAsOthersRead) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+  GTEST_SKIP() << "WebAssembly has no threads unless it is built with -pthread";
+#endif
+  struct Loaded {
+    explicit Loaded(hydroid_res_table* t)
+        : table(t), resources(t ? hydroid_res_resources_create(t) : nullptr) {}
+    ~Loaded() {
+      hydroid_res_resources_destroy(resources);
+      hydroid_res_table_destroy(table);
+    }
+    Loaded(const Loaded&) = delete;
+    Loaded& operator=(const Loaded&) = delete;
+    hydroid_res_table* const table;
+    hydroid_res_resources* const resources;
+  };
+  TempDir dir;
+  std::string files[2];
+  for (size_t i = 0; i < 2; i++) {
+    const std::string name = "app" + std::to_string(i);
+    dir.write(name + "/values/v.xml", "<resources><string name='s'>" + name +
+                                          "</string><string name='t'>" + name +
+                                          "</string></resources>");
+    ResourceTable table;
+    ASSERT_TRUE(table.addPackage(dir.path() / name, "com.app", kAppPackageId));
+    dir.write(name + ".hrt", toHrt(*table.package(kAppPackageId)));
+    files[i] = (dir.path() / (name + ".hrt")).u8string();
+  }
+  std::mutex mutex;
+  auto current = std::make_shared<const Loaded>(hydroid_res_table_create());
+  ASSERT_NE(current->resources, nullptr);
+  ASSERT_EQ(hydroid_res_table_add_hrt(current->table, files[0].c_str()), 1);
+  const auto now = [&] {
+    const std::lock_guard<std::mutex> lock(mutex);
+    return current;
+  };
+  constexpr int kReaders = 2;
+  constexpr int kReads = 200;
+  std::atomic<int> started{0};
+  std::atomic<int> reads{0};
+  std::atomic<int> wrong{0};
+  std::atomic<int> failed{0};
+  std::atomic<bool> done{false};
+  std::vector<std::thread> readers;
+  for (int t = 0; t < kReaders; t++) {
+    readers.emplace_back([&] {
+      started++;
+      while (!done) {
+        const std::shared_ptr<const Loaded> with = now();
+        hydroid_res_value s{};
+        hydroid_res_value t2{};
+        for (const auto& [name, out] :
+             {std::pair{"com.app:string/s", &s}, std::pair{"com.app:string/t", &t2}}) {
+          const uint32_t id = hydroid_res_table_find(with->table, name, nullptr);
+          if (hydroid_res_resources_value(with->resources, id, out, nullptr) != 1) failed++;
+        }
+        if (!s.string || !t2.string || std::strcmp(s.string, t2.string) != 0) wrong++;
+        reads++;
+      }
+    });
+  }
+  while (started < kReaders) std::this_thread::yield();
+  for (size_t i = 1; i <= 100 || reads < kReads; i++) {
+    hydroid_res_table* const next = hydroid_res_table_copy(now()->table);
+    if (!next || hydroid_res_table_replace_hrt(next, files[i % 2].c_str()) != 1) failed++;
+    auto loaded = std::make_shared<const Loaded>(next);
+    if (!loaded->resources) break;
+    const std::lock_guard<std::mutex> lock(mutex);
+    current.swap(loaded);
+  }
+  done = true;
+  for (std::thread& reader : readers) reader.join();
+  EXPECT_EQ(wrong.load(), 0);
+  EXPECT_EQ(failed.load(), 0);
 }
 
 // A folder that loads can have something to tell too, given in the form of the errors: its strings
@@ -2216,12 +2440,12 @@ TEST(CApi, WalksTheTreeOfAnXmlFile) {
   const TreeApp app;
   hydroid_res_xml_node root{};
   uint32_t resolved = 0;
-  uint32_t generation = 99;
+  uint32_t generation = 0;
   ASSERT_EQ(hydroid_res_resources_xml(app.resources.resources, app.id("@layout/v"), 0, &root,
                                       &resolved, &generation),
             1);
   EXPECT_EQ(resolved, app.id("@layout/v"));
-  EXPECT_NE(generation, 99u);
+  EXPECT_EQ(generation, generationOf(app.resources.resources));
   hydroid_res_xml_info info{};
   hydroid_res_xml_node_info(root, &info);
   EXPECT_EQ(info.is_text, 0);
@@ -2296,10 +2520,10 @@ TEST(CApi, GivesTheColorsOfASelector) {
   const CTheme theme(hydroid_res_theme_create(app.resources.resources));
   ASSERT_EQ(hydroid_res_theme_apply_style(theme.theme, app.id("@style/T"), 1), 1);
   uint32_t color = 0;
-  uint32_t generation = 99;
+  uint32_t generation = 0;
   EXPECT_EQ(hydroid_res_theme_color(theme.theme, c, &color, &generation), 1);
   EXPECT_EQ(color, 0xff102030u);
-  EXPECT_NE(generation, 99u);
+  EXPECT_EQ(generation, generationOf(app.resources.resources));
   EXPECT_EQ(hydroid_res_resources_color(app.resources.resources, c, &color, nullptr), 1);
   EXPECT_EQ(color, 0xffff00ffu);
   EXPECT_EQ(
@@ -2412,13 +2636,13 @@ TEST(CApi, GivesTheTextOfAQuantity) {
   ASSERT_EQ(hydroid_res_resources_set_configuration(app.resources.resources, &device, &en, 1), 1);
   hydroid_res_value value{};
   uint32_t resolved = 0;
-  uint32_t generation = 99;
+  uint32_t generation = 0;
   EXPECT_EQ(hydroid_res_resources_quantity_text(app.resources.resources, app.id("@plurals/p"), 1,
                                                 &value, &resolved, &generation),
             1);
   EXPECT_STREQ(value.string, "text");
   EXPECT_EQ(resolved, app.id("@string/s"));
-  EXPECT_NE(generation, 99u);
+  EXPECT_EQ(generation, generationOf(app.resources.resources));
   EXPECT_EQ(hydroid_res_resources_quantity_text(app.resources.resources, app.id("@plurals/p"), 2,
                                                 &value, &resolved, nullptr),
             1);
@@ -2433,11 +2657,11 @@ TEST(CApi, GivesTheTextOfAQuantity) {
 TEST(CApi, GivesTheFontsOfAFamily) {
   const TreeApp app;
   hydroid_res_font_family* family = nullptr;
-  uint32_t generation = 99;
+  uint32_t generation = 0;
   ASSERT_EQ(hydroid_res_resources_font_family(app.resources.resources, app.id("@font/f"), &family,
                                               &generation),
             1);
-  EXPECT_NE(generation, 99u);
+  EXPECT_EQ(generation, generationOf(app.resources.resources));
   ASSERT_EQ(hydroid_res_font_family_count(family), 1u);
   hydroid_res_font font{};
   ASSERT_EQ(hydroid_res_font_family_font(family, 0, &font), 1);
