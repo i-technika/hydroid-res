@@ -241,20 +241,32 @@ async function addHrt(app, url) {
   const data = app._malloc(size);
   if (data === 0) throw new Error(`no memory for ${url}`);
   let at = 0;
-  for (const reader = response.body.getReader(); ; ) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (at + value.length > size) throw new Error(`${url} has more than its Content-Length`);
-    app.HEAPU8.set(value, data + at);  // app.HEAPU8 is another one after the memory grows.
-    at += value.length;
+  try {
+    for (const reader = response.body.getReader(); ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (at + value.length > size) throw new Error(`${url} has more than its Content-Length`);
+      app.HEAPU8.set(value, data + at);  // app.HEAPU8 is another one after the memory grows.
+      at += value.length;
+    }
+  } catch (error) {
+    app._free(data);
+    throw error;
   }
+  // From here on the library frees them, also where this fails.
   return app._add_hrt(data, at) === 1;
 }
 ```
 
-This needs `-sEXPORTED_FUNCTIONS=_malloc` and `-sEXPORTED_RUNTIME_METHODS=HEAPU8` for the linker. The
-`Content-Length` of a file that the server compresses is that of what it sends, which is less: tell
-the app the size in another way then.
+`app` is the `Module` of the program, or what the function of `-sMODULARIZE` gives. The linker needs
+`-sEXPORTED_RUNTIME_METHODS=HEAPU8`, and the functions that JavaScript calls:
+
+- With a `main()`, as the program above: `-sEXPORTED_FUNCTIONS=_main,_malloc,_free`. Without `_main`
+  there, Emscripten takes the program for one that has none, and `main()` does not run.
+- Without one: `--no-entry -sEXPORTED_FUNCTIONS=_malloc,_free`.
+
+The `Content-Length` of a file that the server compresses is that of what it sends, which is less:
+tell the app the size in another way then.
 
 `tests/consumer-web/` has both, the files that are linked in and those that are downloaded, and CI
 builds it and runs it in Node.
@@ -397,6 +409,24 @@ same fields. A `const char*` that a function returns is of the library, so it is
 `Marshal.PtrToStringUTF8` copies: as a `string` it would be freed too. `tests/csharp/` is such a
 program, which reads a string of a `.hrt` file. The app is of x64, as the DLL. There is no NuGet
 package.
+
+The garbage collector does not see what the library keeps. So the bytes that
+`hydroid_res_table_add_hrt_data` uses are pinned until it calls `release`, and the delegate that it
+calls is kept in a `static` field, not made in the call:
+
+```csharp
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate void Release(IntPtr context);
+
+static readonly Release Unpin = context => GCHandle.FromIntPtr(context).Free();
+
+static bool AddHrt(IntPtr table, byte[] bytes, bool relink)
+{
+    GCHandle pinned = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+    return hydroid_res_table_add_hrt_data(table, pinned.AddrOfPinnedObject(), (nuint)bytes.Length,
+                                          relink ? 1 : 0, Unpin, GCHandle.ToIntPtr(pinned)) == 1;
+}
+```
 
 An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
 with the library has, and one that ships the framework's resources the `NOTICE` in
