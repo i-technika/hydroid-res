@@ -1,4 +1,5 @@
-/* The C API of an installed hydroid-res: a string of the .hrt file given, in two languages. */
+/* The C API of an installed hydroid-res: a string of the .hrt file given, in two languages. With a
+ * version after it, the library is of that one, and not of that of the headers. */
 #include <stdio.h>
 #include <string.h>
 
@@ -16,19 +17,19 @@ static int is(const hydroid_res_resources* resources, uint32_t id, const char* e
 
 int main(int argc, char** argv) {
   const char* locales[] = {"ko-KR"};
+  const char* version = argc == 3 ? argv[2] : HYDROID_RES_VERSION;
   hydroid_res_config device;
   hydroid_res_table* table;
   hydroid_res_resources* resources;
   uint32_t hello;
   int ok;
 
-  if (argc != 2) {
-    fprintf(stderr, "usage: consumer-c <file.hrt>\n");
+  if (argc != 2 && argc != 3) {
+    fprintf(stderr, "usage: consumer-c <file.hrt> [version]\n");
     return 2;
   }
-  if (strcmp(hydroid_res_version(), HYDROID_RES_VERSION) != 0) {
-    fprintf(stderr, "the library is %s, the headers " HYDROID_RES_VERSION "\n",
-            hydroid_res_version());
+  if (strcmp(hydroid_res_version(), version) != 0) {
+    fprintf(stderr, "the library is %s, not %s\n", hydroid_res_version(), version);
     return 1;
   }
   table = hydroid_res_table_create();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hydroid/res/AbiGuard.h"
 #include "hydroid/res/Export.h"
 #include "hydroid/res/VersionNumber.h"
 

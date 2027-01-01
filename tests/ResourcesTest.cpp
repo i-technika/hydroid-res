@@ -1639,5 +1639,218 @@ TEST(ParseLocaleConfig, FailsAsLocaleConfigDoes) {
   EXPECT_EQ(errors[0].message, "failed to open file");
 }
 
+// ---- getLocaleConfig -------------------------------------------------------------------------
+
+// `table` with the res/ folder at `res` as com.example, or with the .hrt file made of that.
+ResourceTable withApp(const ResourceTable& table, const TempDir& dir, bool hrt) {
+  std::vector<Diagnostic> errors;
+  ResourceTable folder = table;
+  EXPECT_TRUE(folder.addPackage(dir.path() / "res", "com.example", kAppPackageId, &errors))
+      << (errors.empty() ? "" : errors[0].message);
+  if (!hrt || !errors.empty()) return folder;
+  dir.write("app.hrt", toHrt(*folder.package("com.example")));
+  ResourceTable out = table;
+  EXPECT_TRUE(out.addHrt(dir.path() / "app.hrt", &errors))
+      << (errors.empty() ? "" : errors[0].message);
+  return out;
+}
+
+// The package android with the two attributes, as the framework has them.
+ResourceTable androidTable(const TempDir& dir) {
+  dir.write("android/values/v.xml",
+            "<resources><attr name='name' format='string'/><public type='attr' name='name'/>"
+            "<attr name='defaultLocale' format='string'/>"
+            "<public type='attr' name='defaultLocale'/></resources>");
+  ResourceTable table;
+  EXPECT_TRUE(table.addPackage(dir.path() / "android", "android", kFrameworkPackageId));
+  return table;
+}
+
+// Of a table, from the folder or a .hrt file, with the package android or without, it is what
+// parseLocaleConfig gives of the file, or fails as that does.
+TEST(GetLocaleConfig, IsThatOfTheFile) {
+  const std::string open = std::string("<locale-config ") + kAndroid;
+  const std::string fr = "<locale android:name=\"fr\"/>";
+  size_t failed = 0;
+  for (const std::string& text : {
+           open + " android:defaultLocale=\"en-US\"><locale android:name=\"en-US\"/>" + fr +
+               "<other><locale android:name=\"de\"/></other>" + fr +
+               "text<locale android:name=\"zh-Hant-TW\"/></locale-config>",
+           open + ">" + fr + "</locale-config>",
+           open + "/>",
+           open + " android:defaultLocale=\"fr-FR-ab\"><locale/><locale android:name=\"no tag\"/>"
+                  "<locale android:name=\"fr-FR-ab\"/><locale name=\"de\"/></locale-config>",
+           open + " android:defaultLocale=\"no tag\"><locale android:name=\"no tag\"/>" + fr +
+               "</locale-config>",
+           open +
+               " android:defaultLocale=\"fr\"><locale android:name=\"fr,de-DE\"/>"
+               "<locale android:name=\"de-DE\"/>" +
+               fr + "</locale-config>",
+           open + R"( android:defaultLocale="en\u0000-US"><locale android:name="\u0065n"/>)" + fr +
+               "</locale-config>",
+           open + " android:defaultLocale=\"@null\"><locale android:name=\"@empty\"/>" + fr +
+               "</locale-config>",
+           open + " android:defaultLocale=\" en\"><locale android:name=\" en\"/>" + fr +
+               "</locale-config>",
+           open + " android:defaultLocale=\"12\"><locale android:name=\"12\"/>" + fr +
+               "</locale-config>",
+           // These fail.
+           open + "\n  android:defaultLocale=\"en-us\"><locale android:name=\"en-US\"/>" +
+               "</locale-config>",
+           open + " android:defaultLocale=\"13\"><locale android:name=\"12\"/></locale-config>",
+           open + " android:defaultLocale=\"de\"/>",
+           "<!-- a comment -->\n<locales " + std::string(kAndroid) + ">" + fr + "</locales>",
+       }) {
+    SCOPED_TRACE(text);
+    TempDir dir;
+    dir.write("res/xml/locales_config.xml", text);
+    std::vector<Diagnostic> fileErrors;
+    const std::optional<LocaleConfig> want =
+        parseLocaleConfig(dir.path() / "res/xml/locales_config.xml", &fileErrors);
+    failed += !want;
+    for (const bool android : {false, true}) {
+      for (const bool hrt : {false, true}) {
+        SCOPED_TRACE(std::string(android ? "with" : "without") + " android" +
+                     (hrt ? ", .hrt" : ""));
+        const ResourceTable table =
+            withApp(android ? androidTable(dir) : ResourceTable(), dir, hrt);
+        const Resources resources(table);
+        const std::optional<ResId> id = table.find("com.example:xml/locales_config");
+        ASSERT_TRUE(id);
+        std::vector<Diagnostic> errors;
+        const std::optional<LocaleConfig> got = getLocaleConfig(resources, *id, &errors);
+        ASSERT_EQ(got.has_value(), want.has_value());
+        ASSERT_EQ(errors.size(), want ? 0u : 1u);
+        if (got) {
+          EXPECT_EQ(got->supported, want->supported);
+          EXPECT_EQ(got->defaultLocale, want->defaultLocale);
+        } else {
+          EXPECT_EQ(errors[0].message, fileErrors.at(0).message);
+          EXPECT_EQ(errors[0].line, fileErrors.at(0).line);
+          EXPECT_EQ(errors[0].file, std::filesystem::path("xml/locales_config.xml"));
+          EXPECT_FALSE(getLocaleConfig(resources, *id));
+        }
+      }
+    }
+  }
+  EXPECT_EQ(failed, 4u);
+}
+
+// A reference is what it leads to for the configuration, as TypedArray.getString has it.
+TEST(GetLocaleConfig, FollowsReferences) {
+  TempDir dir;
+  dir.write("res/values/v.xml",
+            "<resources><string name=\"fr\">fr-FR</string><string name=\"to\">@string/fr</string>"
+            "<string name=\"none\">@null</string><string name=\"styled\"><b>ja</b></string>"
+            "<string name=\"cut\">de\\u0000x</string><integer name=\"n\">5</integer>"
+            "<string name=\"own\">en</string><attr name=\"a\"/></resources>");
+  dir.write("res/values-ko/v.xml", "<resources><string name=\"own\">ko</string></resources>");
+  const auto config = [&](const std::string& defaultLocale, const std::vector<const char*>& names) {
+    std::string text = std::string("<locale-config ") + kAndroid;
+    if (!defaultLocale.empty()) text += " android:defaultLocale=\"" + defaultLocale + "\"";
+    text += ">";
+    for (const char* name : names) text += std::string("<locale android:name=\"") + name + "\"/>";
+    return text + "</locale-config>";
+  };
+  dir.write("res/xml/all.xml",
+            config("@string/to", {"@string/fr", "@string/none", "@string/styled", "@string/cut",
+                                  "@integer/n", "?attr/a", "@xml/all"}));
+  dir.write("res/xml/written.xml", config("@string/to", {"fr-FR"}));
+  dir.write("res/xml/own.xml", config("", {"@string/own"}));
+  dir.write("res/xml/number.xml", config("5", {"@integer/n"}));
+  dir.write("res/xml/null.xml", config("@string/none", {"fr"}));
+  dir.write("res/xml/not.xml", config("@string/own", {"@string/fr"}));
+
+  for (const bool android : {false, true}) {
+    for (const bool hrt : {false, true}) {
+      SCOPED_TRACE(std::string(android ? "with" : "without") + " android" + (hrt ? ", .hrt" : ""));
+      const ResourceTable table = withApp(android ? androidTable(dir) : ResourceTable(), dir, hrt);
+      Resources resources(table);
+      const auto read = [&](const std::string& name) {
+        return getLocaleConfig(resources, table.find("com.example:xml/" + name).value_or(0));
+      };
+      const std::optional<LocaleConfig> all = read("all");
+      ASSERT_TRUE(all);
+      EXPECT_EQ(all->supported, tags({"fr-FR", "ja", "de"}));
+      EXPECT_EQ(all->defaultLocale, parseLanguageTag("fr-FR"));
+      const std::optional<LocaleConfig> written = read("written");
+      ASSERT_TRUE(written);
+      EXPECT_EQ(written->defaultLocale, parseLanguageTag("fr-FR"));
+      // The file alone has only the text of the reference, which is not the name.
+      EXPECT_FALSE(parseLocaleConfig(dir.path() / "res/xml/written.xml"));
+      // The text of a number is that of the string "5".
+      EXPECT_TRUE(read("number"));
+      const std::optional<LocaleConfig> null = read("null");
+      ASSERT_TRUE(null);
+      EXPECT_FALSE(null->defaultLocale);
+      EXPECT_FALSE(read("not"));
+
+      const std::optional<LocaleConfig> own = read("own");
+      ASSERT_TRUE(own);
+      EXPECT_EQ(own->supported, tags({"en"}));
+      resources.setConfiguration(Config{}, tags({"ko-KR"}));
+      const std::optional<LocaleConfig> korean = read("own");
+      ASSERT_TRUE(korean);
+      EXPECT_EQ(korean->supported, tags({"ko"}));
+    }
+  }
+}
+
+// A <locale> that a feature flag leaves out is not in the table, as it is not in an app that aapt2
+// makes, but is in the file, which parseLocaleConfig reads without the flags.
+TEST(GetLocaleConfig, IsWithoutWhatAFlagLeavesOut) {
+  TempDir dir;
+  const std::string locales =
+      "<locale android:name=\"ko\"/><locale android:name=\"de\" android:featureFlag=\"a.b\"/>"
+      "<locale android:name=\"fr\" android:featureFlag=\"!a.b\"/></locale-config>";
+  dir.write("res/xml/a.xml", std::string("<locale-config ") + kAndroid + ">" + locales);
+  dir.write("res/xml/b.xml",
+            std::string("<locale-config ") + kAndroid + " android:defaultLocale=\"de\">" + locales);
+  LoadOptions off;
+  off.featureFlags["a.b"] = false;
+  ResourceTable folder;
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(folder.addPackage(dir.path() / "res", "com.example", kAppPackageId, off, &errors))
+      << (errors.empty() ? "" : errors[0].message);
+  dir.write("app.hrt", toHrt(*folder.package("com.example")));
+  ResourceTable hrt;
+  ASSERT_TRUE(hrt.addHrt(dir.path() / "app.hrt"));
+  for (const ResourceTable* table : {&folder, &hrt}) {
+    SCOPED_TRACE(table == &hrt ? ".hrt" : "res/");
+    const Resources resources(*table);
+    const std::optional<LocaleConfig> a =
+        getLocaleConfig(resources, table->find("com.example:xml/a").value_or(0));
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->supported, tags({"ko", "fr"}));
+    // Its default is none of the names that are left.
+    EXPECT_FALSE(getLocaleConfig(resources, table->find("com.example:xml/b").value_or(0)));
+  }
+  for (const char* file : {"res/xml/a.xml", "res/xml/b.xml"}) {
+    const std::optional<LocaleConfig> all = parseLocaleConfig(dir.path() / file);
+    ASSERT_TRUE(all) << file;
+    EXPECT_EQ(all->supported, tags({"ko", "de", "fr"})) << file;
+  }
+}
+
+TEST(GetLocaleConfig, FailsForWhatIsNoXmlFile) {
+  TempDir dir;
+  dir.write("res/values/v.xml", "<resources><string name=\"s\">fr</string></resources>");
+  dir.write("res/raw/r.xml", std::string("<locale-config ") + kAndroid +
+                                 "><locale android:name=\"fr\"/>" + "</locale-config>");
+  const ResourceTable table = withApp(ResourceTable(), dir, false);
+  const Resources resources(table);
+  for (const char* name : {"string/s", "raw/r", "xml/none"}) {
+    SCOPED_TRACE(name);
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(getLocaleConfig(
+        resources, table.find(std::string("com.example:") + name).value_or(0), &errors));
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_EQ(errors[0].message,
+              "the resource of the LocaleConfig is not there, or is no XML file");
+    EXPECT_TRUE(errors[0].file.empty());
+    EXPECT_EQ(errors[0].line, 0);
+  }
+}
+
 }  // namespace
 }  // namespace hydroid::res

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run the golden dump on a connected device/emulator and copy the JSON into golden/data/, and that
-of its themes and views into golden/styles/data/.
+"""Run the golden dump on a connected device/emulator and copy the JSON into golden/data/, that of
+its themes and views into golden/styles/data/, and that of its font scales into golden/fontscale/data/.
 
 Usage: python scripts/golden/pull_golden.py [--serial SERIAL] [--skip-run] [--app APP]
 Needs adb on PATH (or ANDROID_HOME set) and a debuggable build of the golden app.
@@ -26,7 +26,8 @@ GOLDEN_PROJECT = ROOT / "golden"
 # By --app: the Gradle module, its package, and where the JSON of each folder of its files/ goes.
 APPS = {
     "app": ("app", "com.itechnika.hydroid.golden",
-            {"golden": GOLDEN_PROJECT / "data", "golden-styles": GOLDEN_PROJECT / "styles" / "data"}),
+            {"golden": GOLDEN_PROJECT / "data", "golden-styles": GOLDEN_PROJECT / "styles" / "data",
+             "golden-fontscale": GOLDEN_PROJECT / "fontscale" / "data"}),
     "localeconfig": ("localeconfig", "com.itechnika.hydroid.golden.localeconfig",
                      {"golden": GOLDEN_PROJECT / "localeconfig" / "data"}),
     "nolocale": ("nolocale", "com.itechnika.hydroid.golden.nolocale",
@@ -160,7 +161,7 @@ def main() -> None:
             subprocess.run(adb + ["shell", "cmd", "locale", "set-app-locales", package, "--locales", "''"],
                            check=True)
         result = subprocess.run(
-            # The StyleDumpTests and TreeDumpTest call what is hidden from apps.
+            # The StyleDumpTests, FontScaleDumpTest and TreeDumpTest call what is hidden from apps.
             adb + ["shell", "am", "instrument", "-w", "--no-hidden-api-checks",
                    f"{package}.test/androidx.test.runner.AndroidJUnitRunner"],
             check=True, capture_output=True, text=True)

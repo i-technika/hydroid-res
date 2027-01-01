@@ -8,6 +8,7 @@ add_library(hydroid-res
   core/FeatureFlags.cpp
   core/FolderMerger.cpp
   core/FontFamily.cpp
+  core/FontScaleConverter.cpp
   core/LocaleConfig.cpp
   core/LocaleData.cpp
   core/MappedFile.cpp
@@ -48,7 +49,7 @@ target_compile_features(hydroid-res PUBLIC cxx_std_17)
 # sum into one otherwise, and so may clang-cl with /arch:AVX2 (#382), for which MSVC is true too and
 # which takes Clang's own options behind /clang:. MSVC's cl does not unless asked to, since Visual
 # Studio 2022: that of 2019 may on arm64.
-# ColorStateList.KeepsTheFloatsOfJava fails where they are fused.
+# ColorStateList.KeepsTheFloatsOfJava and GoldenFontScale fail where they are fused.
 if(NOT MSVC)
   set(hydroid_res_no_fusing -ffp-contract=off)
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
@@ -57,8 +58,8 @@ else()
   set(hydroid_res_no_fusing "")
 endif()
 if(hydroid_res_no_fusing)
-  set_source_files_properties(core/Cam16.cpp core/ColorStateList.cpp PROPERTIES
-    COMPILE_OPTIONS ${hydroid_res_no_fusing})
+  set_source_files_properties(core/Cam16.cpp core/ColorStateList.cpp core/FontScaleConverter.cpp
+    PROPERTIES COMPILE_OPTIONS ${hydroid_res_no_fusing})
 endif()
 # These include core/FileOffsetBits.h before all else, and a parent project may ask for a precompiled
 # header, which would put others before it (#450).
@@ -71,6 +72,12 @@ set_source_files_properties(core/MappedFile.cpp core/ResScanner.cpp PROPERTIES
 get_target_property(hydroid_res_type hydroid-res TYPE)
 if(hydroid_res_type STREQUAL "SHARED_LIBRARY")
   target_compile_definitions(hydroid-res PUBLIC HYDROID_RES_SHARED PRIVATE HYDROID_RES_BUILDING)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Nor the templates of the C++ library, which hidden visibility does not hide (#474).
+    set(hydroid_res_exports ${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
+    target_link_options(hydroid-res PRIVATE "LINKER:--version-script=${hydroid_res_exports}")
+    set_property(TARGET hydroid-res APPEND PROPERTY LINK_DEPENDS ${hydroid_res_exports})
+  endif()
 endif()
 
 # A static library only names what it links, which whoever links it then needs. One that is to be

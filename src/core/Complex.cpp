@@ -6,6 +6,13 @@
 #include "core/JavaInt.h"
 
 namespace hydroid::res {
+namespace {
+
+// TypedValue.INCHES_PER_PT and INCHES_PER_MM.
+constexpr float kInchesPerPt = 1.0f / 72;
+constexpr float kInchesPerMm = 1.0f / 25.4f;
+
+}  // namespace
 
 std::optional<uint32_t> floatToComplex(float value, uint32_t unit) {
   // Mirrors the unit branch of ResTable::stringToFloat. Every step stays in float like the
@@ -56,10 +63,32 @@ float applyDimension(DimUnit unit, float value, const DisplayMetrics& metrics) {
   switch (unit) {
     case DimUnit::Px: return value;
     case DimUnit::Dp: return value * metrics.density;
-    case DimUnit::Sp: return value * metrics.scaledDensity;
-    case DimUnit::Pt: return value * metrics.xdpi * (1.0f / 72);
+    case DimUnit::Sp:
+      if (metrics.fontScaleConverter) {
+        return metrics.fontScaleConverter->convertSpToDp(value) * metrics.density;
+      }
+      return value * metrics.scaledDensity;
+    case DimUnit::Pt: return value * metrics.xdpi * kInchesPerPt;
     case DimUnit::In: return value * metrics.xdpi;
-    case DimUnit::Mm: return value * metrics.xdpi * (1.0f / 25.4f);
+    case DimUnit::Mm: return value * metrics.xdpi * kInchesPerMm;
+  }
+  return 0;
+}
+
+float deriveDimension(DimUnit unit, float pixels, const DisplayMetrics& metrics) {
+  // 0 for a divisor of 0, as what applyDimension gives there is 0 too.
+  const auto per = [&](float divisor) { return divisor == 0 ? 0 : pixels / divisor; };
+  switch (unit) {
+    case DimUnit::Px: return pixels;
+    case DimUnit::Dp: return per(metrics.density);
+    case DimUnit::Sp:
+      if (metrics.fontScaleConverter) {
+        return metrics.fontScaleConverter->convertDpToSp(per(metrics.density));
+      }
+      return per(metrics.scaledDensity);
+    case DimUnit::Pt: return per(metrics.xdpi) / kInchesPerPt;
+    case DimUnit::In: return per(metrics.xdpi);
+    case DimUnit::Mm: return per(metrics.xdpi) / kInchesPerMm;
   }
   return 0;
 }
