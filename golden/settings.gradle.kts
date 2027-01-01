@@ -21,4 +21,5 @@ rootProject.name = "hydroid-golden"
 include(":app")
 include(":localeconfig")
 include(":nolocale")
+include(":spans")
 include(":trees")

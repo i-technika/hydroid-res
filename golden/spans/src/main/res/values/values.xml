@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts with tags in what has more than one: getQuantityText, getTextArray and TypedArray. -->
+<resources>
+    <plurals name="files">
+        <item quantity="one"><b>%d</b> file 😀<i>!</i></item>
+        <item quantity="other">파일 <b>%d</b>개, <font color="#ff0000"><u>모두</u></font></item>
+    </plurals>
+    <plurals name="references">
+        <item quantity="one">@string/emoji</item>
+        <item quantity="other">@string/alias</item>
+    </plurals>
+
+    <string-array name="texts">
+        <item>plain</item>
+        <item>한<b>국</b>어😀<i>😀</i></item>
+        <item>@string/nested</item>
+        <item>@string/li_paragraphs</item>
+        <item><annotation k="v"></annotation>x</item>
+        <item>@string/alias</item>
+    </string-array>
+
+    <attr name="span_inline" format="string" />
+    <attr name="span_reference" format="string" />
+    <attr name="span_plain" format="string" />
+    <declare-styleable name="SpanView">
+        <attr name="span_inline" />
+        <attr name="span_reference" />
+        <attr name="span_plain" />
+    </declare-styleable>
+    <style name="Spans">
+        <item name="span_inline">가<b>나<font size="12" face="serif">😀</font></b> <a href="x">다</a></item>
+        <item name="span_reference">@string/height</item>
+        <item name="span_plain">plain</item>
+    </style>
+</resources>
