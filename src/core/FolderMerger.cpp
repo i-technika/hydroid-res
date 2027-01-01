@@ -148,6 +148,7 @@ ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
     const std::deque<ParsedResource>& resources = folders[f].resources;
     for (size_t i = 0; i < resources.size(); i += 1 + resources[i].children) {
       const ParsedResource& r = resources[i];
+      if (r.ofReference) continue;
       if (isValue(r) || (f == app && std::holds_alternative<FileData>(r.value))) last[keyOf(r)] = f;
     }
   }
@@ -160,6 +161,7 @@ ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
   for (size_t f = 0; f < folders.size(); f++) {
     ParsedFolder& folder = folders[f];
     std::deque<ParsedResource>& resources = folder.resources;
+    std::vector<Family> ids;  // what the @+id/s of the next value make, which are only with it
     while (!resources.empty()) {
       const auto end = resources.begin() + static_cast<ptrdiff_t>(1 + resources.front().children);
       Family family(std::move_iterator(resources.begin()), std::move_iterator(end));
@@ -167,6 +169,10 @@ ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
       const ParsedResource& r = family.front();
       if (!isValue(r)) {
         std::move(family.begin(), family.end(), std::back_inserter(out.resources));
+        continue;
+      }
+      if (r.ofReference) {
+        ids.push_back(std::move(family));
         continue;
       }
       const Config& config = dirs.of(r.source.file).config;
@@ -180,12 +186,25 @@ ParsedFolder mergeFolders(std::vector<ParsedFolder> folders) {
           styleables.emplace(std::move(name), std::move(family));
         }
       } else if (last.at(keyOf(r)) == f) {
-        values[file].resources.push_back(std::move(family));
+        std::vector<Family>& kept = values[file].resources;
+        std::move(ids.begin(), ids.end(), std::back_inserter(kept));
+        kept.push_back(std::move(family));
       }
+      ids.clear();
     }
     std::move(folder.xmlFiles.begin(), folder.xmlFiles.end(), std::back_inserter(out.xmlFiles));
     std::move(folder.sameFlatName.begin(), folder.sameFlatName.end(),
               std::back_inserter(out.sameFlatName));
+  }
+  // A macro is a value as any other, but always of the default configuration.
+  std::map<std::string, size_t> lastMacro;
+  for (size_t f = 0; f < folders.size(); f++) {
+    for (const ParsedMacro& macro : folders[f].macros) lastMacro[macro.name] = f;
+  }
+  for (size_t f = 0; f < folders.size(); f++) {
+    for (ParsedMacro& macro : folders[f].macros) {
+      if (lastMacro.at(macro.name) == f) out.macros.push_back(std::move(macro));
+    }
   }
   defineAttrs(values);
   for (auto& [file, of] : values) {

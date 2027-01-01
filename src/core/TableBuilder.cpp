@@ -332,11 +332,20 @@ std::string expectedFormats(uint32_t formats) {
   return out;
 }
 
+// The macros of the package, by name.
+using Macros = std::map<std::string, ParsedMacro>;
+
 class Linker {
  public:
   Linker(PackageData& package, const std::map<Key, std::vector<PendingValue>>& entries,
-         const std::map<Key, ResId>& ids, const ResourceTable& deps, Diagnostics& diag)
-      : package_(package), entries_(entries), ids_(ids), deps_(deps), diag_(diag) {}
+         const std::map<Key, ResId>& ids, const Macros& macros, const ResourceTable& deps,
+         Diagnostics& diag)
+      : package_(package),
+        entries_(entries),
+        ids_(ids),
+        macros_(macros),
+        deps_(deps),
+        diag_(diag) {}
 
   std::optional<Value> link(const ParsedValue& value, const Source& source) {
     struct Visitor {
@@ -475,22 +484,28 @@ class Linker {
   // give nullopt. What names android while it is not loaded is left as it is written: the attribute
   // as one of no package, and a reference as text.
   std::optional<XmlTree::Attribute> linkXmlAttribute(const ParsedXmlAttribute& attribute) {
-    const ParsedItem& value = attribute.value;
+    const Source& source = attribute.value.source;
     XmlTree::Attribute out;
-    out.ns = pooled(attribute.ns, value.source);
-    out.name = pooled(attribute.name, value.source);
+    out.ns = pooled(attribute.ns, source);
+    out.name = pooled(attribute.name, source);
     const AttrInfo* info = nullptr;
     if (attribute.attr && linksInto(attribute.attr->package)) {
       const ResName& attr = *attribute.attr;
-      const std::optional<ResId> id = resolve(attr, value.source, Naming::XmlAttribute);
+      const std::optional<ResId> id = resolve(attr, source, Naming::XmlAttribute);
       if (!id) return std::nullopt;
       info = attrInfo(attr, *id);
       if (!info) {
-        notAnAttr(attr, value.source, Naming::XmlAttribute);
+        notAnAttr(attr, source, Naming::XmlAttribute);
         return std::nullopt;
       }
       out.attr = *id;
     }
+    std::optional<ParsedItem> contents;
+    if (isMacro(attribute.value) && linksInto(attribute.value.ref.package)) {
+      contents = expand(attribute.value, info ? info->formats : kFormatAny, /*allowRaw=*/false);
+      if (!contents) return std::nullopt;
+    }
+    const ParsedItem& value = contents ? *contents : attribute.value;
     switch (value.kind) {
       case ParsedItem::Kind::Reference:
       case ParsedItem::Kind::AttrRef:
@@ -518,8 +533,13 @@ class Linker {
         out.value = Value::string(pooled(buildXmlString(value.text), value.source));
         return out;
       case ParsedItem::Kind::Literal: out.value = value.literal; return out;
+      // Only of a macro. aapt2 writes an empty string for one with tags.
       case ParsedItem::Kind::String:
+        out.value = Value::string(pooled(value.text, source));
+        return out;
       case ParsedItem::Kind::StyledString:
+        out.value = Value::string(pooled("", source));
+        return out;
       case ParsedItem::Kind::Id: break;  // of values files alone
     }
     return std::nullopt;
@@ -677,7 +697,56 @@ class Linker {
     return it->second;
   }
 
+  static bool isMacro(const ParsedItem& item) {
+    return item.kind == ParsedItem::Kind::Reference && item.ref.otherType == "macro";
+  }
+
+  // ReferenceLinker::LinkReference for a reference to a macro: what the macro holds, read as one of
+  // `formats`, or, for a style item (`allowRaw`), as the item would be with it in place of the
+  // reference. Problems go to the diagnostics, and give nullopt.
+  std::optional<ParsedItem> expand(ParsedItem item, uint32_t formats, bool allowRaw) {
+    std::set<std::string> seen;
+    while (isMacro(item)) {
+      const auto it = own(item.ref.package) ? macros_.find(item.ref.entry) : macros_.end();
+      if (it == macros_.end()) {
+        resolve(item.ref, item.source);  // for its error
+        return std::nullopt;
+      }
+      // aapt2 runs out of stack here.
+      if (!seen.insert(it->first).second) {
+        diag_.error(item.source, written(item.ref) + " refers to itself");
+        return std::nullopt;
+      }
+      const ParsedMacro& macro = it->second;
+      const std::string name = written(item.ref);
+      const Source source = item.source;
+      item = macro.contents;
+      item.source = source;
+      if (item.kind != ParsedItem::Kind::Raw || allowRaw) continue;
+      if (std::optional<Value> v = parseLiteral(item.text, formats)) {
+        item.kind = ParsedItem::Kind::Literal;
+        item.literal = *v;
+      } else if (formats & kFormatString) {
+        item.kind = ParsedItem::Kind::String;
+        item.text = macro.string;
+      } else if (item.text.empty()) {
+        item.kind = ParsedItem::Kind::Literal;
+        item.literal = Value::null();
+      } else {
+        diag_.error(source, "failed to substitute macro " + name +
+                                ": failed to parse contents as one of type(s) " +
+                                formatsToString(formats));
+        return std::nullopt;
+      }
+    }
+    return item;
+  }
+
   std::optional<Value> linkItem(const ParsedItem& item) {
+    if (isMacro(item)) {
+      const std::optional<ParsedItem> contents = expand(item, item.formats, /*allowRaw=*/false);
+      return contents ? linkItem(*contents) : std::nullopt;
+    }
     switch (item.kind) {
       case ParsedItem::Kind::Literal: return item.literal;
       case ParsedItem::Kind::Reference:
@@ -856,8 +925,21 @@ class Linker {
     // (#330). It links one again once it has its attribute, and so gives its error twice, which
     // hydroid does not.
     std::vector<std::optional<Value>> references(parsed.items.size());
+    std::map<size_t, ParsedItem> ofMacros;
+    const auto valueOf = [&](size_t i) -> const ParsedItem& {
+      const auto macro = ofMacros.find(i);
+      return macro == ofMacros.end() ? parsed.items[i].value : macro->second;
+    };
     for (size_t i = 0; i < parsed.items.size(); i++) {
-      const ParsedItem& value = parsed.items[i].value;
+      if (isMacro(parsed.items[i].value)) {
+        auto contents = expand(parsed.items[i].value, 0, /*allowRaw=*/true);
+        if (!contents) {
+          ok = false;
+          continue;
+        }
+        ofMacros.emplace(i, std::move(*contents));
+      }
+      const ParsedItem& value = valueOf(i);
       if (!isReference(value)) continue;
       references[i] = linkItem(value);
       ok &= references[i].has_value();
@@ -883,10 +965,10 @@ class Linker {
         ok = false;
         continue;
       }
-      std::optional<Value> value = item.value.kind == ParsedItem::Kind::Raw
-                                       ? coerce(item.value, *info)
-                                   : isReference(item.value) ? references[i]
-                                                             : linkItem(item.value);
+      const ParsedItem& unlinked = valueOf(i);
+      std::optional<Value> value = unlinked.kind == ParsedItem::Kind::Raw ? coerce(unlinked, *info)
+                                   : isReference(unlinked)                ? references[i]
+                                                                          : linkItem(unlinked);
       if (!value) {
         ok = false;
         continue;
@@ -913,7 +995,8 @@ class Linker {
     for (const ParsedArray::Item& i : parsed.items) {
       if (i.disabled) {
         // Linked as the others, which only a reference can fail, and then left out.
-        ok &= !isReference(i.value) || resolve(i.value.ref, i.value.source).has_value();
+        const std::optional<ParsedItem> item = expand(i.value, i.value.formats, false);
+        ok &= item && (!isReference(*item) || resolve(item->ref, item->source).has_value());
         continue;
       }
       std::optional<Value> v = linkItem(i.value);
@@ -968,6 +1051,7 @@ class Linker {
   PackageData& package_;
   const std::map<Key, std::vector<PendingValue>>& entries_;
   const std::map<Key, ResId>& ids_;
+  const Macros& macros_;
   const ResourceTable& deps_;
   Diagnostics& diag_;
   std::unordered_map<std::string, uint32_t> stringIndex_;
@@ -1011,7 +1095,10 @@ bool movePrivateAttrs(std::map<Key, PendingEntry>& entries, Diagnostics& diag) {
 // order of type and name, and then the other entries take what is left.
 class IdAssigner {
  public:
-  IdAssigner(uint8_t package, Diagnostics& diag) : package_(package), diag_(diag) {}
+  // `macros` is whether the package has any: aapt2 gives their type a type id as any other, though
+  // the table has no such type, so that the types after it get others.
+  IdAssigner(uint8_t package, bool macros, Diagnostics& diag)
+      : package_(package), macros_(macros), diag_(diag) {}
 
   // Takes `id` for `key`: it must be of this package, of a type id no other type has, and of no
   // other entry. Entries that are not staged are all of one type id, which no staged entry after
@@ -1083,7 +1170,15 @@ class IdAssigner {
   std::optional<ResId> next(const Key& key, const Source& source) {
     auto type = typeIds_.find(key.first);
     if (type == typeIds_.end()) {
-      while (nextType_ <= 0xff && types_.count(static_cast<uint8_t>(nextType_))) nextType_++;
+      const auto skipTaken = [&] {
+        while (nextType_ <= 0xff && types_.count(static_cast<uint8_t>(nextType_))) nextType_++;
+      };
+      skipTaken();
+      if (macros_ && key.first > ResType::Layout) {
+        macros_ = false;
+        nextType_++;
+        skipTaken();
+      }
       if (nextType_ > 0xff) {
         // aapt2 stops on a check of its own here.
         diag_.error(source, "can't assign type ID to type " + std::string(toString(key.first)) +
@@ -1110,6 +1205,7 @@ class IdAssigner {
 
  private:
   uint8_t package_;
+  bool macros_;  // whether their type is still to be given its type id
   Diagnostics& diag_;
   std::map<uint8_t, ResType> types_;    // the type each type id is of
   std::map<ResType, uint8_t> typeIds_;  // the type id of the entries of each that are not staged
@@ -1306,6 +1402,16 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
   for (const Diagnostic& d : folder.sameFlatName) diag.error({d.file, d.line}, d.message);
   if (diag.failed()) return std::nullopt;
 
+  Macros macros;
+  for (ParsedMacro& macro : folder.macros) {
+    std::string macroName = macro.name;
+    if (!macros.try_emplace(std::move(macroName), std::move(macro)).second) {
+      diag.error(macro.source, "resource 'macro/" + macro.name +
+                                   "' has a conflicting value for configuration ()");
+      return std::nullopt;
+    }
+  }
+
   // Every value of every entry, one for each configuration and product.
   std::map<Key, PendingEntry> entries;
   for (size_t f = 0; f < files.size(); f++) {
@@ -1438,7 +1544,7 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
   }
 
   std::map<Key, ResId> ids;
-  IdAssigner assigner(id, diag);
+  IdAssigner assigner(id, !macros.empty(), diag);
   for (const auto& [key, entry] : entries) {
     if (entry.id) {
       if (!assigner.reserve(key, *entry.id, entry.staged, entry.idSource)) return std::nullopt;
@@ -1486,14 +1592,14 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
     package.types.push_back(std::move(type));
   }
 
-  Linker linker(package, all, ids, deps, diag);
+  Linker linker(package, all, ids, macros, deps, diag);
   // What ProductFilter leaves out, and the values of disabled flags, are linked into a package of
   // its own, for their errors only: aapt2 flattens only what is kept, so none of it is in the
   // table, nor its strings in the pool.
   PackageData left;
   left.id = id;
   left.name = name;
-  Linker leftLinker(left, all, ids, deps, diag);
+  Linker leftLinker(left, all, ids, macros, deps, diag);
   for (const auto& [key, values] : all) {
     EntryData& entry = *package.entry(ids[key]);
     // ReferenceLinker gives this of each entry before it links its values, so it comes after the

@@ -1569,23 +1569,24 @@ TEST(ResourceTable, NamesHaveTheCharactersOfTheTable) {
 }
 
 // The elements that ResourceTable.h says are not read yet fail the load, each where it starts, in a
-// folder with qualifiers too, and what is around them does not. aapt2 37.0.0 takes them all, but
-// for a macro in a folder with qualifiers, and so the golden cases cannot have them.
+// folder with qualifiers too, and what is around them does not. aapt2 37.0.0 takes them all, and so
+// the golden cases cannot have them.
 TEST(ResourceTable, ElementsNotReadYetAreErrors) {
   const std::string body =
       "<resources><string name='s'>x</string>\n"
       "<overlayable name='O'>\n<policy type='public'>\n"
       "<item type='string' name='s'/></policy></overlayable>\n"
-      "<macro name='m'>@string/s</macro>\n"
+      "<skip/>\n"
       "<add-resource type='string' name='s'/>\n"
       "<configVarying name='c'>1</configVarying>\n"
-      "<item type='macro' name='n'>@string/s</item>\n"
+      "<skip/>\n"
       "<item type='configVarying' name='d'>1</item>\n"
       "<string name='t'>x</string></resources>";
   const std::vector<std::pair<int, std::string>> expected = {
-      {2, "<overlayable> is not supported yet"},  {5, "<macro> is not supported yet"},
-      {6, "<add-resource> is not supported yet"}, {7, "<configVarying> is not supported yet"},
-      {8, "<macro> is not supported yet"},        {9, "<configVarying> is not supported yet"},
+      {2, "<overlayable> is not supported yet"},
+      {6, "<add-resource> is not supported yet"},
+      {7, "<configVarying> is not supported yet"},
+      {9, "<configVarying> is not supported yet"},
   };
   for (const char* folder : {"values", "values-land"}) {
     SCOPED_TRACE(folder);
@@ -1600,6 +1601,29 @@ TEST(ResourceTable, ElementsNotReadYetAreErrors) {
       EXPECT_EQ(d.file, dir.path() / "com.example" / folder / "v.xml") << d;
     }
     EXPECT_EQ(got, expected) << errorsOf(errors);
+  }
+}
+
+// aapt2 37.0.0 runs out of stack on the first two, and takes the last in compile but fails later.
+TEST(ResourceTable, MacrosNotReadAreErrors) {
+  const std::vector<std::pair<std::string, std::string>> cases = {
+      {"<macro name='m'>@macro/m</macro><string name='s'>@macro/m</string>",
+       "macro/m refers to itself"},
+      {"<macro name='m'>@macro/n</macro><macro name='n'>@macro/m</macro><attr name='a'/>"
+       "<style name='S'><item name='a'>@macro/m</item></style>",
+       "macro/m refers to itself"},
+      {"<macro name='m' product='tablet'>x</macro>", "<macro> with a product is not supported yet"},
+  };
+  for (const auto& [body, expected] : cases) {
+    TempDir dir;
+    ResourceTable table;
+    std::vector<Diagnostic> errors;
+    EXPECT_FALSE(load(table, dir, {{"values/v.xml", "<resources>" + body + "</resources>"}},
+                      "com.example", 0x7f, &errors))
+        << body;
+    ASSERT_EQ(errors.size(), 1u) << body << errorsOf(errors);
+    EXPECT_EQ(errors[0].message, expected);
+    EXPECT_EQ(errors[0].line, 1);
   }
 }
 

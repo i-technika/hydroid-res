@@ -160,6 +160,19 @@ TEST(FolderMerger, ReplacesStylesPluralsAndArraysAsAWhole) {
   EXPECT_EQ(m["id/of_low"], "none");
 }
 
+// The plugin keeps a macro as any other value, and aapt2 reads it where it is named.
+TEST(FolderMerger, TakesTheMacroOfTheFolderOverTheOthers) {
+  const Merged m({
+      {"low/values/v.xml",
+       "<macro name=\"all\">#111</macro><macro name=\"low\">#111</macro>"
+       "<color name=\"all\">@macro/all</color><color name=\"low\">@macro/low</color>"},
+      {"high/values/v.xml", "<macro name=\"all\">#222</macro>"},
+      {"app/values/v.xml", "<macro name=\"all\">#333</macro>"},
+  });
+  EXPECT_EQ(m["color/all"], "() #ff333333");
+  EXPECT_EQ(m["color/low"], "() #ff111111");
+}
+
 TEST(FolderMerger, TakesAValueOfALibraryOverAFileOfAnother) {
   const Merged m({
       {"low/values/v.xml",
