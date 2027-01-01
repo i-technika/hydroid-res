@@ -1,0 +1,24 @@
+name: Release check
+
+# Gets a version that is released as an app does, by its tag. No other run sees that the URLs and
+# checksums of its Package.swift are right, as the release has its files only after them.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, as 1.2.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    name: Swift package
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build a package with the release
+        run: scripts/package/test_release.sh "$VERSION"
+        env:
+          VERSION: ${{ inputs.version }}

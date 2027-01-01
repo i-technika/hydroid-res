@@ -15,18 +15,18 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either; `needs` lists what a `.hrt` file names of other packages ([A screen that an app downloads](#a-screen-that-an-app-downloads)) |
-| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/`, `swift/` and `xcode/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); and `constants/`, programs that use the constants of `hydroid-rc` |
-| `scripts/package/` | Makes the packages of a release |
+| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/`, `swift/` and `xcode/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); `constants/`, programs that use the constants of `hydroid-rc`; and `abi/`, a C program of an earlier version, which must run with this one ([Compatibility](#compatibility)) |
+| `scripts/package/` | Makes the packages of a release, and tries them ([Making a release](#making-a-release)) |
 | `scripts/xcode/` | What compiles `res/` in a build of Xcode ([In Xcode](#in-xcode)) |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
 | `golden/styles/data/` | What Android's themes and `obtainStyledAttributes` gave views, dumped by the same app |
 | `golden/fontscale/data/` | What Android made of sizes in sp under font scales, dumped by the same app |
-| `golden/localeconfig/` | A second app, with a LocaleConfig and a default locale, and `data/`, what Android picked for it ([Golden data](#golden-data)) |
-| `golden/nolocale/` | A third app, with no locales but the pseudo-locales, and `data/`, what Android picked for it |
+| `golden/localeconfig/` | An app with a LocaleConfig and a default locale, and `data/`, what Android picked for it ([Golden data](#golden-data)) |
+| `golden/nolocale/` | An app with no locales but the pseudo-locales, and `data/`, what Android picked for it |
 | `golden/spans/` | An app of texts with tags in them, and `data/`, the spans Android made of them |
-| `golden/trees/` | A fourth app, of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
-| `golden/libraries/` | A fifth app, with AppCompat and Material Components: the list of the libraries whose `res/` it has, `table.tsv`, `trees.tsv` and `styleables.txt`, what its APK has, and `data/`, what Android gave their views ([AppCompat and Material Components](#appcompat-and-material-components)) |
+| `golden/trees/` | An app of `<selector>` colors, `<font-family>`s and `<plurals>`, and `data/`, what Android made of them |
+| `golden/libraries/` | An app with AppCompat and Material Components: the list of the libraries whose `res/` it has, `table.tsv`, `trees.tsv` and `styleables.txt`, what its APK has, and `data/`, what Android gave their views ([AppCompat and Material Components](#appcompat-and-material-components)) |
 | `golden/table/res/` | A `res/` folder with every kind of value and file, for the table tests |
 | `golden/aapt2/` | What the SDK's aapt2 makes of literal values, resource folder names, strings and whole `res/` folders |
 | `golden/aosp/` | The folder names of AOSP's framework `res/`, which must all parse |
@@ -46,6 +46,11 @@ exactly those versions, built with their default options (pugixml's `PUGIXML_WCH
 changes its API), and found through their CMake package configs (point `CMAKE_PREFIX_PATH` at them
 if needed). On MSVC they must also be built against the shared CRT, in the configuration you build
 (Debug or Release).
+
+For the tests, which are on unless hydroid-res is part of another project, configuring also
+downloads the 18 `.aar` files of AppCompat, Material Components and what they use, from Google's
+Maven repository ([AppCompat and Material Components](#appcompat-and-material-components)).
+`-DHYDROID_RES_BUILD_TESTS=OFF` leaves out the tests and all that only they need.
 
 hydroid-res is a static library unless `BUILD_SHARED_LIBS` is on. A shared build exports only the
 public API, links the fetched pugixml and expat statically without exporting them, and, as the
@@ -556,7 +561,7 @@ withExtension: nil)` finds, and in a package `Bundle.module`:
 - A `res/` folder of very many files does not build in a target of an Xcode project ("Argument list
   too long"), as Xcode gives the command the path of each: 3,000 do, and 12,000 do not.
 - In the targets of an Xcode project no path or option can have `$`, `` ` ``, `"` or `\` in it.
-- Xcode downloads the plugin's file, of 7.7 MB, with the package, also for an app that does not
+- Xcode downloads the plugin's file, of about 8 MB, with the package, also for an app that does not
   use the plugin. Nothing of it gets into that app.
 
 **Without the plugin**, a Run Script phase does the same, for a project that has the XCFramework by
@@ -633,18 +638,18 @@ From 1.0, and until 2.0:
   - What Android itself changes. The answers are those of the release that hydroid-res follows
     (`kEmulatedSdkVersion` and `kEmulatedMinorVersion`), its rules and its tables of languages and
     plurals included, and a minor release may follow a later one: 1.0 follows Android 37.0, and 1.1
-    follows 37.2. A device that gives no version (`sdk_version` and `minor_version` both 0) is of it
-    too; one that gives 37 alone is of 37.0 in both. Read back
+    and 1.2 follow 37.2. A device that gives no version (`sdk_version` and `minor_version` both 0)
+    is of it too; one that gives 37 alone is of 37.0 in all of them. Read back
     (`hydroid_res_resources_configuration`, `Resources::configuration`), the configuration of a
-    device that gave none has both numbers, 37 and 2 in 1.1: to give it another version, or none,
-    set both.
+    device that gave none has both numbers, 37 and 2 in 1.1 and 1.2: to give it another version, or
+    none, set both.
 - **`.hrt` files** that 1.2 or a later 1.x makes are read by every 1.x after it, so an app and what
-  it downloads need not be updated together. An older 1.x reads a newer file too, unless that has
-  something the older one must know to read it, or to link it again, and then says so. The files of
-  1.0 and 1.1 are of a format of their own: 1.2 does not read them, and says that they are to be
-  compiled again. A file that names something of another one, as an app does of `framework.hrt`,
-  still loads only with the one it was compiled with, or linked again by name
-  ([Compiled tables](#compiled-tables)).
+  it downloads need not be updated together. From 1.2 on, an older 1.x reads a newer file too,
+  unless that has something the older one must know to read it, or to link it again, and then says
+  so. The files of 1.0 and 1.1 are of a format of their own: 1.2 does not read them, and says that
+  they are to be compiled again. Nor do 1.0 and 1.1 read those of 1.2 or later. A file that names
+  something of another one, as an app does of `framework.hrt`, still loads only with the one it was
+  compiled with, or linked again by name ([Compiled tables](#compiled-tables)).
 
 The version in the shared library's name on Linux and macOS is `major.minor`, as it has the C++ API
 too, so a program does not start with that of another minor version. A DLL's name has none:
@@ -678,8 +683,9 @@ the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool
 
 ## Making a release
 
-1. On a branch that has all of `main`, set the version in `project()` of `CMakeLists.txt` and in the
-   URLs of `Package.swift` (`CMake.SwiftPackageVersion` fails where they differ).
+1. On a branch that has all of `main`, set the version in `project()` of `CMakeLists.txt`, in the
+   URLs of `Package.swift` and in the `GIT_TAG` of [the web project](#in-a-web-project) above
+   (`CMake.SwiftPackageVersion` fails where they differ).
 2. Run CI in its full scope on that commit, and download the artifacts `package-*` of the run.
 3. Put the SHA-256 of its `CHydroidRes.xcframework.zip` and `hydroid-rc.artifactbundle.zip` into
    `Package.swift`, with the folder that has the two, those of `package-apple`:
@@ -701,9 +707,17 @@ the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool
    of this source: go on from step 2 with the merge. The second fails unless the files are those in
    `Package.swift`, and of its version. CI does not see either.
 5. Tag the merge `v<version>`, and give the release the files of step 2, those two among them. Swift
-   packages of that version work from then on, so upload before the tag is announced. Never move the
-   tag: SwiftPM remembers what a version was, and refuses another. What is wrong with it is put
-   right in the next patch version.
+   packages of that version work from then on. Never move the tag: SwiftPM remembers what a version
+   was, and refuses another. What is wrong with it is put right in the next patch version.
+6. Before you announce it, get the release as an app does, by its tag:
+
+   ```sh
+   gh workflow run release-check.yml -f version=<version>
+   ```
+
+   This builds a Swift package with it in Xcode, on a runner. On a Mac,
+   `scripts/package/test_release.sh <version>` does the same. Nothing before this step sees whether
+   the URLs and checksums of `Package.swift` lead to the files.
 
 ## Golden data
 
@@ -931,7 +945,7 @@ python scripts/golden/pull_golden.py --app trees
 in place of theirs. None of their files is in this repository: `libraries.txt` names each library
 whose `res/` the app has, in the order they are merged, with its SHA-256, and CMake downloads them
 from Google's Maven repository for the tests, unless `HYDROID_RES_USE_SYSTEM_DEPS` is on, which
-downloads nothing and skips the four tests. hydroid merges them as the plugin does
+downloads nothing and skips the tests below. hydroid merges them as the plugin does
 ([Android libraries](#android-libraries)), and
 
 - `Aapt2Table.AppWithLibrariesDumpsLikeItsApk` compares all of the package with `table.tsv`, what
@@ -944,7 +958,10 @@ downloads nothing and skips the four tests. hydroid merges them as the plugin do
   `R.txt` of that app, as no dump has them;
 - `GoldenStyle.GivesWhatAndroidGaveWithLibraries` compares the attributes of buttons and texts under
   eight themes of the two, and all that four of these give, with `data/*.json`, which the app's own
-  `StyleDumpTest` dumps under three conditions.
+  `StyleDumpTest` dumps under three conditions;
+- `Hrt.GoldenTablesReadBackTheSame` and `Hrt.GoldenTablesLinkedAgainAreAsCompiledAgain` take this
+  app too, as a [compiled table](#compiled-tables), and the second a screen made for it. Without
+  the libraries they leave only this app out.
 
 The app is built with the same aapt2 flags as `golden/aapt2` ([What aapt2 makes](#what-aapt2-makes)).
 To raise a version, change `golden/libraries/build.gradle.kts`, and run
@@ -1163,6 +1180,38 @@ be another one by then. In C the `relink` of `hydroid_res_table_add_hrt_data` is
   const std::string file = folderOf[std::string(v->package->name)] + "/" +
                            v->package->files[v->value.index()].path;
   ```
+
+A screen names what the app has made `<public>` as `@com.example:color/brand`. All else in the app
+is private, which is everything in an app that has no `<public>`, and the themes and attributes of
+its [libraries](#android-libraries) too. To name that, say that you mean to, as for aapt2. In
+`values/`:
+
+```xml
+<resources xmlns:app="http://schemas.android.com/apk/prv/res/com.example">
+  <color name="title">@*com.example:color/brand</color>
+  <style name="Theme.Home" parent="*com.example:Theme.App">
+    <item name="*com.example:colorPrimary">@color/title</item>
+    <item name="android:textColorLink">?app:attr/colorPrimary</item>
+  </style>
+</resources>
+```
+
+And in a layout:
+
+```xml
+<com.google.android.material.button.MaterialButton
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/prv/res/com.example"
+    android:textColor="?app:attr/colorPrimary"
+    app:cornerRadius="4dp" />
+```
+
+- `prv` in the namespace is what makes all that has its prefix private. With `apk/res/com.example`
+  only what is `<public>` is found.
+- An attribute of the theme has no form with `*`: `?*com.example:attr/colorPrimary` is not a
+  private reference, in aapt2 neither. Use the prefix, as above.
+- The app can instead make public what its screens use: `<public type="attr" name="colorPrimary"/>`
+  in its `values/`.
 
 `hydroid-rc needs` lists what a file names of other packages. It reads that file alone, without the
 app or the framework, so the list can be checked against a version of the app before the screen is
