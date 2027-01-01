@@ -227,7 +227,7 @@ source of hydroid-res, or pugixml or expat, which are inside the library.
 
 | File | For |
 | --- | --- |
-| `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static framework |
+| `CHydroidRes.xcframework.zip` | iOS 13, watchOS 9 and Mac Catalyst 13.1 (macOS 10.15), or later, devices and simulators: the C API, a static framework |
 | `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
 | `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
 | `hydroid-res-<version>-linux-x64-shared.tar.gz`, `-linux-arm64-shared.tar.gz`, `-windows-x64-shared.zip` | The same with a shared library: `libhydroid-res.so`, and on Windows the DLL of Debug and of Release, their import libraries and their `.pdb` files |
@@ -288,15 +288,28 @@ Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POST
 
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
 `import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
-`#import <CHydroidRes/hydroid_res.h>`. Of the C++ API there is nothing in it, nor `hydroid-rc`: that
-of the macOS package makes the `.hrt` files of the app, on the Mac that builds it. The library asks
-for the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs of
-file timestamps. The framework's own privacy manifest gives the reason, `C617.1`, for files in the
-app's container, so the app need not. It is static: the code is in the app's executable, and what
-Xcode puts into the app's `Frameworks/` is the manifest, with an empty library beside it. An app
-that takes the XCFramework without the package sets it to "Embed & Sign", as the manifest is left
-out otherwise. It is left out too where only an app extension uses the package: add the package to
-the app's target as well.
+`#import <CHydroidRes/hydroid_res.h>`. From 1.2.0 it is for watchOS and Mac Catalyst too. A Mac app
+that is not of Mac Catalyst takes the macOS package. Of the C++ API there is nothing in it, nor
+`hydroid-rc`: that of the macOS package makes the `.hrt` files of the app, on the Mac that builds
+it. The library asks for the size of the files it reads with `stat` and `fstat`, which Apple counts
+among the APIs of file timestamps. The framework's own privacy manifest gives the reason, `C617.1`,
+for files in the app's container, so the app need not. It is static: the code is in the app's
+executable, and what Xcode puts into the app's `Frameworks/` is the manifest, with an empty library
+beside it. An app that takes the XCFramework without the package sets it to "Embed & Sign", as the
+manifest is left out otherwise. It is left out too where only an app extension uses the package: add
+the package to the app's target as well.
+
+A watch gets the values of folders as `values-watch` where the app says that it is one, with the
+numbers of Android's `AConfiguration`. The screen of an Apple Watch is a rectangle with round
+corners, which is `notround` to Android: folders as `values-round` are for a screen that is a
+circle, and are not picked:
+
+```swift
+var device = hydroid_res_config()
+device.ui_mode_type = 6  // watch
+device.screen_round = 1  // notround
+hydroid_res_resources_set_configuration(resources, &device, nil, 0)
+```
 
 **Neither.** Put `include/` on the include path and link the library. On Linux that is
 `libhydroid-res.a -lstdc++ -lm`, in this order, and on macOS `libhydroid-res.a -lc++`. On Windows it
