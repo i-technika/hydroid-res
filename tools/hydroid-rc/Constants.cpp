@@ -335,7 +335,8 @@ std::string list(const std::vector<ResId>& ids, const std::string& indent) {
 
 constexpr std::string_view kAbout =
     "Made by hydroid-rc: do not edit. The ids are those of the .hrt file made of the same "
-    "resources, and of no other.";
+    "resources, and of no other. A file that is linked again as it loads (relink) may get others: "
+    "its resources are found by name.";
 
 // What R is in may be called Int, so the types are named with their module. codeOf takes no Swift.
 std::string swift(const std::vector<Group>& groups, const CodeOptions& options) {

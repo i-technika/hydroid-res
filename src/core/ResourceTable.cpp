@@ -3,13 +3,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <ostream>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "core/FolderMerger.h"
 #include "core/PackageImage.h"
 #include "core/Parsed.h"
 #include "core/PathUtf8.h"
@@ -54,6 +57,26 @@ std::string whyTaken(const ResourceTable& table, std::string_view name, uint8_t 
   };
   return "cannot load " + described(name, id) + ": " + described(there->name, there->id) +
          " is already loaded";
+}
+
+// Gives an error for each folder that is given twice, of the app's `res` and its `libraries`, also
+// where it is written in two ways. Its files would conflict with themselves.
+void checkGivenOnce(const std::filesystem::path& res,
+                    const std::vector<std::filesystem::path>& libraries,
+                    detail::Diagnostics& diag) {
+  const auto same = [](const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code error;  // of one that is not there, which the scanner gives
+    return std::filesystem::equivalent(a, b, error) && !error;
+  };
+  for (auto library = libraries.begin(); library != libraries.end(); ++library) {
+    if (same(*library, res)) {
+      diag.error({*library, 0}, "the folder is given as a library and as the app's own");
+    } else if (std::any_of(libraries.begin(), library, [&](const std::filesystem::path& before) {
+                 return same(before, *library);
+               })) {
+      diag.error({*library, 0}, "the folder is given twice as a library");
+    }
+  }
 }
 
 // The id that a package compiled with `id` takes in `table`: that, or if it is another's, the
@@ -126,16 +149,29 @@ bool ResourceTable::load(const std::filesystem::path& res, std::string_view name
     diag.error({}, "a package needs a name and an id other than 0");
   } else if (std::string why = whyTaken(*this, name, id); !why.empty()) {
     diag.error({}, std::move(why));
+  } else {
+    checkGivenOnce(res, options.libraries, diag);
   }
   std::shared_ptr<const Package> loaded;
   if (!diag.failed()) {
-    detail::ParsedFolder folder;
-    // Compile goes on past an error of reading, which it gives among those of each file's table,
-    // where it was read (#156).
-    diag.track(&folder);
     const std::string packageName(name);
-    detail::scanResFolder(res, packageName, options, folder, diag);
-    diag.track(nullptr);
+    detail::ParsedFolder folder;
+    if (options.libraries.empty()) {
+      // Compile goes on past an error of reading, which it gives among those of each file's table,
+      // where it was read (#156).
+      diag.track(&folder);
+      detail::scanResFolder(res, packageName, options, folder, diag);
+      diag.track(nullptr);
+    } else {
+      // From the last library, which every other is over, to the first, and then the app. The
+      // errors of reading come before any other.
+      std::vector<detail::ParsedFolder> folders;
+      for (auto it = options.libraries.rbegin(); it != options.libraries.rend(); ++it) {
+        detail::scanResFolder(*it, packageName, options, folders.emplace_back(), diag);
+      }
+      detail::scanResFolder(res, packageName, options, folders.emplace_back(), diag);
+      folder = detail::mergeFolders(std::move(folders), packageName);
+    }
     const std::optional<detail::PackageData> built =
         detail::buildPackage(std::move(folder), packageName, id, options, *this, diag);
     if (built && built->types.empty() && !mayBeEmpty) {
@@ -383,6 +419,13 @@ std::optional<std::string> ResourceTable::nameOf(ResId id) const {
   const Entry* e = p ? p->entry(id) : nullptr;
   if (!e) return std::nullopt;
   return key(p->name, p->typeWithId(typeId(id))->type, e->name);
+}
+
+std::ostream& operator<<(std::ostream& os, const Text& text) { return os << text.view(); }
+
+std::string_view toHrt(const Package& package) {
+  const detail::ImageHeader& header = detail::headerOf(package);
+  return {reinterpret_cast<const char*>(&header), header.size};
 }
 
 }  // namespace hydroid::res

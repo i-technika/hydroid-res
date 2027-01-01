@@ -633,6 +633,64 @@ TEST(CApi, ReplacesAndRemovesAPackage) {
   EXPECT_NE(hydroid_res_table_find(copy.table, "com.app:string/s", nullptr), 0u);
 }
 
+// As Hrt.ReplacesAScreenByOneThatIsLinkedAgain, in C: a new screen that was compiled with another
+// app than the one there is, whose resources are found by their names.
+TEST(CApi, ReplacesAPackageByItsNames) {
+  TempDir dir;
+  dir.write("one/values/v.xml",
+            "<resources><string name='gone'>g</string><string name='s'>one</string></resources>");
+  dir.write("two/values/v.xml",
+            "<resources><string name='a'>a</string><string name='b'>b</string>"
+            "<string name='s'>two</string></resources>");
+  const auto screen = [](const std::string& strings) {
+    return "<resources><string name='title'>@*com.app:string/s</string>" + strings + "</resources>";
+  };
+  dir.write("old/values/v.xml", screen(""));
+  dir.write("new/values/v.xml", screen("<string name='more'>more</string>"));
+  dir.write("bad/values/v.xml", screen("<string name='more'>@*com.app:string/gone</string>"));
+  const auto path = [&](const char* name) { return (dir.path() / name).u8string(); };
+  for (const char* name : {"new", "bad"}) {
+    ResourceTable table;
+    ASSERT_TRUE(table.addPackage(dir.path() / "one", "com.app", kAppPackageId));
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(table.addPackage(dir.path() / name, "com.screen", 0x80, &errors)) << errors.at(0);
+    dir.write(std::string(name) + ".hrt", toHrt(*table.package("com.screen")));
+  }
+
+  CTable c;  // after `dir`, whose files it has mapped
+  ASSERT_EQ(hydroid_res_table_add_package(c.table, path("two").c_str(), "com.app", 0x7f), 1);
+  // Not there yet, so there is none to replace.
+  EXPECT_EQ(hydroid_res_table_replace_hrt_relinked(c.table, path("new.hrt").c_str()), 0);
+  ASSERT_EQ(hydroid_res_table_add_package(c.table, path("old").c_str(), "com.screen", 0x80), 1);
+  const CResources r(c.table);
+  const uint32_t before = generationOf(r.resources);
+
+  // Without that, only the app it was compiled with will do.
+  EXPECT_EQ(hydroid_res_table_replace_hrt(c.table, path("new.hrt").c_str()), 0);
+  EXPECT_STRNE(hydroid_res_table_error(c.table), "");
+  EXPECT_EQ(hydroid_res_table_replace_hrt_relinked(c.table, path("bad.hrt").c_str()), 0);
+  const std::string error = hydroid_res_table_error(c.table);
+  EXPECT_NE(error.find("bad.hrt: com.app:string/gone, which it names, is not in the package "
+                       "com.app that is loaded\n"),
+            std::string::npos)
+      << error;
+  EXPECT_EQ(hydroid_res_table_replace_hrt_relinked(c.table, "\xff"), 0);
+  EXPECT_STRNE(hydroid_res_table_error(c.table), "");
+  EXPECT_EQ(generationOf(r.resources), before);
+  EXPECT_EQ(hydroid_res_table_find(c.table, "com.screen:string/more", nullptr), 0u);
+
+  ASSERT_EQ(hydroid_res_table_replace_hrt_relinked(c.table, path("new.hrt").c_str()), 1)
+      << hydroid_res_table_error(c.table);
+  EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  EXPECT_NE(generationOf(r.resources), before);
+  EXPECT_NE(hydroid_res_table_find(c.table, "com.screen:string/more", nullptr), 0u);
+  const uint32_t title = hydroid_res_table_find(c.table, "com.screen:string/title", nullptr);
+  hydroid_res_value value{};
+  ASSERT_EQ(hydroid_res_resources_resolved_value(r.resources, title, 0, &value, nullptr, nullptr),
+            1);
+  EXPECT_STREQ(value.string, "two");
+}
+
 // As Hrt.IsReplacedInACopyAsOthersRead, in C: a table and its resources take the place of others at
 // once, and those go after the last thread that reads them.
 TEST(CApi, ReplacesInACopyAsOthersRead) {
@@ -821,6 +879,78 @@ TEST(CApi, LoadsWithFeatureFlags) {
   EXPECT_STREQ(hydroid_res_table_error(c.table),
                "No name given for one or more flags in: a.b=true,\n");
   EXPECT_EQ(hydroid_res_table_find(c.table, "com.example:string/s", nullptr), 0u);
+}
+
+// A file that was compiled with another version of the app is linked again by the names in it, and
+// where some of them are not there, the error has a line for each and the table is as it was.
+TEST(CApi, LoadsAHrtFileThatIsLinkedAgain) {
+  TempDir dir;
+  const auto app = [&](const std::string& folder, const std::string& values) {
+    dir.write(folder + "/values/v.xml", "<resources>" + values + "</resources>");
+    return (dir.path() / folder).u8string();
+  };
+  const std::string mode =
+      "<attr name='mode'><enum name='off' value='0'/><enum name='on' value='1'/></attr>";
+  const std::string one = app("one", mode + "<string name='s'>one</string>");
+  const std::string two =
+      app("two", "<attr name='first'/>" + mode + "<string name='a'/><string name='s'>two</string>");
+  const std::string three = app(
+      "three", "<attr name='mode'><enum name='on' value='2'/></attr><color name='s'>#fff</color>");
+  const std::string screen = (dir.path() / "screen.hrt").u8string();
+  {
+    dir.write("screen/values/v.xml",
+              "<resources><string name='title'>@*com.app:string/s</string>"
+              "<style name='S'><item name='*com.app:mode'>on</item></style></resources>");
+    ResourceTable table;
+    ASSERT_TRUE(table.addPackage(dir.path() / "one", "com.app", kAppPackageId));
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(table.addPackage(dir.path() / "screen", "com.screen", 0x80, &errors))
+        << errors.at(0);
+    dir.write("screen.hrt", toHrt(*table.package("com.screen")));
+  }
+
+  // Without that, only the app it was compiled with will do.
+  for (const std::string& with : {one, two}) {
+    SCOPED_TRACE(with);
+    CTable c;
+    ASSERT_EQ(hydroid_res_table_add_package(c.table, with.c_str(), "com.app", 0x7f), 1);
+    EXPECT_EQ(hydroid_res_table_add_hrt(c.table, screen.c_str()), with == one ? 1 : 0);
+  }
+
+  CTable c;
+  ASSERT_EQ(hydroid_res_table_add_package(c.table, two.c_str(), "com.app", 0x7f), 1);
+  ASSERT_EQ(hydroid_res_table_add_hrt_relinked(c.table, screen.c_str()), 1)
+      << hydroid_res_table_error(c.table);
+  EXPECT_STREQ(hydroid_res_table_error(c.table), "");
+  {
+    const CResources r(c.table);
+    hydroid_res_value value;
+    const uint32_t title = hydroid_res_table_find(c.table, "com.screen:string/title", nullptr);
+    ASSERT_EQ(hydroid_res_resources_resolved_value(r.resources, title, 0, &value, nullptr, nullptr),
+              1);
+    EXPECT_STREQ(value.string, "two");
+  }
+  // Its name is taken now.
+  EXPECT_EQ(hydroid_res_table_add_hrt_relinked(c.table, screen.c_str()), 0);
+
+  CTable other;
+  ASSERT_EQ(hydroid_res_table_add_package(other.table, three.c_str(), "com.app", 0x7f), 1);
+  EXPECT_EQ(hydroid_res_table_add_hrt_relinked(other.table, screen.c_str()), 0);
+  const std::string error = hydroid_res_table_error(other.table);
+  EXPECT_EQ(std::count(error.begin(), error.end(), '\n'), 2) << error;
+  EXPECT_NE(error.find("screen.hrt: \"on\" of com.app:attr/mode, which it names, is 2 in the "
+                       "package com.app that is loaded, and was 1 in the one it was compiled "
+                       "with\n"),
+            std::string::npos)
+      << error;
+  EXPECT_NE(
+      error.find("screen.hrt: com.app:string/s, which it names, is not in the package com.app "
+                 "that is loaded\n"),
+      std::string::npos)
+      << error;
+  EXPECT_EQ(hydroid_res_table_find(other.table, "com.screen:string/title", nullptr), 0u);
+  EXPECT_EQ(hydroid_res_table_add_hrt_relinked(other.table, "\xff"), 0);
+  EXPECT_STRNE(hydroid_res_table_error(other.table), "");
 }
 
 // The options are those within their size, and an option that is not known is an error unless it is

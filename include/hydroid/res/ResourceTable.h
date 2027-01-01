@@ -111,13 +111,17 @@
 // raw-de/, and it fails on values-b+de+1901/ (#198). hydroid does not do that, and so can pick
 // another value from such a folder than that app does.
 //
-// Not read yet, and so an error: <overlayable>, <macro>, <add-resource> and <configVarying>, and a
-// type with a name of its own after a '.', which aapt2 has beside the type it is of, as string.x is
-// beside string: <item type="string.x">, <string.x>, <public>, <java-symbol> and <public-group> of
-// one, and @+id.x/name in the package being loaded, wherever it is, in a tools: attribute too. So
-// is an id of an XML file that aapt2 link reads again as one of such a type, or of configVarying or
-// macro: @+id/string.x/com.example:n is com.example:string.x/id/n. The table keeps no
-// file but as its path, and what an XML file holds, as aapt2 compiles it (XmlTree).
+// What a <macro> holds takes the place of each @macro/ that names it, and the macro itself is not
+// in the table, as in an APK.
+//
+// Not read yet, and so an error: <overlayable>, <add-resource> and <configVarying>, a <macro> of a
+// product other than "default", and a type with a name of its own after a '.', which aapt2 has
+// beside the type it is of, as string.x is beside string: <item type="string.x">, <string.x>,
+// <public>, <java-symbol> and <public-group> of one, and @+id.x/name in the package being loaded,
+// wherever it is, in a tools: attribute too. So is an id of an XML file that aapt2 link reads again
+// as one of such a type, or of configVarying or macro: @+id/string.x/com.example:n is
+// com.example:string.x/id/n. The table keeps no file but as its path, and what an XML file holds,
+// as aapt2 compiles it (XmlTree).
 
 namespace hydroid::res {
 
@@ -170,7 +174,8 @@ enum class FileType : uint8_t {
 struct FileRef {
   Text path;
   // UTF-8, its folder and name in res/ with '/': "drawable-hdpi/icon.png". The file is at
-  // res / std::filesystem::u8path(source.view()).
+  // res / std::filesystem::u8path(source.view()). Of a package loaded with LoadOptions::libraries,
+  // res is the app's folder if it has the file there, or else the first of the libraries that does.
   Text source;
   // Where in `source` it is, for the XML an <aapt:attr> holds, the one element in it: empty for the
   // file itself, {1} for the second <aapt:attr> of it in document order, {1, 0} for the first in
@@ -257,7 +262,8 @@ struct AttrDecl {
   List<Symbol> symbols;  // in the order of their names
 };
 
-// The value of a StyleableDecl: the attributes of a <declare-styleable>, in the order written.
+// The value of a StyleableDecl: the attributes of a <declare-styleable>, in the order written, but
+// of one made of more than one in the order LoadOptions::libraries gives.
 struct StyleableDecl {
   List<ResId> attrs;
 };
@@ -403,6 +409,35 @@ struct LoadOptions {
   // read for the XML trees: up to 29, a <gradient> with no android:angle is given one of 0, as
   // aapt2 gives it, since from Android 10 on a gradient with none goes from top to bottom.
   int minSdk = 0;
+  // The res/ folders of the Android libraries the app uses, as AppCompat and Material, unpacked
+  // from their .aar files, of those they use in turn too. addPackage makes them one package with
+  // the app's own res/, as the Android Gradle plugin (9.5.1) does, so that all of them find the
+  // resources of all as their own. They are in the order the plugin has them, that of the app's
+  // runtime classpath, which no rule gives: the printLibraries task of
+  // golden/libraries/build.gradle.kts prints it.
+  // Where two define one resource in one configuration:
+  //   - The app's is taken over that of any library, and that of a library over that of one after
+  //     it. A style is replaced as a whole, not merged. But a value in a values file of any library
+  //     is taken over a file of any, as color/x.xml, which the plugin adds before.
+  //   - A <declare-styleable> in values/ has the <attr>s of all of the name there, those of
+  //     the last library first, each as it is first written there: a format="" given to it only
+  //     after that is lost, and without another definition the attr is then one of any format, not
+  //     an error. One in a folder with qualifiers, as values-land/, is replaced as a whole.
+  //   - A styleable, as an <attr>, has no configuration. Of the <declare-styleable>s left in
+  //     folders of different qualifiers, in one library or more, it has the <attr>s of all, in the
+  //     order of their names, those of the package android last. Of such <attr>s with different
+  //     formats, the one in values/ is taken, or else that of the folder whose qualifiers sort
+  //     last.
+  //   - The ids an XML file makes stay, also those of a file that another is taken over.
+  //   - What a library makes <public> is not public.
+  // Two values in one configuration of one folder conflict as they do without libraries, two
+  // <declare-styleable>s too, where the plugin has errors of its own, but for two that another
+  // folder's is taken over. So do two <attr>s with different formats and the same qualifiers, in
+  // one folder or two, where one of them is in a <declare-styleable>, or both are. The errors of
+  // reading the folders then come before all others, and name the file with the folder as it is
+  // given here. A folder given twice, or that is the app's own too, is an error.
+  // With an initializer, so that LoadOptions{flags} gives no warning of a field left out.
+  std::vector<std::filesystem::path> libraries = {};
 };
 
 // Reads `text`, what aapt2 takes after --feature-flags, "a.b:ro=true,c.d=false", into `flags`, over
@@ -440,6 +475,7 @@ struct HrtOptions {
   //   - Where another package has its package id, it takes the lowest that is left from 0x80 on, or
   //     else from 0x02 to 0x7e, so what it holds is to be found by name. The framework, 0x01, has
   //     none but its own.
+  // `hydroid-rc needs` prints what a file names, and those texts, without the packages.
   // It costs nothing where the packages are those the file was compiled with, and else memory for
   // the pages of the file with an id that changes.
   bool relink = false;
@@ -503,13 +539,18 @@ class PackageList {
 // or a copy, whatever is added to it. removePackage takes out one package, and replaceHrt that and
 // the packages that name resources of it, so after them nothing that was read from the table before
 // is to be used, unless a copy made before them still has it. What points to nothing stays: a
-// Config that was copied, a ColorStateList, an AttributeSet, a std::string.
+// Config that was copied, a color, a std::string. So does the memory of a ColorStateList and of an
+// AttributeSet, but the ids in them, those of the states of each color and of the attributes, the
+// style and the source of an element, are of before replaceHrt, and may be those of other resources
+// now: they give a wrong value then, and no error, and are to be read again.
 //
 // A const function may be called from any thread at any time, and so may a copy be made, but not
 // while the table changes: while it is assigned to, or by one of the functions that are not const.
 // Nor may a Resources of it, or a Theme of that, be used then. An app that replaces a package as
-// other threads read makes a copy, replaces it in that, makes a Resources of the copy, and has them
-// read both from then on. The table of before goes once none of them reads it.
+// other threads read makes a copy, replaces it in that, makes a Resources of the copy, and each
+// Theme again of that, with its styles found by their names in the copy, and has them read those
+// from then on. A Theme of the Resources before is of the table before, and goes before the two,
+// which go once none of the threads reads them.
 class ResourceTable {
  public:
   // Loads the res/ folder at `res` as the package `name` with the id `id`, after those already
@@ -589,7 +630,10 @@ class ResourceTable {
   // A resource may have another id after it, in the packages that are linked again too if the new
   // one has another package id. So ids are found again by their names, the styles of a Theme too,
   // which keeps their ids: Theme::clear(), and then applyStyle with those of now. An id that is
-  // kept may be one of another resource.
+  // kept may be one of another resource, in a ColorStateList or an AttributeSet too.
+  //
+  // A Resources with a LocaleConfig is without it from then on until its next setConfiguration, as
+  // after any change of the table (setConfiguration).
   //
   // Once no table has the package of before, its file is not mapped any more, and may be deleted.
   // Until then the new one is best a file of another name, as Windows may refuse to put one in the

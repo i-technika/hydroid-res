@@ -5,18 +5,21 @@ add_executable(hydroid-res-tests
   Aapt2TableTest.cpp
   Aapt2ValueTest.cpp
   CAbiTest.cpp
+  CApiSpanTest.cpp
   CApiTest.cpp
   ColorStateListTest.cpp
   ComplexTest.cpp
   ConfigMatchTest.cpp
   ConfigParserTest.cpp
   ConstantsTest.cpp
+  FolderMergerTest.cpp
   FontFamilyTest.cpp
   GoldenComplexTest.cpp
   GoldenFontScaleTest.cpp
   GoldenLocaleConfigTest.cpp
   GoldenMatchTest.cpp
   GoldenNoLocaleTest.cpp
+  GoldenSpanTest.cpp
   GoldenStyleTest.cpp
   GoldenTreeTest.cpp
   HrtTest.cpp
@@ -43,6 +46,9 @@ target_link_libraries(hydroid-res-tests PRIVATE
   hydroid::res pugixml::pugixml GTest::gtest_main nlohmann_json::nlohmann_json)
 # Every directory a consumer of hydroid::res includes from, for PublicHeaders.AreAscii.
 set(public_include_dirs "$<JOIN:$<TARGET_PROPERTY:hydroid-res,INTERFACE_INCLUDE_DIRECTORIES>,|>")
+# The Android libraries cmake/Dependencies.cmake fetched, the first over the others: none with
+# HYDROID_RES_USE_SYSTEM_DEPS, which fetches nothing, and the tests of them are skipped.
+list(JOIN hydroid_res_android_libraries "|" android_libraries)
 target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_AAPT2_APP_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/app_table.txt"
   HYDROID_AAPT2_APP_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/app_trees.txt"
@@ -66,9 +72,18 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_GOLDEN_LOCALECONFIG_GRADLE="${PROJECT_SOURCE_DIR}/golden/localeconfig/build.gradle.kts"
   HYDROID_GOLDEN_NOLOCALE_DIR="${PROJECT_SOURCE_DIR}/golden/nolocale/data"
   HYDROID_GOLDEN_NOLOCALE_GRADLE="${PROJECT_SOURCE_DIR}/golden/nolocale/build.gradle.kts"
+  HYDROID_GOLDEN_SPANS_DIR="${PROJECT_SOURCE_DIR}/golden/spans/data"
+  HYDROID_GOLDEN_SPANS_GRADLE="${PROJECT_SOURCE_DIR}/golden/spans/build.gradle.kts"
   HYDROID_GOLDEN_STYLES_DIR="${PROJECT_SOURCE_DIR}/golden/styles/data"
   HYDROID_GOLDEN_TREES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/data"
   HYDROID_GOLDEN_TREES_GRADLE="${PROJECT_SOURCE_DIR}/golden/trees/build.gradle.kts"
+  HYDROID_LIBRARIES_RES_DIRS="${android_libraries}"
+  HYDROID_LIBRARIES_APP_RES_DIR="${PROJECT_SOURCE_DIR}/golden/libraries/src/main/res"
+  HYDROID_LIBRARIES_DIR="${PROJECT_SOURCE_DIR}/golden/libraries/data"
+  HYDROID_LIBRARIES_GRADLE="${PROJECT_SOURCE_DIR}/golden/libraries/build.gradle.kts"
+  HYDROID_LIBRARIES_TABLE="${PROJECT_SOURCE_DIR}/golden/libraries/table.tsv"
+  HYDROID_LIBRARIES_TREES="${PROJECT_SOURCE_DIR}/golden/libraries/trees.tsv"
+  HYDROID_LIBRARIES_STYLEABLES="${PROJECT_SOURCE_DIR}/golden/libraries/styleables.txt"
   HYDROID_HRT_DIR="${PROJECT_SOURCE_DIR}/tests/hrt"
   HYDROID_LOCALE_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_locale_data.py"
   HYDROID_LOCALE_TABLES="${PROJECT_SOURCE_DIR}/src/core/LocaleDataTables.inc"
@@ -81,6 +96,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_PUBLIC_INCLUDE_DIRS="${public_include_dirs}"
   HYDROID_README="${PROJECT_SOURCE_DIR}/README.md"
   HYDROID_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+  HYDROID_SPANS_RES_DIR="${PROJECT_SOURCE_DIR}/golden/spans/src/main/res"
   HYDROID_TABLE_RES_DIR="${PROJECT_SOURCE_DIR}/golden/table/res"
   HYDROID_TEST_RES_DIR="${PROJECT_SOURCE_DIR}/golden/app/src/main/res"
   HYDROID_TREES_RES_DIR="${PROJECT_SOURCE_DIR}/golden/trees/src/main/res"
@@ -293,6 +309,19 @@ if(TARGET hydroid-rc)
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-packages"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcPackages.cmake)
+  # It merges the res/ folders of the libraries of an app into its package (#470).
+  add_test(NAME HydroidRc.MergesLibraries
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-libraries"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcLibraries.cmake)
+  # It lists what a .hrt file names of other packages, with none of them there (#468).
+  add_test(NAME HydroidRc.ListsWhatAFileNeeds
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DLATER=${CMAKE_CURRENT_SOURCE_DIR}/needs/later.hrt"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-needs"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcNeeds.cmake)
   # It writes nothing but what it is asked for, also when several run at once, and says what is
   # wrong with what it is asked for (#407 to #412, #423, #424).
   add_test(NAME HydroidRc.WritesOnlyItsOwnFiles

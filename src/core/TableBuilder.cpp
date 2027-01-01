@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "core/Formats.h"
 #include "core/ValuesParser.h"
 #include "core/Whitespace.h"
 #include "core/Xml.h"
@@ -104,8 +105,10 @@ std::string hex(const char* format, uint32_t x) {
 constexpr int kLastSdkOfAngle = 29;
 
 // Where two values of one configuration and product meet: in one file, which aapt2 compile turns
-// into a table of its own, or in two, whose tables aapt2 link merges.
-enum class Stage : uint8_t { Compile, Link };
+// into a table of its own, or in two, whose tables aapt2 link merges. The Android Gradle plugin
+// gives link the values of each configuration as an overlay (-R) of those before them, whatever
+// folders it has made them of (ParsedFolder::mergedValues).
+enum class Stage : uint8_t { Compile, Link, Overlay };
 
 // Ids and, in the file that defines them, the <attr>s of <declare-styleable>s, which yield to any
 // other value. aapt2 link sees no <attr> as weak (#81): of two that agree, it keeps the first.
@@ -150,8 +153,31 @@ std::optional<Collision> resolveFlags(FlagStatus existing, FlagStatus incoming) 
   return takeNew ? Collision::TakeNew : Collision::KeepOriginal;
 }
 
+// Whether the files at `a` and `b` are in one res/ folder.
+bool inOneFolder(const Source& a, const Source& b) {
+  const std::filesystem::path& pathA = a.file;
+  const std::filesystem::path& pathB = b.file;
+  return pathA.parent_path().parent_path() == pathB.parent_path().parent_path();
+}
+
+// Styleable::MergeWith, which aapt2 calls of an overlay: the attributes of both, in the order of
+// package, "" first, and name.
+void addAttrs(ParsedStyleable& into, std::vector<ParsedStyleable::Attr> from) {
+  std::map<std::pair<std::string, std::string>, ParsedStyleable::Attr> byName;
+  for (std::vector<ParsedStyleable::Attr>* attrs : {&into.attrs, &from}) {
+    for (ParsedStyleable::Attr& attr : *attrs) {
+      std::pair<std::string, std::string> name(attr.name.package, attr.name.entry);
+      byName.try_emplace(std::move(name), std::move(attr));
+    }
+  }
+  into.attrs.clear();
+  for (auto& [name, attr] : byName) into.attrs.push_back(std::move(attr));
+}
+
 // Puts `incoming` among the `values` of one entry, as `stage` resolves its collision with the value
-// of its configuration and product. False on a conflict, `incoming` left as it was.
+// of its configuration and product. False on a conflict, `incoming` left as it was. Link takes the
+// value of a later res/ folder over one it conflicts with, as aapt2 does of its overlays (-R). An
+// Overlay is over the values before it, but the plugin fails on a file and a value of one folder.
 bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stage) {
   const auto same = std::find_if(values.begin(), values.end(), [&](const PendingValue& v) {
     return v.config == incoming.config && v.product == incoming.product;
@@ -161,10 +187,25 @@ bool merge(std::vector<PendingValue>& values, PendingValue& incoming, Stage stag
     return true;
   }
   const std::optional<Collision> byFlags = resolveFlags(same->flag.status, incoming.flag.status);
+  if (!byFlags && stage == Stage::Overlay) {
+    auto* styleable = std::get_if<ParsedStyleable>(&same->value);
+    auto* more = std::get_if<ParsedStyleable>(&incoming.value);
+    if (styleable && more) {
+      addAttrs(*styleable, std::move(more->attrs));
+      return true;
+    }
+  }
   switch (byFlags ? *byFlags : resolveCollision(same->value, incoming.value, stage)) {
     case Collision::KeepOriginal: return true;
     case Collision::TakeNew: *same = std::move(incoming); return true;
-    case Collision::Conflict: return false;
+    case Collision::Conflict:
+      if (stage == Stage::Compile) return false;
+      if (inOneFolder(same->source, incoming.source) &&
+          (stage == Stage::Link || std::holds_alternative<FileData>(same->value))) {
+        return false;
+      }
+      *same = std::move(incoming);
+      return true;
   }
   return false;
 }
@@ -322,11 +363,20 @@ std::string expectedFormats(uint32_t formats) {
   return out;
 }
 
+// The macros of the package, by name.
+using Macros = std::map<std::string, ParsedMacro>;
+
 class Linker {
  public:
   Linker(PackageData& package, const std::map<Key, std::vector<PendingValue>>& entries,
-         const std::map<Key, ResId>& ids, const ResourceTable& deps, Diagnostics& diag)
-      : package_(package), entries_(entries), ids_(ids), deps_(deps), diag_(diag) {}
+         const std::map<Key, ResId>& ids, const Macros& macros, const ResourceTable& deps,
+         Diagnostics& diag)
+      : package_(package),
+        entries_(entries),
+        ids_(ids),
+        macros_(macros),
+        deps_(deps),
+        diag_(diag) {}
 
   std::optional<Value> link(const ParsedValue& value, const Source& source) {
     struct Visitor {
@@ -337,9 +387,7 @@ class Linker {
       std::optional<Value> operator()(const ParsedArray& v) { return l.linkArray(v); }
       std::optional<Value> operator()(const ParsedPlurals& v) { return l.linkPlurals(v); }
       std::optional<Value> operator()(const ParsedAttr& v) { return l.linkAttr(v, source); }
-      std::optional<Value> operator()(const ParsedStyleable& v) {
-        return l.linkStyleable(v, source);
-      }
+      std::optional<Value> operator()(const ParsedStyleable& v) { return l.linkStyleable(v); }
       std::optional<Value> operator()(const FileData& v) {
         l.package_.files.push_back(v);
         return Value::file(static_cast<uint32_t>(l.package_.files.size() - 1));
@@ -467,22 +515,28 @@ class Linker {
   // give nullopt. What names android while it is not loaded is left as it is written: the attribute
   // as one of no package, and a reference as text.
   std::optional<XmlTree::Attribute> linkXmlAttribute(const ParsedXmlAttribute& attribute) {
-    const ParsedItem& value = attribute.value;
+    const Source& source = attribute.value.source;
     XmlTree::Attribute out;
-    out.ns = pooled(attribute.ns, value.source);
-    out.name = pooled(attribute.name, value.source);
+    out.ns = pooled(attribute.ns, source);
+    out.name = pooled(attribute.name, source);
     const AttrInfo* info = nullptr;
     if (attribute.attr && linksInto(attribute.attr->package)) {
       const ResName& attr = *attribute.attr;
-      const std::optional<ResId> id = resolve(attr, value.source, Naming::XmlAttribute);
+      const std::optional<ResId> id = resolve(attr, source, Naming::XmlAttribute);
       if (!id) return std::nullopt;
       info = attrInfo(attr, *id);
       if (!info) {
-        notAnAttr(attr, value.source, Naming::XmlAttribute);
+        notAnAttr(attr, source, Naming::XmlAttribute);
         return std::nullopt;
       }
       out.attr = *id;
     }
+    std::optional<ParsedItem> contents;
+    if (isMacro(attribute.value) && linksInto(attribute.value.ref.package)) {
+      contents = expand(attribute.value, info ? info->formats : kFormatAny, /*allowRaw=*/false);
+      if (!contents) return std::nullopt;
+    }
+    const ParsedItem& value = contents ? *contents : attribute.value;
     switch (value.kind) {
       case ParsedItem::Kind::Reference:
       case ParsedItem::Kind::AttrRef:
@@ -510,8 +564,12 @@ class Linker {
         out.value = Value::string(pooled(buildXmlString(value.text), value.source));
         return out;
       case ParsedItem::Kind::Literal: out.value = value.literal; return out;
+      // Only of a macro. Of one with tags aapt2 writes another string of the file, by mistake, as
+      // an XML file has no styled strings; hydroid keeps the text.
       case ParsedItem::Kind::String:
       case ParsedItem::Kind::StyledString:
+        out.value = Value::string(pooled(value.text, source));
+        return out;
       case ParsedItem::Kind::Id: break;  // of values files alone
     }
     return std::nullopt;
@@ -669,7 +727,56 @@ class Linker {
     return it->second;
   }
 
+  static bool isMacro(const ParsedItem& item) {
+    return item.kind == ParsedItem::Kind::Reference && item.ref.otherType == "macro";
+  }
+
+  // ReferenceLinker::LinkReference for a reference to a macro: what the macro holds, read as one of
+  // `formats`, or, for a style item (`allowRaw`), as the item would be with it in place of the
+  // reference. Problems go to the diagnostics, and give nullopt.
+  std::optional<ParsedItem> expand(ParsedItem item, uint32_t formats, bool allowRaw) {
+    std::set<std::string> seen;
+    while (isMacro(item)) {
+      const auto it = own(item.ref.package) ? macros_.find(item.ref.entry) : macros_.end();
+      if (it == macros_.end()) {
+        resolve(item.ref, item.source);  // for its error
+        return std::nullopt;
+      }
+      // aapt2 runs out of stack here.
+      if (!seen.insert(it->first).second) {
+        diag_.error(item.source, written(item.ref) + " refers to itself");
+        return std::nullopt;
+      }
+      const ParsedMacro& macro = it->second;
+      const std::string name = written(item.ref);
+      const Source source = item.source;
+      item = macro.contents;
+      item.source = source;
+      if (item.kind != ParsedItem::Kind::Raw || allowRaw) continue;
+      if (std::optional<Value> v = parseLiteral(item.text, formats)) {
+        item.kind = ParsedItem::Kind::Literal;
+        item.literal = *v;
+      } else if (formats & kFormatString) {
+        item.kind = ParsedItem::Kind::String;
+        item.text = macro.string;
+      } else if (item.text.empty()) {
+        item.kind = ParsedItem::Kind::Literal;
+        item.literal = Value::null();
+      } else {
+        diag_.error(source, "failed to substitute macro " + name +
+                                ": failed to parse contents as one of type(s) " +
+                                formatsToString(formats));
+        return std::nullopt;
+      }
+    }
+    return item;
+  }
+
   std::optional<Value> linkItem(const ParsedItem& item) {
+    if (isMacro(item)) {
+      const std::optional<ParsedItem> contents = expand(item, item.formats, /*allowRaw=*/false);
+      return contents ? linkItem(*contents) : std::nullopt;
+    }
     switch (item.kind) {
       case ParsedItem::Kind::Literal: return item.literal;
       case ParsedItem::Kind::Reference:
@@ -856,8 +963,21 @@ class Linker {
     // (#330). It links one again once it has its attribute, and so gives its error twice, which
     // hydroid does not.
     std::vector<std::optional<Value>> references(parsed.items.size());
+    std::map<size_t, ParsedItem> ofMacros;
+    const auto valueOf = [&](size_t i) -> const ParsedItem& {
+      const auto macro = ofMacros.find(i);
+      return macro == ofMacros.end() ? parsed.items[i].value : macro->second;
+    };
     for (size_t i = 0; i < parsed.items.size(); i++) {
-      const ParsedItem& value = parsed.items[i].value;
+      if (isMacro(parsed.items[i].value)) {
+        auto contents = expand(parsed.items[i].value, 0, /*allowRaw=*/true);
+        if (!contents) {
+          ok = false;
+          continue;
+        }
+        ofMacros.emplace(i, std::move(*contents));
+      }
+      const ParsedItem& value = valueOf(i);
       if (!isReference(value)) continue;
       references[i] = linkItem(value);
       ok &= references[i].has_value();
@@ -883,10 +1003,10 @@ class Linker {
         ok = false;
         continue;
       }
-      std::optional<Value> value = item.value.kind == ParsedItem::Kind::Raw
-                                       ? coerce(item.value, *info)
-                                   : isReference(item.value) ? references[i]
-                                                             : linkItem(item.value);
+      const ParsedItem& unlinked = valueOf(i);
+      std::optional<Value> value = unlinked.kind == ParsedItem::Kind::Raw ? coerce(unlinked, *info)
+                                   : isReference(unlinked)                ? references[i]
+                                                                          : linkItem(unlinked);
       if (!value) {
         ok = false;
         continue;
@@ -913,7 +1033,8 @@ class Linker {
     for (const ParsedArray::Item& i : parsed.items) {
       if (i.disabled) {
         // Linked as the others, which only a reference can fail, and then left out.
-        ok &= !isReference(i.value) || resolve(i.value.ref, i.value.source).has_value();
+        const std::optional<ParsedItem> item = expand(i.value, i.value.formats, false);
+        ok &= item && (!isReference(*item) || resolve(item->ref, item->source).has_value());
         continue;
       }
       std::optional<Value> v = linkItem(i.value);
@@ -952,11 +1073,11 @@ class Linker {
     return Value::attrDecl(static_cast<uint32_t>(package_.attrs.size() - 1));
   }
 
-  std::optional<Value> linkStyleable(const ParsedStyleable& parsed, const Source& source) {
+  std::optional<Value> linkStyleable(const ParsedStyleable& parsed) {
     StyleableData out;
     bool ok = true;
     for (const ParsedStyleable::Attr& attr : parsed.attrs) {
-      const std::optional<ResId> id = resolve(attr.name, {source.file, attr.line});
+      const std::optional<ResId> id = resolve(attr.name, attr.source);
       ok &= id.has_value();
       if (id) out.attrs.push_back(*id);
     }
@@ -968,6 +1089,7 @@ class Linker {
   PackageData& package_;
   const std::map<Key, std::vector<PendingValue>>& entries_;
   const std::map<Key, ResId>& ids_;
+  const Macros& macros_;
   const ResourceTable& deps_;
   Diagnostics& diag_;
   std::unordered_map<std::string, uint32_t> stringIndex_;
@@ -1011,7 +1133,10 @@ bool movePrivateAttrs(std::map<Key, PendingEntry>& entries, Diagnostics& diag) {
 // order of type and name, and then the other entries take what is left.
 class IdAssigner {
  public:
-  IdAssigner(uint8_t package, Diagnostics& diag) : package_(package), diag_(diag) {}
+  // `macros` is whether the package has any: aapt2 gives their type a type id as any other, though
+  // the table has no such type, so that the types after it get others.
+  IdAssigner(uint8_t package, bool macros, Diagnostics& diag)
+      : package_(package), macros_(macros), diag_(diag) {}
 
   // Takes `id` for `key`: it must be of this package, of a type id no other type has, and of no
   // other entry. Entries that are not staged are all of one type id, which no staged entry after
@@ -1083,7 +1208,15 @@ class IdAssigner {
   std::optional<ResId> next(const Key& key, const Source& source) {
     auto type = typeIds_.find(key.first);
     if (type == typeIds_.end()) {
-      while (nextType_ <= 0xff && types_.count(static_cast<uint8_t>(nextType_))) nextType_++;
+      const auto skipTaken = [&] {
+        while (nextType_ <= 0xff && types_.count(static_cast<uint8_t>(nextType_))) nextType_++;
+      };
+      skipTaken();
+      if (macros_ && key.first > ResType::Layout) {
+        macros_ = false;
+        nextType_++;
+        skipTaken();
+      }
       if (nextType_ > 0xff) {
         // aapt2 stops on a check of its own here.
         diag_.error(source, "can't assign type ID to type " + std::string(toString(key.first)) +
@@ -1110,6 +1243,7 @@ class IdAssigner {
 
  private:
   uint8_t package_;
+  bool macros_;  // whether their type is still to be given its type id
   Diagnostics& diag_;
   std::map<uint8_t, ResType> types_;    // the type each type id is of
   std::map<ResType, uint8_t> typeIds_;  // the type id of the entries of each that are not staged
@@ -1153,6 +1287,16 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
   using Disabled = std::tuple<std::string, Key, std::string, std::string, std::string>;
   std::set<Disabled> disabled;
   SourceFile file;
+  // Whether the `i`th resource, of the file `of`, is the first of its table. The merged values of
+  // more folders than one, which come last, are of many files.
+  auto merged = folder.mergedValues.cbegin();
+  const auto startsTable = [&](size_t i, const SourceFile& of) {
+    if (merged == folder.mergedValues.cend() || i < *merged) {
+      return merged == folder.mergedValues.cbegin() && of != file;
+    }
+    ++merged;
+    return true;
+  };
   // Each resource leaves the folder as it goes into the table of its file, as those of the
   // framework take 100 MB in either (#310): the first one left is the `i`th of those read. MSVC's
   // deque keeps the room of those taken from it, which is freed after the loop.
@@ -1203,7 +1347,7 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
       i += r.children;
       resources.erase(resources.begin(), resources.begin() + static_cast<ptrdiff_t>(r.children));
     };
-    if (r.source.file != file) {
+    if (startsTable(i, r.source.file)) {
       files.emplace_back();
       disabled.clear();
     }
@@ -1296,10 +1440,22 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
   for (const Diagnostic& d : folder.sameFlatName) diag.error({d.file, d.line}, d.message);
   if (diag.failed()) return std::nullopt;
 
+  Macros macros;
+  for (ParsedMacro& macro : folder.macros) {
+    std::string macroName = macro.name;
+    if (!macros.try_emplace(std::move(macroName), std::move(macro)).second) {
+      diag.error(macro.source, "resource 'macro/" + macro.name +
+                                   "' has a conflicting value for configuration ()");
+      return std::nullopt;
+    }
+  }
+
   // Every value of every entry, one for each configuration and product.
   std::map<Key, PendingEntry> entries;
+  const size_t firstMerged = files.size() - folder.mergedValues.size();  // they come last
   for (size_t f = 0; f < files.size(); f++) {
     FileTable& table = files[f];
+    const Stage stage = f < firstMerged ? Stage::Link : Stage::Overlay;
     // Link reads all of a file before it merges any of it, and stops at one it cannot read. The
     // error of an XML file names the resource it is, the first of its table, and not the id.
     if (const auto unnamed = unnamedIds.find(f); unnamed != unnamedIds.end()) {
@@ -1354,7 +1510,7 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
         entry.stagedIdSource = compiled.stagedIdSource;
       }
       for (PendingValue& value : compiled.values) {
-        if (!merge(entry.values, value, Stage::Link)) {
+        if (!merge(entry.values, value, stage)) {
           diag.error(value.source, "resource '" + nameOf(key.first, key.second) +
                                        "' has a conflicting value for configuration (" +
                                        toString(value.config) + ")");
@@ -1428,7 +1584,7 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
   }
 
   std::map<Key, ResId> ids;
-  IdAssigner assigner(id, diag);
+  IdAssigner assigner(id, !macros.empty(), diag);
   for (const auto& [key, entry] : entries) {
     if (entry.id) {
       if (!assigner.reserve(key, *entry.id, entry.staged, entry.idSource)) return std::nullopt;
@@ -1476,14 +1632,14 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
     package.types.push_back(std::move(type));
   }
 
-  Linker linker(package, all, ids, deps, diag);
+  Linker linker(package, all, ids, macros, deps, diag);
   // What ProductFilter leaves out, and the values of disabled flags, are linked into a package of
   // its own, for their errors only: aapt2 flattens only what is kept, so none of it is in the
   // table, nor its strings in the pool.
   PackageData left;
   left.id = id;
   left.name = name;
-  Linker leftLinker(left, all, ids, deps, diag);
+  Linker leftLinker(left, all, ids, macros, deps, diag);
   for (const auto& [key, values] : all) {
     EntryData& entry = *package.entry(ids[key]);
     // ReferenceLinker gives this of each entry before it links its values, so it comes after the
@@ -1529,11 +1685,13 @@ std::optional<PackageData> buildPackage(ParsedFolder folder, const std::string& 
     it = package.entry(it->second) ? std::next(it) : ids.erase(it);
   }
   // aapt2 link links only the XML files that are in the table, not one a value of an enabled flag
-  // has taken the place of (#329). The ids it makes and what its <aapt:attr>s hold stay.
+  // has taken the place of (#329), nor one of a res/ folder under another that has it too. The ids
+  // it makes and what its <aapt:attr>s hold stay.
   const auto replaced = [&](const ParsedXmlFile& xml) {
     const std::vector<PendingValue>& values = all[{xml.type, xml.name}];
     return std::none_of(values.begin(), values.end(), [&](const PendingValue& v) {
-      return v.config == xml.config && std::holds_alternative<FileData>(v.value);
+      return v.config == xml.config && std::holds_alternative<FileData>(v.value) &&
+             v.source.file == xml.source;
     });
   };
   folder.xmlFiles.erase(std::remove_if(folder.xmlFiles.begin(), folder.xmlFiles.end(), replaced),

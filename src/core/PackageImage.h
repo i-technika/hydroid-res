@@ -191,6 +191,21 @@ bool dependsOn(const Package& package, std::string_view name);
 // The same package in memory of its own, which relink() may be given.
 std::shared_ptr<const Package> copyOf(const Package& package);
 
+// Why relink() cannot take `package`, whatever packages are loaded: it has something of a later
+// version that this one does not know and would have to change. "" if it can.
+std::string whyNotRelinked(const Package& package);
+
+// A text that a package gives an <attr> of another one.
+struct GivenText {
+  ResId attr;  // as it was when the package was compiled
+  std::string_view text;
+};
+
+// The texts that `package` gives the <attr>s of other packages that have <enum>s or <flag>s and
+// take a text too, each of an <attr> once. None of them was the name of one of those when it was
+// compiled, or it would be a number here. Where one is the name of a new one, relink() fails.
+std::vector<GivenText> textsGiven(const Package& package);
+
 // Makes `package`, which is in no table yet and in memory that may be written to, what it would be
 // if it were compiled, with the package id `id`, with those of `table`: finds what it names of them
 // by name, gives it the ids that has there, and puts what is in the order of ids in that of the new

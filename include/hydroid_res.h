@@ -76,8 +76,8 @@ HYDROID_RES_API const char* hydroid_res_version(void);
  * makes of those, with the ids aapt2 gives them.
  *
  * A table changes as one of these is called on it, also where that fails: the
- * hydroid_res_table_add_ functions, hydroid_res_table_remove_package and
- * hydroid_res_table_replace_hrt. It may not change while another thread uses it, or a
+ * hydroid_res_table_add_ functions, hydroid_res_table_remove_package and the
+ * hydroid_res_table_replace_ ones. It may not change while another thread uses it, or a
  * hydroid_res_resources or a hydroid_res_theme of it. hydroid_res_table_copy makes one that can be
  * changed while others read this one. */
 typedef struct hydroid_res_table hydroid_res_table;
@@ -141,17 +141,33 @@ HYDROID_RES_API int hydroid_res_table_add_framework(hydroid_res_table* table, co
 
 /* Loads the .hrt file at `file`, which `hydroid-rc compile` makes of a res/ folder, after those
  * already loaded, as ResourceTable::addHrt does: with the name and the id it was compiled with.
- * What it was compiled with, as the framework, must be loaded before it, and be the same. One
- * compiled without the package android, whose XML files name something in that, fails where the
- * table has an android: it is to be compiled again with it. The file is mapped, and nothing may
- * write to it until the table is destroyed: to replace it, a new one is renamed to it. A file of
- * another format than the one this version reads fails, and so does one that is damaged. Of one
- * that loads there is nothing to tell: its strings too large for an APK are STRING_TOO_LARGE, but
- * only hydroid-rc tells of them, as it compiles the folder. In all else it is as
- * hydroid_res_table_add_package. The `source` of a FILE is then of the folder the file was compiled
- * from, which hydroid-rc can copy the images, fonts and raw files of to where `string` says
- * (--files). */
+ * What it was compiled with, as the framework, must be loaded before it, and be the same: for
+ * another there is hydroid_res_table_add_hrt_relinked. One compiled without the package android,
+ * whose XML files name something in that, fails where the table has an android: it is to be
+ * compiled again with it. The file is mapped, and nothing may write to it until the table is
+ * destroyed: to replace it, a new one is renamed to it. It may be of any 1.x from 1.2 on, up to
+ * this one. One of 1.0 or 1.1 fails, as does one that is damaged, and one of a later version that
+ * has something this one must know. Of one that loads there is nothing to tell: its strings too
+ * large for an APK are STRING_TOO_LARGE, but only hydroid-rc tells of them, as it compiles the
+ * folder. In all else it is as hydroid_res_table_add_package. The `source` of a FILE is then of the
+ * folder the file was compiled from, which hydroid-rc can copy the images, fonts and raw files of
+ * to where `string` says (--files). If it was compiled with --library, that is the app's folder if
+ * it has the file there, or else the first of the libraries, in the order they were given, that
+ * does. */
 HYDROID_RES_API int hydroid_res_table_add_hrt(hydroid_res_table* table, const char* file);
+
+/* Loads the .hrt file at `file` as hydroid_res_table_add_hrt does, also where it was compiled with
+ * other packages than those loaded, as one that an app downloads and that was compiled with another
+ * version of the app: each resource of them that it names is then found by its name, as with
+ * HrtOptions::relink (hydroid/res/ResourceTable.h). It fails where one is not there, where an
+ * <attr> takes other formats, or has no more or with another value an <enum> or <flag> that the
+ * file uses, and where a text that the file gives an <attr> is the name of an <enum> or <flag> of
+ * it now. hydroid_res_table_error then has each of these, and the table stays as it was. It fails
+ * too where hydroid_res_table_add_hrt does for another reason, as for a file that is damaged or a
+ * name that is taken. `hydroid-rc needs` prints what a file names, and those texts. Where another
+ * package has its id, it gets another one, so its resources are to be found by name
+ * (hydroid_res_table_find), and not by the constants that hydroid-rc made with it. New in 1.2. */
+HYDROID_RES_API int hydroid_res_table_add_hrt_relinked(hydroid_res_table* table, const char* file);
 
 /* What the last function that changes a table to be called on it has to tell. If it failed, that is
  * why. If a folder loaded, it is each string of it too large for an APK, which is
@@ -182,15 +198,32 @@ HYDROID_RES_API int hydroid_res_table_remove_package(hydroid_res_table* table, c
  * another thing. It fails too if the table has no package of that name.
  *
  * A resource may have another id after it: find it again by its name, and the styles of a
- * hydroid_res_theme too (hydroid_res_theme_clear, then hydroid_res_theme_apply_style). */
+ * hydroid_res_theme too (hydroid_res_theme_clear, then hydroid_res_theme_apply_style). What keeps
+ * ids gives wrong values with those of now, and no error, so make it again: a
+ * hydroid_res_color_state_list, whose states are ids, though its memory stays, and a
+ * hydroid_res_attribute_set, with its attributes, its `style` and its `source`. A
+ * hydroid_res_resources that was given the languages of the app
+ * (hydroid_res_resources_set_locale_config) is without them until its next
+ * hydroid_res_resources_set_configuration, as after any change of the table. */
 HYDROID_RES_API int hydroid_res_table_replace_hrt(hydroid_res_table* table, const char* file);
+
+/* As hydroid_res_table_replace_hrt, with the file loaded as by hydroid_res_table_add_hrt_relinked:
+ * also where it was compiled with other packages than those of the table, each resource of them
+ * that it names being found by its name. Where another package has its id, it gets another one. */
+HYDROID_RES_API int hydroid_res_table_replace_hrt_relinked(hydroid_res_table* table,
+                                                           const char* file);
 
 /* A table that holds what `table` does, to be freed by hydroid_res_table_destroy, or NULL if there
  * is no memory for it. The two share the packages, so it costs little; what changes one does not
  * change the other, and either may go first. Any thread may call it while others read `table`, but
  * not while it changes. So a package is replaced as other threads read: in a copy, of which a new
- * hydroid_res_resources is made, and both are then given to those threads at once. The ones of
- * before are destroyed after the last of them is done with what it read from them. */
+ * hydroid_res_resources is made, and of that each hydroid_res_theme, with its styles found by their
+ * names in the copy; all are then given to those threads at once. The new resources are given the
+ * configuration, and the languages of the app if it has them, as the ones before were
+ * (hydroid_res_resources_set_locale_config). The ones of before, the themes too, go on with the old
+ * values, and are destroyed after the last thread is done with what it read from them: the themes
+ * first, then the resources, and then the table. What hydroid_res_table_replace_hrt says of ids is
+ * so here too. */
 HYDROID_RES_API hydroid_res_table* HYDROID_RES_NULLABLE hydroid_res_table_copy(
     const hydroid_res_table* table);
 
@@ -303,8 +336,10 @@ typedef enum hydroid_res_value_kind {
  *     kept as it is, 1 compiled XML, 2 a PNG. `source` is its file in the res/ folder that a
  *     hydroid_res_table_add_ function, or hydroid-rc, read for the package of the resource: the
  *     folder and name in UTF-8 with '/' ("drawable-hdpi/icon.png"), `source_length` bytes long,
- *     which opens the file joined to that folder. The package is the high byte of the id of the
- *     resource, the `resolved_id` of a function that gives one, and else the `id`. `inlined`,
+ *     which opens the file joined to that folder. Of a .hrt file that hydroid-rc compiled with
+ *     --library, that is the app's folder if it has the file there, or else the first of the
+ *     libraries that does. The package is the high byte of the id of the resource, the
+ *     `resolved_id` of a function that gives one, and else the `id`. `inlined`,
  *     `inlined_count` numbers, says which part of that file the value is: NULL and 0 for all of it.
  *     Otherwise it is only the XML that an <aapt:attr> of the file holds, the one element in it:
  *     drawable/$icon__0 has the `source` drawable/icon.xml, and to open all of that for it gives
@@ -342,10 +377,11 @@ typedef struct hydroid_res_value {
  * struct, not the fields one by one, and give these functions no value that you filled in yourself:
  * they would find no tags, or read memory that is not the table's.
  *
- * Nothing is kept from one call to the next: hydroid_res_value_span counts through the text from
- * its start each time, and hydroid_res_value_span_attribute through the tag. To read all the tags
- * of a text takes as long as the text is, times how many there are, so read them once and keep
- * them, and not each time the text is drawn. */
+ * To read all the tags of a text, in any order, and the attributes of each in theirs, takes as long
+ * as the text and the tags are, not the one times the other. For that each thread keeps the places
+ * of some characters of the long text it read last, one in each 256 bytes or so. To go back and
+ * forth between two long texts counts through them again each time: read all the tags of one, and
+ * then those of the other. To draw a text again and again, keep what was read. */
 
 /* A tag in the text, <b> or <font color="#f00">, and what of the text is in it: from `_start` up to
  * and not with `_end`, in UTF-16 units, as NSString and Java's String count them, and in bytes of
@@ -363,8 +399,14 @@ typedef struct hydroid_res_value {
  *
  * What a tag means is left to the caller. Android (StringBlock) knows b, i, u, tt, big, small, sup,
  * sub, strike, li, marquee, nobreak and nohyphen, each only if it has no attribute, and font, a,
- * annotation and lineBreakConfig by their attributes. It widens a li, and a font with a height, to
- * whole paragraphs. */
+ * annotation and lineBreakConfig by their attributes. Its spans are at the places given here but
+ * for two kinds, which are left to the caller too:
+ *   - A li, and the height of a font, are of whole paragraphs. A start that is not at the start or
+ *     the end of the text, nor just after a '\n', goes back to the nearest place that is, and an
+ *     end that is not goes on to the next. So one with nothing in it at such a place stays empty,
+ *     and anywhere else is of all its paragraph, with the '\n' that ends it. The rest of a font,
+ *     its color and size, is where the tag is.
+ *   - Of more than one marquee in a text only the last is there: Android has one span for all. */
 typedef struct hydroid_res_span {
   /* "font". No NUL follows it if the tag has attributes: it is the start of `tag`. */
   const char* HYDROID_RES_NULLABLE name;
@@ -905,8 +947,9 @@ HYDROID_RES_API int hydroid_res_typed_array_theme_color(const hydroid_res_typed_
                                                         uint32_t* out);
 
 /* The colors themselves, which are no part of the table, and stay until they are destroyed,
- * whatever becomes of the table. They do not change, and the functions that take a const one may be
- * called from any thread at any time. */
+ * whatever becomes of the table. But the states are ids, which others may have once a package is
+ * replaced (hydroid_res_table_replace_hrt): read the list again then. They do not change, and the
+ * functions that take a const one may be called from any thread at any time. */
 typedef struct hydroid_res_color_state_list hydroid_res_color_state_list;
 
 /* Those of the resource `id`, of the value at `index` of `array`, and of the element `selector` of
@@ -966,9 +1009,10 @@ typedef struct hydroid_res_font {
   const char* HYDROID_RES_NULLABLE source;
   size_t source_length;
   /* The resource the file is of, the last that a reference led to, or 0 for a path that is a text.
-   * Its high byte is the package whose res/ folder has `source`, and, until the generation changes,
-   * hydroid_res_resources_value gives the FILE it is, with the `inlined` of what an <aapt:attr>
-   * holds. */
+   * Its high byte is the package whose res/ folder has `source`, or one of whose folders has, as a
+   * hydroid_res_value that is a FILE says, if it was compiled with --library. And, until the
+   * generation changes, hydroid_res_resources_value gives the FILE it is, with the `inlined` of
+   * what an <aapt:attr> holds. */
   uint32_t id;
   int32_t weight; /* 400, 700, ..., or -1 for what the file says */
   int32_t italic; /* 0 or 1, or -1 for what the file says */

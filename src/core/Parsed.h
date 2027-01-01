@@ -104,8 +104,9 @@ struct ResName {
   std::string entry;
   // In a reference, a type aapt2 reads that no ResType stands for, in place of `type`: no package
   // hydroid loads has a resource of it, so that the reference is not found. That is configVarying
-  // or macro (#142), or the name of a type of its own that has more after a '.', as string.x, of
-  // which `type` is then what comes before it (#293).
+  // (#142), or the name of a type of its own that has more after a '.', as string.x, of which
+  // `type` is then what comes before it (#293). Or it is macro, whose contents take the place of
+  // the reference (ParsedMacro).
   std::string otherType;
   // In a reference, aapt2's private_reference: @* or * before the name, or a package of an
   // http://schemas.android.com/apk/prv/res/ namespace. Such a reference may name a resource
@@ -137,10 +138,22 @@ struct ParsedItem {
     Id,            // the value of an id resource
   };
   Kind kind = Kind::Literal;
+  uint32_t formats = 0;  // of a Reference to a macro: what its contents may be read as
   Value literal;
   ResName ref;
   std::string text;
   std::vector<SpanData> spans;
+  Source source;
+};
+
+// A <macro>, whose contents aapt2 link reads in place of each @macro/ that names it, as what may be
+// there. It is no resource of the table.
+struct ParsedMacro {
+  std::string name;
+  // Raw where it depends on the place: `text` is then what is written, and `string` what a string
+  // makes of it. What a Reference refers to is resolved where the macro is.
+  ParsedItem contents;
+  std::string string;
   Source source;
 };
 
@@ -185,7 +198,7 @@ struct ParsedAttr {
 struct ParsedStyleable {
   struct Attr {
     ResName name;
-    int line = 0;  // of the <attr>, in the file of the <declare-styleable>
+    Source source;  // of the <attr>
   };
   std::vector<Attr> attrs;
 };
@@ -300,7 +313,11 @@ struct ParsedFolder {
   // A deque, as buildPackage takes each from the front, which frees it as it goes, but in MSVC.
   std::deque<ParsedResource> resources;
   std::vector<SymbolDecl> symbols;
+  std::vector<ParsedMacro> macros;
   std::vector<ParsedXmlFile> xmlFiles;
+  // Of more folders than one (mergeFolders), how many resources come before the values of each
+  // configuration, which are together one file to compile. None of one folder.
+  std::vector<size_t> mergedValues;
   // An error of each file that compiles to the .flat name of a file before it, as values/a.xml to
   // that of values-/a.xml (#122). aapt2 compiles both, and link, which only runs if compile gave
   // no error, fails on the archive that holds the name twice before anything else (#158).
@@ -336,8 +353,5 @@ bool isValidEntryName(std::string_view name);
 // for the values parser and the scanner (#90).
 ParsedResource makeIdResource(std::string name, const Source& source, const Config& config = {},
                               std::string product = {});
-
-// Attribute::MaskString: "reference|color", "any" for kFormatAny.
-std::string formatsToString(uint32_t formats);
 
 }  // namespace hydroid::res::detail

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resource-only app of texts with tags in them, as <b> and <font>, so the instrumentation test
+     can dump the spans Android makes of them (#477). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="@string/app_name" />
+</manifest>

@@ -8,32 +8,25 @@
 #include <map>
 #include <numeric>
 #include <optional>
-#include <ostream>
 #include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "core/Formats.h"
 #include "core/Hash.h"
 #include "core/MappedFile.h"
-#include "core/Parsed.h"
 #include "core/Whitespace.h"
 #include "hydroid/res/Complex.h"
 #include "hydroid/res/Version.h"
 
-namespace hydroid::res {
-
-std::ostream& operator<<(std::ostream& os, const Text& text) { return os << text.view(); }
-
-std::string_view toHrt(const Package& package) {
-  const detail::ImageHeader& header = detail::headerOf(package);
-  return {reinterpret_cast<const char*>(&header), header.size};
-}
-
-namespace detail {
+// hydroid-rc may have this file too (its CMakeLists.txt), so nothing that is marked HYDROID_RES_API
+// is defined here.
+namespace hydroid::res::detail {
 
 // What packs and checks the types of Packed.h, which only it sees the inside of.
 struct PackedAccess {
@@ -893,6 +886,21 @@ std::string unreadable(const char* data, size_t size) {
   return "";
 }
 
+// Calls `sorted` with the items of each style of `package` and the attributes of each XML element,
+// which are in the order of ids: with the first of them, and how many there are.
+template <typename Sorted>
+void eachSorted(const Package& package, Sorted sorted) {
+  for (const XmlTree& tree : package.xmlTrees) {
+    for (size_t i = 0; i < tree.nodes.size(); i++) {
+      const size_t begin = tree.nodes[i].firstAttribute;
+      const size_t end =
+          i + 1 < tree.nodes.size() ? tree.nodes[i + 1].firstAttribute : tree.attributes.size();
+      sorted(tree.attributes.data() + begin, end - begin);
+    }
+  }
+  for (const Style& style : package.styles) sorted(style.items.data(), style.items.size());
+}
+
 // Finds all first, by the image as it was opened, and writes after that, only to lists that nothing
 // else is in: what it writes is an id for an id, so the image stays one that unreadable() takes.
 class Relinker {
@@ -901,13 +909,8 @@ class Relinker {
       : package_(package), table_(table), id_(id) {}
 
   std::vector<std::string> relink() {
+    if (std::string why = whyNotRelinked(package_); !why.empty()) return {std::move(why)};
     const ImageHeader& header = headerOf(package_);
-    if ((header.flags & kFlagsToRelink & ~kKnownFlags) != 0) {
-      return {std::string("a .hrt file of a later hydroid-res, which has what hydroid-res ") +
-              version() +
-              " cannot link again: compile it again with the packages that are loaded, or load it "
-              "with a later hydroid-res"};
-    }
     if ((header.flags & kLeftAndroidAlone) != 0 && table_.package("android")) {
       problems_.emplace_back(kLeftAlone);
     }
@@ -1025,21 +1028,12 @@ class Relinker {
   // <flag> of that name. The file does not say how a text was written, so one in quotes, which
   // would stay a text, is found too.
   void findTexts() {
-    std::set<std::pair<ResId, uint32_t>> seen;
-    const auto nothing = [](const auto&) {};
-    each(nothing, nothing, [&](const auto* items, size_t count) {
-      for (size_t i = 0; i < count; i++) {
-        const Value& v = items[i].value;
-        if (v.kind() != ValueKind::String) continue;
-        const auto attr = attrs_.find(items[i].attr);
-        if (attr == attrs_.end() || !seen.emplace(items[i].attr, v.index()).second) continue;
-        const std::string_view text = package_.strings[v.index()];
-        if (!isSymbol(text, attr->second)) continue;
-        problems_.push_back("the text \"" + std::string(text) + "\", which it gives " +
-                            attr->second.name + ", is the name of a value of that" +
-                            attr->second.in);
-      }
-    });
+    for (const GivenText& given : textsGiven(package_)) {
+      const auto attr = attrs_.find(given.attr);
+      if (attr == attrs_.end() || !isSymbol(given.text, attr->second)) continue;
+      problems_.push_back("the text \"" + std::string(given.text) + "\", which it gives " +
+                          attr->second.name + ", is the name of a value of that" + attr->second.in);
+    }
   }
 
   // As TableBuilder's parseForAttr and flagsOf read one.
@@ -1056,7 +1050,7 @@ class Relinker {
 
   // Calls `id` with each id of a resource in the package, and `value` with each Value, but for
   // those of Dependency, and for the items of a style and the attributes of an XML element, which
-  // are in the order of ids: `sorted` with the first of them and how many there are.
+  // eachSorted() calls `sorted` with.
   template <typename Id, typename OfValue, typename Sorted>
   void each(Id id, OfValue value, Sorted sorted) const {
     for (const TypeTable& type : package_.types) {
@@ -1065,18 +1059,8 @@ class Relinker {
         for (const Candidate& c : entry.candidates) value(c.value);
       }
     }
-    for (const XmlTree& tree : package_.xmlTrees) {
-      for (size_t i = 0; i < tree.nodes.size(); i++) {
-        const size_t begin = tree.nodes[i].firstAttribute;
-        const size_t end =
-            i + 1 < tree.nodes.size() ? tree.nodes[i + 1].firstAttribute : tree.attributes.size();
-        sorted(tree.attributes.data() + begin, end - begin);
-      }
-    }
-    for (const Style& style : package_.styles) {
-      id(style.parent);
-      sorted(style.items.data(), style.items.size());
-    }
+    for (const Style& style : package_.styles) id(style.parent);
+    eachSorted(package_, sorted);
     for (const Array& array : package_.arrays) {
       for (const Value& v : array.items) value(v);
     }
@@ -1228,9 +1212,36 @@ std::shared_ptr<const Package> copyOf(const Package& package) {
   return {image, static_cast<const Package*>(at)};
 }
 
+std::string whyNotRelinked(const Package& package) {
+  if ((headerOf(package).flags & kFlagsToRelink & ~kKnownFlags) == 0) return "";
+  return std::string("a .hrt file of a later hydroid-res, which has what hydroid-res ") +
+         version() +
+         " cannot link again: compile it again with the packages that are loaded, or load it "
+         "with a later hydroid-res";
+}
+
+std::vector<GivenText> textsGiven(const Package& package) {
+  std::unordered_set<ResId> attrs;
+  for (const Dependency& d : headerOf(package).dependencies) {
+    for (const Needed& n : d.needs) {
+      if ((n.formats & (kFormatEnum | kFormatFlags)) != 0) attrs.insert(n.id);
+    }
+  }
+  std::vector<GivenText> out;
+  std::set<std::pair<ResId, uint32_t>> seen;
+  eachSorted(package, [&](const auto* items, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+      const Value& v = items[i].value;
+      if (v.kind() != ValueKind::String || attrs.count(items[i].attr) == 0) continue;
+      if (!seen.emplace(items[i].attr, v.index()).second) continue;
+      out.push_back({items[i].attr, package.strings[v.index()].view()});
+    }
+  });
+  return out;
+}
+
 std::vector<std::string> relink(const Package& package, const ResourceTable& table, uint8_t id) {
   return Relinker(package, table, id).relink();
 }
 
-}  // namespace detail
-}  // namespace hydroid::res
+}  // namespace hydroid::res::detail

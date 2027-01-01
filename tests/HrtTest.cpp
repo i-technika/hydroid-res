@@ -60,6 +60,7 @@ using detail::ImageHeader;
 using test::addThroughHrt;
 using test::frameworkTable;
 using test::HrtTable;
+using test::rehash;
 using test::TempDir;
 using test::writeBytes;
 
@@ -176,6 +177,7 @@ TEST(Hrt, GoldenTablesReadBackTheSame) {
   const std::pair<const char*, const char*> apps[] = {
       {HYDROID_TEST_RES_DIR, "com.itechnika.hydroid.golden"},
       {HYDROID_TABLE_RES_DIR, "com.itechnika.hydroid.table"},
+      {HYDROID_SPANS_RES_DIR, "com.itechnika.hydroid.spans"},
       {HYDROID_TREES_RES_DIR, "com.itechnika.hydroid.trees"},
       {HYDROID_LOCALECONFIG_RES_DIR, "com.itechnika.hydroid.localeconfig"},
       {HYDROID_NOLOCALE_RES_DIR, "com.itechnika.hydroid.nolocale"},
@@ -523,13 +525,6 @@ TEST(Hrt, RejectsWhatIsNoHrtFile) {
   EXPECT_EQ(whyNot(table, dir.path() / "short.hrt"), "not a .hrt file");
   EXPECT_EQ(whyNot(table, dir.path() / "other.hrt"), "not a .hrt file");
   EXPECT_FALSE(table.addHrt(dir.path() / "missing.hrt"));
-}
-
-// Sets the hash of `bytes` to that of what they are now.
-void rehash(std::string& bytes) {
-  const uint64_t hash =
-      detail::xxh64(bytes.data() + detail::kHashedFrom, bytes.size() - detail::kHashedFrom);
-  std::memcpy(bytes.data() + offsetof(ImageHeader, hash), &hash, sizeof hash);
 }
 
 template <typename T>
@@ -2045,6 +2040,85 @@ TEST(Hrt, ReplacedIsAsMadeFromNothing) {
     for (size_t i = 0; i < before.size(); i++) {
       EXPECT_TRUE(toHrt(from->packages()[i]) == before[i]) << i;
     }
+  }
+}
+
+// So is one with the res/ folders of libraries merged in, and what a <macro> holds in place of its
+// name: as the app is replaced, which a screen names by both, and as such a screen is.
+TEST(Hrt, ReplacedWithLibrariesAndMacrosIsAsMadeFromNothing) {
+  const Versions versions;
+  const TempDir& dir = versions.dir;
+  dir.write("high1/values/v.xml", R"(<resources>
+  <macro name="paint">#111111</macro><string name="both">high 1</string>
+  <style name="Lib"><item name="tint">@macro/paint</item><item name="mode">on</item></style>
+</resources>)");
+  dir.write("low1/values/v.xml", R"(<resources>
+  <macro name="paint">#999999</macro><string name="both">low 1</string>
+  <color name="painted">@macro/paint</color><string name="low">low 1</string>
+</resources>)");
+  // With more in it, so that the ids are others, the style from the other library, and the macro
+  // of a reference.
+  dir.write("high2/values/v.xml", R"(<resources>
+  <macro name="paint">@color/c</macro><string name="aa">a</string><color name="aa">#222</color>
+  <string name="both">high 2</string><style name="Aa"/>
+</resources>)");
+  dir.write("low2/values/v.xml", R"(<resources>
+  <color name="painted">@macro/paint</color><string name="low">low 2</string>
+  <style name="Lib"><item name="tint">@macro/paint</item><item name="mode">off</item></style>
+</resources>)");
+  dir.write("lib/values/v.xml", R"(<resources>
+  <macro name="text">@*com.app:string/low</macro><string name="a">@macro/text</string>
+</resources>)");
+  dir.write("uses/values/v.xml", R"(<resources>
+  <string name="b">@*com.app:string/both</string><color name="p">@*com.app:color/painted</color>
+  <style name="S" parent="*com.app:Lib"><item name="com.app:tint">@*com.app:color/painted</item>
+  </style>
+</resources>)");
+  const auto add = [&](ResourceTable& table, const std::string& folder, const char* name,
+                       uint8_t id, const std::vector<std::string>& libraries) {
+    LoadOptions options;
+    for (const std::string& library : libraries) options.libraries.push_back(dir.path() / library);
+    std::vector<Diagnostic> errors;
+    EXPECT_TRUE(table.addPackage(dir.path() / folder, name, id, options, &errors))
+        << errorsOf(errors);
+  };
+  const auto made = [&](const std::string& version) {
+    ResourceTable table;
+    versions.add(table, "android1", "android", kFrameworkPackageId);
+    add(table, "app" + version, "com.app", kAppPackageId, {"high" + version, "low" + version});
+    add(table, "uses", "com.uses", kScreenId, {"lib"});
+    return table;
+  };
+  const ResourceTable one = made("1");
+  const ResourceTable two = made("2");
+  const auto valueOf = [](const ResourceTable& table, const char* name) {
+    const Resources resources(table);
+    const std::optional<ResId> id = table.find(name);
+    const std::optional<ResolvedValue> v = id ? resources.getValue(*id) : std::nullopt;
+    return v ? textOf(*v) : "none";
+  };
+  EXPECT_EQ(valueOf(one, "com.uses:string/a"), "\"low 1\"");
+  EXPECT_EQ(valueOf(one, "com.uses:string/b"), "\"high 1\"");
+  EXPECT_EQ(valueOf(one, "com.uses:color/p"), "#ff111111");
+  EXPECT_NE(one.find("com.app:string/both"), two.find("com.app:string/both"));
+
+  const std::filesystem::path app = versions.file(*two.package("com.app"));
+  const std::filesystem::path uses = versions.file(*two.package("com.uses"));
+  const HrtTable files(one);
+  for (const ResourceTable* from : {&one, &files.table}) {
+    SCOPED_TRACE(from == &one ? "folders" : "files");
+    ResourceTable table = *from;
+    ASSERT_EQ(unreplaced(table, app), Texts());
+    expectSame(two, table, {""});
+    EXPECT_EQ(valueOf(table, "com.uses:string/a"), "\"low 2\"");
+    EXPECT_EQ(valueOf(table, "com.uses:string/b"), "\"high 2\"");
+    EXPECT_EQ(valueOf(table, "com.uses:color/p"), "#ff654321");
+
+    // The screen that was compiled with the other app, in place of that of this one.
+    table = *from;
+    EXPECT_EQ(unreplaced(table, uses).size(), 1u);
+    ASSERT_EQ(unreplaced(table, uses, relinking()), Texts());
+    expectSame(made("1"), table, {""});
   }
 }
 
