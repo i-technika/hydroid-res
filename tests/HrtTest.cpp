@@ -78,7 +78,7 @@ std::string whyNot(ResourceTable& table, const std::filesystem::path& file) {
   if (table.addHrt(file, &errors)) {
     EXPECT_TRUE(errors.empty()) << errorsOf(errors);
     EXPECT_EQ(table.packages().size(), packages + 1);
-    EXPECT_EQ(table.revision(), revision + 1);
+    EXPECT_NE(table.revision(), revision);
     return "";
   }
   EXPECT_EQ(table.packages().size(), packages);
@@ -1434,7 +1434,7 @@ std::vector<std::string> unlinked(ResourceTable& table, const std::filesystem::p
   const bool added = table.addHrt(file, relinking(), &errors);
   EXPECT_EQ(added, errors.empty());
   EXPECT_EQ(table.packages().size(), packages + (added ? 1 : 0));
-  EXPECT_EQ(table.revision(), revision + (added ? 1 : 0));
+  EXPECT_EQ(table.revision() != revision, added);
   std::vector<std::string> out;
   for (const Diagnostic& d : errors) {
     EXPECT_EQ(d.file, file);

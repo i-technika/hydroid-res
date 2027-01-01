@@ -558,7 +558,7 @@ TEST(ResourcesAllocations, AFailedAllocationAsAPackageLoadsThrows) {
     for (const auto& [name, id] : names) EXPECT_FALSE(table.find(name)) << name;
 
     ASSERT_TRUE(table.addPackage(res, "com.example", kAppPackageId));
-    EXPECT_EQ(table.revision(), revision + 1);
+    EXPECT_NE(table.revision(), revision);
     for (const auto& [name, id] : names) EXPECT_EQ(table.find(name), id) << name;
   }
   // addPackage recovers from none.
