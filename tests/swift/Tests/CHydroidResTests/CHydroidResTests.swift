@@ -85,6 +85,33 @@ final class CHydroidResTests: XCTestCase {
     XCTAssertEqual(texts, ["굵게 😀", "link"])
   }
 
+  func testPicksTheValuesOfAWatch() throws {
+    let file = try XCTUnwrap(Bundle.module.path(forResource: "app", ofType: "hrt"))
+    let table = try XCTUnwrap(hydroid_res_table_create() as OpaquePointer?)
+    defer { hydroid_res_table_destroy(table) }
+    XCTAssertEqual(
+      hydroid_res_table_add_hrt(table, file), 1, String(cString: hydroid_res_table_error(table)))
+    let name = hydroid_res_table_find(table, "@string/device", "com.example")
+    let resources = try XCTUnwrap(hydroid_res_resources_create(table) as OpaquePointer?)
+    defer { hydroid_res_resources_destroy(resources) }
+
+    // The numbers of ACONFIGURATION_UI_MODE_TYPE_ and ACONFIGURATION_SCREENROUND_.
+    let (normal, watch): (UInt8, UInt8) = (1, 6)
+    let (notRound, round): (UInt8, UInt8) = (1, 2)
+    for (type, shape, expected) in [
+      // An Apple Watch, whose screen is a rectangle with round corners, and a phone.
+      (watch, notRound, "watch"), (normal, notRound, "phone"),
+      // A watch whose screen is a circle: both folders are for it, and round counts before watch.
+      (watch, round, "round"),
+    ] {
+      var device = hydroid_res_config()
+      device.ui_mode_type = type
+      device.screen_round = shape
+      XCTAssertEqual(hydroid_res_resources_set_configuration(resources, &device, nil, 0), 1)
+      XCTAssertEqual(try text(resources, name), expected)
+    }
+  }
+
   func testTellsWhyAFileDoesNotLoad() throws {
     let table = try XCTUnwrap(hydroid_res_table_create() as OpaquePointer?)
     defer { hydroid_res_table_destroy(table) }

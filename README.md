@@ -14,8 +14,8 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
-| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/` and `swift/`, projects that use a package; and `consumer-web/`, one for the web ([In a web project](#in-a-web-project)) |
+| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either |
+| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/` and `swift/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); and `constants/`, programs that use the constants of `hydroid-rc` |
 | `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
@@ -100,7 +100,11 @@ With an Android NDK and Python at hand, `ctest` also runs `AConfiguration.Matche
 checks the values of `Config.h` against the NDK's `android/configuration.h`. It finds the NDK in
 `HYDROID_RES_ANDROID_NDK`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT` or the SDK's `ndk/`, and
 configure says which it took; without one, the test is left out, or configure fails with
-`-DHYDROID_RES_REQUIRE_NDK_TESTS=ON`, as in CI.
+`-DHYDROID_RES_REQUIRE_NDK_TESTS=ON`, as in CI. So it is with `Constants.WorkInSwift`, which needs
+`swiftc` on macOS and a library that it can link, with no sanitizer and no installed pugixml or
+expat, and `Constants.WorkInCSharp`, which needs a .NET SDK, and
+`-DHYDROID_RES_REQUIRE_LANGUAGE_TESTS=ON`: they compile the
+[constants](#resource-constants) of `hydroid-rc` in those languages.
 
 The C++ sources follow `.clang-format`, as clang-format 23.1.5 applies it (`pipx install
 clang-format==23.1.5`); CI fails on any other formatting. To reformat:
@@ -223,7 +227,7 @@ source of hydroid-res, or pugixml or expat, which are inside the library.
 
 | File | For |
 | --- | --- |
-| `CHydroidRes.xcframework.zip` | iOS 13 and later, devices and simulators: the C API, a static framework |
+| `CHydroidRes.xcframework.zip` | iOS 13, watchOS 9 and Mac Catalyst 13.1 (macOS 10.15), or later, devices and simulators: the C API, a static framework |
 | `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
 | `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
 | `hydroid-res-<version>-linux-x64-shared.tar.gz`, `-linux-arm64-shared.tar.gz`, `-windows-x64-shared.zip` | The same with a shared library: `libhydroid-res.so`, and on Windows the DLL of Debug and of Release, their import libraries and their `.pdb` files |
@@ -284,15 +288,28 @@ Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POST
 
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
 `import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
-`#import <CHydroidRes/hydroid_res.h>`. Of the C++ API there is nothing in it, nor `hydroid-rc`: that
-of the macOS package makes the `.hrt` files of the app, on the Mac that builds it. The library asks
-for the size of the files it reads with `stat` and `fstat`, which Apple counts among the APIs of
-file timestamps. The framework's own privacy manifest gives the reason, `C617.1`, for files in the
-app's container, so the app need not. It is static: the code is in the app's executable, and what
-Xcode puts into the app's `Frameworks/` is the manifest, with an empty library beside it. An app
-that takes the XCFramework without the package sets it to "Embed & Sign", as the manifest is left
-out otherwise. It is left out too where only an app extension uses the package: add the package to
-the app's target as well.
+`#import <CHydroidRes/hydroid_res.h>`. From 1.2.0 it is for watchOS and Mac Catalyst too. A Mac app
+that is not of Mac Catalyst takes the macOS package. Of the C++ API there is nothing in it, nor
+`hydroid-rc`: that of the macOS package makes the `.hrt` files of the app, on the Mac that builds
+it. The library asks for the size of the files it reads with `stat` and `fstat`, which Apple counts
+among the APIs of file timestamps. The framework's own privacy manifest gives the reason, `C617.1`,
+for files in the app's container, so the app need not. It is static: the code is in the app's
+executable, and what Xcode puts into the app's `Frameworks/` is the manifest, with an empty library
+beside it. An app that takes the XCFramework without the package sets it to "Embed & Sign", as the
+manifest is left out otherwise. It is left out too where only an app extension uses the package: add
+the package to the app's target as well.
+
+A watch gets the values of folders as `values-watch` where the app says that it is one, with the
+numbers of Android's `AConfiguration`. The screen of an Apple Watch is a rectangle with round
+corners, which is `notround` to Android: folders as `values-round` are for a screen that is a
+circle, and are not picked:
+
+```swift
+var device = hydroid_res_config()
+device.ui_mode_type = 6  // watch
+device.screen_round = 1  // notround
+hydroid_res_resources_set_configuration(resources, &device, nil, 0)
+```
 
 **Neither.** Put `include/` on the include path and link the library. On Linux that is
 `libhydroid-res.a -lstdc++ -lm`, in this order, and on macOS `libhydroid-res.a -lc++`. On Windows it
@@ -697,6 +714,7 @@ python scripts/golden/gen_aapt2_values.py    # golden/aapt2/values.tsv
 python scripts/golden/gen_aapt2_configs.py   # golden/aapt2/configs.tsv
 python scripts/golden/gen_aapt2_strings.py   # golden/aapt2/strings.json
 python scripts/golden/gen_aapt2_table.py     # golden/aapt2/table*.txt, app_*.txt, table_cases.json, framework*.tsv
+python scripts/golden/gen_aapt2_r.py         # golden/aapt2/r.txt
 ```
 
 The table files are what `aapt2 dump resources` prints of `golden/table/res`, of the golden app's
@@ -715,10 +733,14 @@ The trees are what `aapt2 dump xmltree` prints of the XML files of the same fold
 `hydroid-rc xmltree <res> [--file <path>] [--min-sdk <api>] [--framework <res>] [<package>]` prints
 hydroid's the same way.
 
+`r.txt` is the `R.txt` that aapt2 writes of `golden/table/res`, of the golden app's `res/` and of
+`tests/constants/res`, which has names that are hard to make constants of. `ConstantsTest` compares
+it with the [constants](#resource-constants) of `hydroid-rc`.
+
 On another OS the scripts stop. With `--any-host` they run anyway and write
 `build/aapt2-<os>-<cpu>/` instead of `golden/aapt2/`, to compare with the golden files.
 
-A folder added to the golden app goes into `configs.tsv` and `app_table.txt` too, so both
+A folder added to the golden app goes into `configs.tsv`, `app_table.txt` and `r.txt` too, so those
 scripts run again after it.
 
 ## The framework
@@ -796,10 +818,10 @@ an APK is `STRING_TOO_LARGE`, as from the folder, but only `compile` tells of it
   An APK can have other bytes: outside `raw/`, aapt2 compresses a PNG again, and takes the border
   off a `.9.png` and writes what it says as chunks, `npTc` and others. XML files are in the `.hrt`
   file, as trees.
-- **What it is made from stays as it is.** `compile` fails, before it writes anything, where `-o` or
-  `--files` would write into the `res/` folder or one that `--framework` or `-I` gives, or replace
-  a `.hrt` file that one of them gives, or where `-o` is a file that `--files` copies. A path that
-  starts with `-` is given as `./-name`.
+- **What it is made from stays as it is.** `compile` fails, before it writes anything, where `-o`, a
+  file of [constants](#resource-constants) or `--files` would write into the `res/` folder or one
+  that `--framework` or `-I` gives, or replace a `.hrt` file that one of them gives, or where one of
+  them is a file that `--files` copies. A path that starts with `-` is given as `./-name`.
 - **Several runs may write the same file at once**: it is then that of one of them, whole. One that
   is killed can leave a file `hydroid-rc-*.tmp` beside what it was writing, in the folder of
   `--files` too. That file can be deleted.
@@ -845,6 +867,94 @@ compiled with, it loads as without the option.
   const std::string file = folderOf[std::string(v->package->name)] + "/" +
                            v->package->files[v->value.index()].path;
   ```
+
+## Resource constants
+
+Code names a resource by its id. `hydroid-rc` writes the ids of a package as constants, as Android's
+`R`, so that the compiler finds a name that is wrong:
+
+```sh
+hydroid-rc compile app/src/main/res -o app.hrt --framework framework.hrt --r-cpp R.h --r-swift R.swift --r-csharp R.cs com.example
+hydroid-rc constants framework.hrt --r-cpp android_R.h --r-namespace android
+```
+
+| | A resource | A styleable, and the place of an attribute in it |
+| --- | --- | --- |
+| Swift | `R.string.title` | `R.styleable.MyView`, `R.styleable.MyView_android_text` |
+| C++ | `R::string::title` | `R::styleable::MyView`, `R::styleable::MyView_android_text` |
+| C# | `R.String.title` | `R.Styleable.MyView`, `R.Styleable.MyView_android_text` |
+
+`compile` writes the files with the `.hrt` file, and `constants` alone, of a `res/` folder or of a
+`.hrt` file that is there already, as that of the framework or of a library. Both take:
+
+- `--r-swift <file>`, `--r-cpp <file>` and `--r-csharp <file>`, the files to write. One that has the
+  constants already is not written again and keeps its time, so that a build compiles no more than
+  it must.
+- `--r-namespace <name>`, as `app` or `app.views`, what `R` is put in: a namespace, and in Swift an
+  `enum`. Two packages of one program need one, as here `android::R`. In Swift none of its parts is
+  `Swift`, the module that the types are in.
+- `--r-public`, for an `R` that other modules see too, in Swift and C#. It is `internal` without.
+
+**The constants are good with the `.hrt` file that was made with them, and with no other.** The ids
+change as resources come and go, so both are made again together. What an app downloads as it runs,
+as a screen or its JavaScript, was compiled apart from its code: such resources are found by their
+names, with `hydroid_res_table_find` or `ResourceTable::find`, and never by a constant.
+
+**A styleable** is the ids of its attributes in the order of the ids, as in Android and in aapt2's
+`R.txt`. It goes into `obtainStyledAttributes` as it is, and the values are read by their places:
+
+```cpp
+const auto a = hydroid::res::obtainStyledAttributes(theme, &set, R::styleable::MyView);
+const auto text = a.getString(R::styleable::MyView_android_text);
+```
+
+```swift
+let a = hydroid_res_obtain_styled_attributes(
+    theme, &set, R.styleable.MyView, R.styleable.MyView.count, 0, 0, nil)
+hydroid_res_typed_array_value(a, R.styleable.MyView_android_text, &value, nil, nil)
+```
+
+The C API takes that of C++ with `data()` and `size()`. The places are those in this array, not in
+the list of `hydroid_res_table_styleable`, which has the attributes in the order written. That of an
+attribute of another package has the package in its name, `MyView_android_text`.
+
+**The names** are those of the resources, but for these:
+
+- A `.`, a `-` and any other character that an identifier of Swift, C++ or C# cannot have is `_`, in
+  all three: `Theme.App` is `R.style.Theme_App`, and a file `raw/a (1).txt` is `a__1_`. Letters past
+  ASCII stay, but for the few that C# does not take, as the `·` of `col·leccio`, and those past
+  U+FFFF. They stay as they are written: a name that is not in NFC, as Hangul in its parts, is not
+  the one that a keyboard types, though it looks the same, and GCC warns of it (`-Wnormalized`). A
+  name that starts with what an identifier cannot start with has a `_` before it: a file
+  `raw/1st.txt`, which aapt2 takes too, is `_1st`.
+- A keyword is `` `default` `` in Swift, where `self`, `Self`, `Type`, `Protocol`, `init` and `_` are
+  `self_` and so on, `default_` in C++ and `@default` in C#. The type `bool` is one in C++ too:
+  `R::bool_::on`.
+- In C++ a name that is a macro of `<windows.h>`, of the C headers or of X11's `Xlib.h` has an
+  underscore too, on every platform: `ERROR_`, `TRUE_`, `NULL_`, `small_`, `errno_`, `None_`,
+  `Status_`. `THIS` has two, as `THIS_` is a macro as well. `tools/hydroid-rc/Constants.cpp` has the
+  list, which is not of every macro there is. For another one, `#undef` it after the header that
+  makes it, and before the file of constants and the code that uses them.
+- In C# a name that is that of its class has an underscore: `R.String.String_`.
+
+Two resources that would have one name, as `a.b` and `a_b`, are an error that names both, and
+nothing is written. aapt2 makes one constant of the two. There is none for the XML in an
+`<aapt:attr>`, whose name has a `$`, nor, unlike in aapt2, for a resource whose every value is of a
+[feature flag](#feature-flags) that is off, which the table has not. Of the package `android` there
+are those that are public, as in `android.R`: the array of a styleable has the ids of all its
+attributes, and only the public ones have a constant for their place.
+
+In CMake the files are `BYPRODUCTS` of the command that makes the `.hrt` file, as they may be older
+than what it is made from ([Using a package](#using-a-package) has the rest):
+
+```cmake
+add_custom_command(OUTPUT app.hrt
+  BYPRODUCTS R.h
+  COMMAND hydroid::rc compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt --r-cpp R.h com.example
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt hydroid::rc
+  VERBATIM)
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+```
 
 ## Themes and views
 

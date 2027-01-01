@@ -18,6 +18,8 @@ option(HYDROID_RES_REQUIRE_LOCALE_TESTS
   "Fail, rather than skip, tests that need a decimal-comma locale where none is installed" OFF)
 option(HYDROID_RES_REQUIRE_NDK_TESTS
   "Fail, rather than leave out AConfiguration.MatchesNdk, where no NDK or Python is found" OFF)
+option(HYDROID_RES_REQUIRE_LANGUAGE_TESTS
+  "Fail, rather than leave out Constants.WorkInSwift (on macOS) or WorkInCSharp, where there is no swiftc or .NET SDK, or swiftc cannot link the library" OFF)
 
 # A shared build puts DLLs next to the executables that load them, as Windows has no rpath. Set
 # before the dependencies so a shared GoogleTest lands there too.

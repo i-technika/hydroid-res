@@ -43,11 +43,11 @@ jobs:
         run: python3 scripts/package/package.py macos-universal --out dist
       - name: Make the XCFramework
         run: python3 scripts/package/xcframework.py --out dist
-      - name: Use the XCFramework from Swift in a simulator
+      - name: Use the XCFramework from Swift in simulators and Mac Catalyst
         run: |
           rc=$(ls build/package-trial/hydroid-res-*/bin/hydroid-rc)
           scripts/package/test_swift.sh dist/CHydroidRes.xcframework.zip "$rc"
-      - name: Archive an app with the XCFramework
+      - name: Archive apps with the XCFramework
         # By the newest Xcode there is as well, as each has its own way with a static framework.
         run: |
           python3 scripts/package/test_archive.py dist/CHydroidRes.xcframework.zip

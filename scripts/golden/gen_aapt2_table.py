@@ -2937,10 +2937,10 @@ def digest(dump: str) -> str:
     return "\n".join(out) + "\n"
 
 
-def write_dump(path: Path, dump: str) -> None:
+def write_dump(path: Path, dump: str, header: str = HEADER) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as out:
-        out.write(f"# {HEADER}\n")
+        out.write(f"# {header}\n")
         out.write(dump)
 
 

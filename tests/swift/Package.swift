@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
   name: "HydroidResSwiftTests",
-  platforms: [.iOS(.v13)],
+  platforms: [.iOS(.v13), .macCatalyst("13.1"), .watchOS("9.0")],
   products: [.library(name: "HydroidResSwiftTests", targets: ["CHydroidRes"])],
   targets: [
     .binaryTarget(name: "CHydroidRes", path: "CHydroidRes.xcframework"),

@@ -10,6 +10,7 @@ add_executable(hydroid-res-tests
   ComplexTest.cpp
   ConfigMatchTest.cpp
   ConfigParserTest.cpp
+  ConstantsTest.cpp
   FontFamilyTest.cpp
   GoldenComplexTest.cpp
   GoldenFontScaleTest.cpp
@@ -31,9 +32,13 @@ add_executable(hydroid-res-tests
   ValueParserTest.cpp
   ValueTest.cpp
   WhitespaceTest.cpp
-  XmlTreeTest.cpp)
+  XmlTreeTest.cpp
+  # Of the tool, for ConstantsTest.cpp, with what it takes of the library (tools/hydroid-rc).
+  ${PROJECT_SOURCE_DIR}/src/core/Xid.cpp
+  ${PROJECT_SOURCE_DIR}/tools/hydroid-rc/Constants.cpp)
 # src/ for the internal headers some tests use, as core/FieldCount.h.
-target_include_directories(hydroid-res-tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(hydroid-res-tests PRIVATE
+  ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/tools/hydroid-rc)
 target_link_libraries(hydroid-res-tests PRIVATE
   hydroid::res pugixml::pugixml GTest::gtest_main nlohmann_json::nlohmann_json)
 # Every directory a consumer of hydroid::res includes from, for PublicHeaders.AreAscii.
@@ -44,6 +49,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_AAPT2_CONFIGS="${PROJECT_SOURCE_DIR}/golden/aapt2/configs.tsv"
   HYDROID_AAPT2_FRAMEWORK="${PROJECT_SOURCE_DIR}/golden/aapt2/framework.tsv"
   HYDROID_AAPT2_FRAMEWORK_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/framework_trees.tsv"
+  HYDROID_AAPT2_R="${PROJECT_SOURCE_DIR}/golden/aapt2/r.txt"
   HYDROID_AAPT2_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/golden/gen_aapt2_values.py"
   HYDROID_AAPT2_STRINGS="${PROJECT_SOURCE_DIR}/golden/aapt2/strings.json"
   HYDROID_AAPT2_TABLE="${PROJECT_SOURCE_DIR}/golden/aapt2/table.txt"
@@ -51,6 +57,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_AAPT2_TABLE_TREES="${PROJECT_SOURCE_DIR}/golden/aapt2/table_trees.txt"
   HYDROID_AAPT2_VALUES="${PROJECT_SOURCE_DIR}/golden/aapt2/values.tsv"
   HYDROID_AOSP_RES_DIRS="${PROJECT_SOURCE_DIR}/golden/aosp/framework_res_dirs.txt"
+  HYDROID_CONSTANTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/constants"
   HYDROID_FRAMEWORK_RES_DIR="${PROJECT_SOURCE_DIR}/framework/res"
   HYDROID_GOLDEN_APP_GRADLE="${PROJECT_SOURCE_DIR}/golden/app/build.gradle.kts"
   HYDROID_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/golden/data"
@@ -293,12 +300,122 @@ if(TARGET hydroid-rc)
       "-DRC=$<TARGET_FILE:hydroid-rc>"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-writes"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcWrites.cmake)
+  # It writes the constants of a package, and only where they are not there already (#463).
+  add_test(NAME HydroidRc.WritesConstants
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-constants"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcConstants.cmake)
   # And ends with an error, not an abort, on an argument with no UTF-8, which only Windows passes.
   if(WIN32)
     add_test(NAME HydroidRc.FailsOnNonUnicodeArgument
       COMMAND powershell -NoProfile -ExecutionPolicy Bypass
         -File ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcNotUnicode.ps1 -Rc $<TARGET_FILE:hydroid-rc>)
   endif()
+endif()
+
+# The constants of hydroid-rc in a program of each language (#463): C++ here, with the compiler of the
+# build, and Swift, on macOS, and C# where there is a compiler of theirs. Without one its test is left
+# out, or configure fails with HYDROID_RES_REQUIRE_LANGUAGE_TESTS.
+
+# Leaves out the test NAME for WHY, or fails.
+function(leave_out_language_test name why)
+  if(HYDROID_RES_REQUIRE_LANGUAGE_TESTS)
+    message(FATAL_ERROR "${name}: ${why} (HYDROID_RES_REQUIRE_LANGUAGE_TESTS is ON)")
+  endif()
+  message(STATUS "${name}: ${why}, left out")
+endfunction()
+
+if(TARGET hydroid-rc)
+  set(constants ${CMAKE_CURRENT_SOURCE_DIR}/constants)
+  set(made ${CMAKE_CURRENT_BINARY_DIR}/constants)
+  file(MAKE_DIRECTORY ${made})
+  file(GLOB_RECURSE constants_res CONFIGURE_DEPENDS
+    ${constants}/files/* ${constants}/framework/* ${constants}/res/*)
+  # The files of constants are no OUTPUT, as one that is as it should be keeps its time.
+  add_custom_command(OUTPUT ${made}/framework.hrt
+    BYPRODUCTS ${made}/android_R.h ${made}/android_R.swift ${made}/android_R.cs
+    COMMAND hydroid-rc compile ${constants}/framework -o ${made}/framework.hrt
+      --r-cpp ${made}/android_R.h --r-swift ${made}/android_R.swift --r-namespace android
+      --r-public android
+    COMMAND hydroid-rc constants ${made}/framework.hrt
+      --r-csharp ${made}/android_R.cs --r-namespace Android --r-public
+    DEPENDS ${constants_res} hydroid-rc
+    VERBATIM)
+  add_custom_command(OUTPUT ${made}/constants.hrt
+    BYPRODUCTS ${made}/R.h ${made}/R.swift ${made}/R.cs
+    COMMAND hydroid-rc compile ${constants}/res -o ${made}/constants.hrt
+      --framework ${made}/framework.hrt
+      --r-cpp ${made}/R.h --r-swift ${made}/R.swift --r-csharp ${made}/R.cs com.example
+    DEPENDS ${constants_res} ${made}/framework.hrt hydroid-rc
+    VERBATIM)
+  # In a namespace that has the names of what the constants are made of.
+  add_custom_command(OUTPUT ${made}/files.hrt
+    BYPRODUCTS ${made}/files_R.h ${made}/files_R.swift ${made}/files_R.cs
+    COMMAND hydroid-rc compile ${constants}/files -o ${made}/files.hrt --package-id 0x80
+      --r-cpp ${made}/files_R.h --r-swift ${made}/files_R.swift --r-csharp ${made}/files_R.cs
+      --r-namespace app.std.Int.UInt32 com.example.files
+    DEPENDS ${constants_res} hydroid-rc
+    VERBATIM)
+  add_custom_target(hydroid-res-constants ALL
+    DEPENDS ${made}/framework.hrt ${made}/constants.hrt ${made}/files.hrt)
+
+  add_executable(hydroid-res-constants-test constants/main.cpp)
+  add_dependencies(hydroid-res-constants-test hydroid-res-constants)
+  target_include_directories(hydroid-res-constants-test PRIVATE ${made})
+  target_link_libraries(hydroid-res-constants-test PRIVATE hydroid::res)
+  hydroid_set_warnings(hydroid-res-constants-test)
+  add_test(NAME Constants.WorkInCpp
+    COMMAND hydroid-res-constants-test
+      ${made}/framework.hrt ${made}/constants.hrt ${made}/files.hrt)
+
+  # swiftc links the library with none of the options that this build may have for it, and none of
+  # the libraries it may need.
+  get_target_property(type hydroid-res TYPE)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    find_program(HYDROID_RES_SWIFTC swiftc DOC "The Swift compiler for Constants.WorkInSwift")
+    if(NOT HYDROID_RES_SWIFTC)
+      leave_out_language_test(Constants.WorkInSwift "no swiftc")
+    elseif(CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
+      leave_out_language_test(Constants.WorkInSwift "the library has a sanitizer")
+    elseif(NOT type STREQUAL "SHARED_LIBRARY" AND NOT
+        (HYDROID_RES_INSTALL AND hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat))
+      leave_out_language_test(Constants.WorkInSwift
+        "the library is static, without the pugixml and expat of its build in it")
+    else()
+      add_test(NAME Constants.WorkInSwift
+        COMMAND ${CMAKE_COMMAND}
+          "-DSWIFTC=${HYDROID_RES_SWIFTC}"
+          "-DINCLUDES=$<JOIN:$<TARGET_PROPERTY:hydroid-res,INTERFACE_INCLUDE_DIRECTORIES>,|>"
+          "-DLIBRARY=$<TARGET_LINKER_FILE:hydroid-res>"
+          "-DSOURCE=${constants}"
+          "-DMADE=${made}"
+          "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/constants-swift"
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckConstantsSwift.cmake)
+    endif()
+  endif()
+
+  find_program(HYDROID_RES_DOTNET dotnet DOC "The dotnet of a .NET SDK for Constants.WorkInCSharp")
+  set(dotnet_sdks "")
+  if(HYDROID_RES_DOTNET)
+    # One of a runtime alone lists none.
+    execute_process(COMMAND ${HYDROID_RES_DOTNET} --list-sdks
+      OUTPUT_VARIABLE dotnet_sdks ERROR_QUIET)
+  endif()
+  if(NOT dotnet_sdks STREQUAL "")
+    add_test(NAME Constants.WorkInCSharp
+      COMMAND ${CMAKE_COMMAND}
+        "-DDOTNET=${HYDROID_RES_DOTNET}"
+        "-DRC=$<TARGET_FILE:hydroid-rc>"
+        "-DSOURCE=${constants}"
+        "-DMADE=${made}"
+        "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/constants-csharp"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckConstantsCSharp.cmake)
+  else()
+    leave_out_language_test(Constants.WorkInCSharp "no .NET SDK")
+  endif()
+else()
+  leave_out_language_test(Constants "no hydroid-rc, without HYDROID_RES_BUILD_TOOLS")
 endif()
 
 # What cmake --install writes is all that a project needs which has neither the source nor the

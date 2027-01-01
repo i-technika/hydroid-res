@@ -1,6 +1,7 @@
-// hydroid-rc: compiles an Android res/ folder into a .hrt file (ResourceTable::addHrt), and prints
-// such a folder or file as `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does,
-// or the values of it that a device picks.
+// hydroid-rc: compiles an Android res/ folder into a .hrt file (ResourceTable::addHrt), writes the
+// constants that code names its resources by (Constants.h), and prints such a folder or file as
+// `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does, or the values of it that
+// a device picks.
 
 #include "core/FileOffsetBits.h"
 
@@ -35,6 +36,7 @@
 #include <unistd.h>
 #endif
 
+#include "Constants.h"
 #include "core/FullPath.h"
 #include "core/PackageImage.h"
 #include "hydroid/res/Config.h"
@@ -50,6 +52,7 @@
 namespace {
 
 namespace fs = std::filesystem;
+namespace rc = hydroid::rc;
 namespace res = hydroid::res;
 using res::detail::extended;
 using res::detail::fullPath;
@@ -61,7 +64,10 @@ int usage() {
       "       hydroid-rc compile <res-folder> -o <file.hrt> [--files <folder>]\n"
       "                       [--package-id <id>] [--min-sdk <api>]\n"
       "                       [--framework <res>] [-I <res>]...\n"
-      "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
+      "                       [--feature-flags <flag=true|false,...>]... [<R>] [<package>]\n"
+      "       hydroid-rc constants <res> <R> [--package-id <id>] [--framework <res>]\n"
+      "                       [-I <res>]... [--feature-flags <flag=true|false,...>]...\n"
+      "                       [<package>]\n"
       "       hydroid-rc dump <res> [--package-id <id>] [--framework <res>] [-I <res>]...\n"
       "                       [--feature-flags <flag=true|false,...>]... [<package>]\n"
       "       hydroid-rc xmltree <res> [--file <path>]... [--package-id <id>]\n"
@@ -76,10 +82,13 @@ int usage() {
       "        package, --package-id, --min-sdk and --feature-flags in it, so that none\n"
       "        is given.\n"
       "        This and any other path that starts with - is given as ./-name\n"
+      "  <R>  [--r-swift <file>] [--r-cpp <file>] [--r-csharp <file>]\n"
+      "        [--r-namespace <name>] [--r-public]\n"
       "  compile  loads the folder as <package> (com.example by default), and writes it\n"
       "        to the .hrt file, which loads at once. The package android is the\n"
       "        framework, which is loaded with the id 01 and its feature flags. Neither\n"
-      "        this nor --files writes to a res/ folder or .hrt file that it is made from.\n"
+      "        this nor what follows writes to a res/ folder or .hrt file that it is made\n"
+      "        from.\n"
       "        A run that is killed can leave a hydroid-rc-*.tmp file beside what it was\n"
       "        writing, in the folder of --files too. That file can be deleted\n"
       "    --files  the folder to copy the images, fonts and raw files to, which the .hrt\n"
@@ -87,6 +96,17 @@ int usage() {
       "        (res/drawable-hdpi-v4/icon.png), but as it is in <res-folder>: aapt2 packs\n"
       "        PNGs anew, and takes the border off a .9.png. What is there already stays,\n"
       "        but for those files\n"
+      "    --r-swift, --r-cpp, --r-csharp  a file to write the ids to, as constants of that\n"
+      "        language: R.string.title, R::string::title and R.String.title, and of a\n"
+      "        <declare-styleable> its attributes and the place of each, as Android's R has\n"
+      "        them. They are good with this .hrt file alone. In a name, what an identifier\n"
+      "        cannot have is an underscore (Theme_App). A file that has them already is\n"
+      "        left as it is, with its time\n"
+      "    --r-namespace  what R is put in, as app or app.views: a namespace, and in Swift\n"
+      "        an enum\n"
+      "    --r-public  R is public, in Swift and C#, and not of its module alone\n"
+      "  constants  loads it so too, and writes the files of <R> alone, one at least. Those\n"
+      "        of the package android have what is public in it, as android.R\n"
       "  dump  loads the folder so too, and prints it as `aapt2 dump resources` prints\n"
       "        an APK\n"
       "  xmltree  loads it so too, and prints its XML files as `aapt2 dump xmltree` prints\n"
@@ -554,33 +574,55 @@ std::optional<fs::path> copyOf(const res::FileRef& file, const fs::path& to) {
   return (to / fs::u8path(file.path.view())).make_preferred();
 }
 
-// Whether compile may write `package` to `to` and its files to `files`: not over what it is made
+// A file that compile or constants writes: what it is, for an error, and the option that gives it.
+struct Output {
+  fs::path path;
+  std::string what;
+  std::string option;
+};
+
+// Whether `package` may be written to `outputs` and its files to `files`: not over what it is made
 // from, nor into a res/ folder it is made from, where the next compile would find another resource,
 // nor the one over the other (#409, #423). If not, why is said on stderr.
-bool mayWrite(const res::Package& package, const Input& input, const fs::path& to,
+bool mayWrite(const res::Package& package, const Input& input, const std::vector<Output>& outputs,
               const std::optional<fs::path>& files) {
   const auto refuse = [](const fs::path& path, const std::string& why) {
     std::cerr << "error: " << res::Diagnostic{path, 0, why} << '\n';
     return false;
   };
-  if (isIn(folderOf(to), input.from)) {
-    return refuse(to, "the .hrt file would be put in the folder it is made from: give -o another");
-  }
+  // Why `output` is not written, after its name: "would <why>: give <its option> another".
+  const auto refuseOutput = [&](const Output& output, const std::string& why) {
+    return refuse(output.path,
+                  output.what + " would " + why + ": give " + output.option + " another");
+  };
   std::vector<Given> withFiles;
   std::vector<Given> withFolders;
   for (const Given& given : input.with) {
-    const std::string of = given.option;
-    if (isHrt(given.path)) {
-      if (isSame(to, given.path)) {
-        return refuse(to, "the .hrt file would replace that of " + of + ": give -o another");
+    (isHrt(given.path) ? withFiles : withFolders).push_back(given);
+  }
+  for (const Output& output : outputs) {
+    if (isHrt(input.from)) {
+      if (isSame(output.path, input.from)) {
+        return refuseOutput(output, "replace the file it is made from");
       }
-      withFiles.push_back(given);
-    } else {
-      if (isIn(folderOf(to), given.path)) {
-        return refuse(to,
-                      "the .hrt file would be put in the folder of " + of + ": give -o another");
+    } else if (isIn(folderOf(output.path), input.from)) {
+      return refuseOutput(output, "be put in the folder it is made from");
+    }
+    for (const Given& given : withFiles) {
+      if (isSame(output.path, given.path)) {
+        return refuseOutput(output, std::string("replace that of ") + given.option);
       }
-      withFolders.push_back(given);
+    }
+    for (const Given& given : withFolders) {
+      if (isIn(folderOf(output.path), given.path)) {
+        return refuseOutput(output, std::string("be put in the folder of ") + given.option);
+      }
+    }
+    for (const Output& other : outputs) {
+      if (&other == &output) break;
+      if (isSame(output.path, other.path)) {
+        return refuseOutput(output, "replace that of " + other.option);
+      }
     }
   }
   if (!files) return true;
@@ -589,8 +631,10 @@ bool mayWrite(const res::Package& package, const Input& input, const fs::path& t
     const std::optional<fs::path> copy = copyOf(file, *files);
     if (!copy) continue;
     folders.insert(copy->parent_path());
-    if (isSame(*copy, to)) {
-      return refuse(to, "the .hrt file would replace a file that --files copies: give -o another");
+    for (const Output& output : outputs) {
+      if (isSame(*copy, output.path)) {
+        return refuseOutput(output, "replace a file that --files copies");
+      }
     }
     for (const Given& given : withFiles) {
       if (isSame(*copy, given.path)) {
@@ -632,21 +676,107 @@ bool copyFiles(const res::Package& package, const fs::path& from, const fs::path
   return true;
 }
 
+// The files of constants to write, as the arguments give them.
+struct RArgs {
+  std::optional<fs::path> swift;
+  std::optional<fs::path> cpp;
+  std::optional<fs::path> csharp;
+  std::optional<fs::path> in;  // --r-namespace
+  bool isPublic = false;
+};
+
+// A file of constants, and its text.
+struct CodeFile {
+  rc::Language language;
+  Output output;
+  std::string text;
+};
+
+// The files that `args` gives, with no text yet.
+std::vector<CodeFile> codeFilesOf(const RArgs& args) {
+  std::vector<CodeFile> files;
+  const auto add = [&](rc::Language language, const std::optional<fs::path>& path,
+                       const char* option) {
+    if (path) files.push_back({language, {*path, "the file of constants", option}, {}});
+  };
+  add(rc::Language::Swift, args.swift, "--r-swift");
+  add(rc::Language::Cpp, args.cpp, "--r-cpp");
+  add(rc::Language::CSharp, args.csharp, "--r-csharp");
+  return files;
+}
+
+// Gives each of `files` the constants of the last package of `table`. False, said on stderr, for a
+// --r-namespace that is no name, and for two resources that would have one.
+bool makeCode(const res::ResourceTable& table, const RArgs& args, std::vector<CodeFile>& files) {
+  if (files.empty()) return true;
+  rc::CodeOptions options;
+  options.isPublic = args.isPublic;
+  if (args.in) {
+    std::optional<std::vector<std::string>> in;
+    try {
+      in = rc::parseNamespace(utf8(*args.in));
+    } catch (const std::system_error&) {
+      // Not Unicode text, and so none.
+    }
+    if (!in) {
+      std::cerr << "error: --r-namespace takes a name, as app or app.views\n";
+      return false;
+    }
+    options.in = std::move(*in);
+  }
+  const rc::Constants constants = rc::constantsOf(table, table.packages().back());
+  for (CodeFile& file : files) {
+    std::vector<std::string> errors;
+    std::optional<std::string> text = rc::codeOf(constants, file.language, options, errors);
+    for (const std::string& error : errors) std::cerr << "error: " << error << '\n';
+    if (!text) return false;
+    file.text = std::move(*text);
+  }
+  return true;
+}
+
+// Whether the file at `path` is there, with `text` in it and no more.
+bool hasText(const fs::path& path, std::string_view text) {
+  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> in(openFile(extended(path)), &std::fclose);
+  if (!in) return false;
+  // One byte more than there should be, to see that there is none.
+  std::string there(text.size() + 1, '\0');
+  there.resize(std::fread(there.data(), 1, there.size(), in.get()));
+  return !std::ferror(in.get()) && there == text;
+}
+
+// Puts `bytes` at `to`, whole or not at all.
+bool writeFile(const fs::path& to, std::string_view bytes) {
+  NewFile out(to);
+  out.write(bytes.data(), bytes.size());
+  const std::error_code error = out.place();
+  return !error || failed("write the file", to, error);
+}
+
+// Writes those that are not there as they should be. The others keep their time, so that a build
+// does not compile again all that includes them.
+bool writeFiles(const std::vector<CodeFile>& files) {
+  for (const CodeFile& file : files) {
+    if (!hasText(file.output.path, file.text) && !writeFile(file.output.path, file.text)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // The .hrt file goes last, so that where it is, the files are too. One that is likely of no use is
 // told of, but no error, as it may be meant so (#412).
-int compile(const Input& input, const fs::path& to, const std::optional<fs::path>& files) {
+int compile(const Input& input, const fs::path& to, const std::optional<fs::path>& files,
+            const RArgs& r) {
   const std::optional<res::ResourceTable> table = load(input);
   if (!table) return 1;
   const res::Package& package = table->packages().back();
-  if (!mayWrite(package, input, to, files)) return 1;
+  std::vector<CodeFile> code = codeFilesOf(r);
+  std::vector<Output> outputs = {{to, "the .hrt file", "-o"}};
+  for (const CodeFile& file : code) outputs.push_back(file.output);
+  if (!mayWrite(package, input, outputs, files) || !makeCode(*table, r, code)) return 1;
   if (files && !copyFiles(package, input.from, *files)) return 1;
-  const std::string_view bytes = res::toHrt(package);
-  NewFile out(to);
-  out.write(bytes.data(), bytes.size());
-  if (const std::error_code error = out.place()) {
-    failed("write the file", to, error);
-    return 1;
-  }
+  if (!writeFiles(code) || !writeFile(to, res::toHrt(package))) return 1;
   if (package.types.empty()) warn(input.from, "no resources; expected a res/ folder");
   if ((res::detail::headerOf(package).flags & res::detail::kLeftAndroidAlone) != 0) {
     warn(to,
@@ -654,6 +784,17 @@ int compile(const Input& input, const fs::path& to, const std::optional<fs::path
          "loaded: compile it with --framework or -I for that");
   }
   return 0;
+}
+
+// Writes the files of constants of a folder or a .hrt file.
+int constants(const Input& input, const RArgs& r) {
+  const std::optional<res::ResourceTable> table = load(input);
+  if (!table) return 1;
+  std::vector<CodeFile> code = codeFilesOf(r);
+  std::vector<Output> outputs;
+  for (const CodeFile& file : code) outputs.push_back(file.output);
+  if (!mayWrite(table->packages().back(), input, outputs, std::nullopt)) return 1;
+  return makeCode(*table, r, code) && writeFiles(code) ? 0 : 1;
 }
 
 int dump(const Input& input) {
@@ -839,25 +980,36 @@ int run(const std::vector<fs::path>& args) {
   // Whether the option args[i] has a value after it, and not another option.
   const auto hasValue = [&](size_t i) { return i + 1 < args.size() && !isOption(args[i + 1]); };
   if (args.size() >= 3 && isOption(args[2])) return usage();
-  if (args.size() >= 3 && (args[1] == "compile" || args[1] == "dump" || args[1] == "xmltree")) {
+  if (args.size() >= 3 && (args[1] == "compile" || args[1] == "constants" || args[1] == "dump" ||
+                           args[1] == "xmltree")) {
     const bool compiles = args[1] == "compile";
     const bool trees = args[1] == "xmltree";
+    const bool hasR = compiles || args[1] == "constants";
     std::vector<std::string> files;
     std::optional<fs::path> output;
     std::optional<fs::path> copies;
+    RArgs r;
     Input input;
     input.from = args[2];
     PackageArgs of;
     for (size_t i = 3; i < args.size(); i++) {
       // The one path after an option that is given once.
-      std::optional<fs::path>* const path = args[i] == "--framework"           ? &of.framework
-                                            : args[i] == "--package-id"        ? &of.id
-                                            : compiles && args[i] == "-o"      ? &output
-                                            : compiles && args[i] == "--files" ? &copies
-                                                                               : nullptr;
+      std::optional<fs::path>* const path = args[i] == "--framework"             ? &of.framework
+                                            : args[i] == "--package-id"          ? &of.id
+                                            : compiles && args[i] == "-o"        ? &output
+                                            : compiles && args[i] == "--files"   ? &copies
+                                            : hasR && args[i] == "--r-swift"     ? &r.swift
+                                            : hasR && args[i] == "--r-cpp"       ? &r.cpp
+                                            : hasR && args[i] == "--r-csharp"    ? &r.csharp
+                                            : hasR && args[i] == "--r-namespace" ? &r.in
+                                                                                 : nullptr;
       if (path != nullptr) {
         if (*path || !hasValue(i)) return usage();
         *path = args[++i];
+        continue;
+      }
+      if (hasR && args[i] == "--r-public") {
+        r.isPublic = true;
         continue;
       }
       if (args[i] == "--feature-flags" || args[i] == "-I") {
@@ -890,13 +1042,20 @@ int run(const std::vector<fs::path>& args) {
       }
     }
     if (compiles && (!output || output->empty() || (copies && copies->empty()))) return usage();
+    for (const std::optional<fs::path>* const path : {&r.swift, &r.cpp, &r.csharp}) {
+      if (*path && (*path)->empty()) return usage();
+    }
+    // constants has nothing else to write, and what is said of R is of a file.
+    const bool hasFile = r.swift || r.cpp || r.csharp;
+    if (!hasFile && ((hasR && !compiles) || r.in || r.isPublic)) return usage();
     if (compiles && isHrt(input.from)) {
       std::cerr << "error: compile takes a res/ folder, not a file\n";
       return 1;
     }
     if (!setPackage(input, of)) return 1;
     // addPackage throws nothing about the folder, which it reports among its errors (#85).
-    if (compiles) return compile(input, *output, copies);
+    if (compiles) return compile(input, *output, copies, r);
+    if (hasR) return constants(input, r);
     return trees ? xmltree(input, files) : dump(input);
   }
   if (args.size() >= 4 && args[1] == "pick" && !isOption(args[3])) {
