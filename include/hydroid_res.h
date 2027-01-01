@@ -2,23 +2,23 @@
  *
  * What it gives: a table loaded from res/ folders or .hrt files, the attributes of a
  * <declare-styleable>, the configuration of a device, the value of a resource for it, with its
- * references followed or as it is in the table, themes and the attributes of a view, the items of
- * an array, the XML files as trees, and what Android makes of some: the colors of a <selector>, the
- * text of a <plurals>, the fonts of a <font-family>; all as the C++ API has them
- * (hydroid/res/ResourceTable.h, Resources.h, Theme.h, XmlTree.h, ColorStateList.h, FontFamily.h).
- * What an attribute may hold (AttrDecl) is not reachable, nor are the items of a style but by a
- * theme or a view, nor is Resources::setLocaleConfig, which takes the LocaleConfig of an app.
+ * references followed or as it is in the table, the languages the app says it has (LocaleConfig),
+ * themes and the attributes of a view, the items of an array, the XML files as trees, and what
+ * Android makes of some: the colors of a <selector>, the text of a <plurals>, the fonts of a
+ * <font-family>; all as the C++ API has them (hydroid/res/ResourceTable.h, Resources.h, Theme.h,
+ * XmlTree.h, ColorStateList.h, FontFamily.h). What an attribute may hold (AttrDecl) is not
+ * reachable, nor are the items of a style but by a theme or a view.
  *
  * What 1.x keeps: a program compiled with this header need not be compiled again for a later 1.x.
  * With the DLL of one, on Windows, it runs as it is. On Linux and macOS it is linked again, as the
  * name it finds the shared library by, the soname, has the minor version in it. In 1.x nothing that
  * is here changes:
  *   - no function goes, or changes what it takes and gives. But the text of
- *     hydroid_res_table_error may change, and so may an answer where Android itself changed it:
- *     the answers are those of the Android release that hydroid-res follows, kEmulatedSdkVersion
- *     and kEmulatedMinorVersion (hydroid/res/Version.h), and a later 1.x may follow a later one:
- *     1.0 followed 37.0, and 1.1 follows 37.2. A device that gives no version, an sdk_version and
- *     a minor_version of 0, is of that release too.
+ *     hydroid_res_table_error and hydroid_res_locale_config_error may change, and so may an answer
+ *     where Android itself changed it: the answers are those of the Android release that
+ *     hydroid-res follows, kEmulatedSdkVersion and kEmulatedMinorVersion (hydroid/res/Version.h),
+ *     and a later 1.x may follow a later one: 1.0 followed 37.0, and 1.1 follows 37.2. A device
+ *     that gives no version, an sdk_version and a minor_version of 0, is of that release too.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own
  *     size and may have more of them. What needs more comes as a new function and a new struct.
  *   - an enum may have new values: a value that is none of those here is one of a later 1.x.
@@ -27,7 +27,8 @@
  * done, is 1 if so, 0 if not, and -1 if there was no memory for it. To C -1 is as true as 1, so
  * compare it, `== 1`, where only 1 will do. Of the others:
  *   - The hydroid_res_table_add_ functions have no -1. They are 0 where memory ran out too, and
- *     hydroid_res_table_error says that it did.
+ *     hydroid_res_table_error says that it did. Nor have the hydroid_res_locale_config_read_ ones,
+ *     where hydroid_res_locale_config_error does.
  *   - Nor has hydroid_res_typed_array_float, which is 0 then.
  *   - hydroid_res_table_find gives an id, and 0 for none and where memory ran out.
  *   - One that gives a new object as its result gives NULL where there was no memory for it.
@@ -264,8 +265,8 @@ typedef enum hydroid_res_value_kind {
  *     hydroid_res_complex_to_ functions read.
  *   - STRING, STYLED_STRING: `string` is the text, `string_length` bytes long, which can hold a
  *     NUL before the one that ends it. All after the first NUL is NUL then, as in the APK, and is
- *     in `string_length`; read as a C string it ends where Android's own String does. A styled
- *     string's spans are not given.
+ *     in `string_length`; read as a C string it ends where Android's own String does. The tags of
+ *     a styled string are given by hydroid_res_value_span, which needs the whole struct.
  *   - FILE: `string` is its path in the APK, "res/drawable-hdpi-v4/icon.png", `string_length` bytes
  *     long, which is not where it is in the res/ folder, and `format` what aapt2 makes of it: 0
  *     kept as it is, 1 compiled XML, 2 a PNG. `source` is its file in the res/ folder that a
@@ -296,6 +297,81 @@ typedef struct hydroid_res_value {
   const uint32_t* HYDROID_RES_NULLABLE inlined;
   size_t inlined_count;
 } hydroid_res_value;
+
+/* ---- The tags of a styled string ----
+ *
+ * As StyledString::spans (hydroid/res/ResourceTable.h), of any hydroid_res_value that is a
+ * STYLED_STRING, whichever function gave it: that of a resource, a quantity, a theme or a
+ * hydroid_res_typed_array. They take the value as that function gave it, or a copy of it, for as
+ * long as its `string` is good, and need nothing else: a STYLED_STRING is the table's always, so
+ * that of a hydroid_res_typed_array too stays once the array is gone. They may be called from any
+ * thread at any time, but not while the table changes.
+ *
+ * Where the tags are is in fields that mean nothing for a STYLED_STRING above. So copy the whole
+ * struct, not the fields one by one, and give these functions no value that you filled in yourself:
+ * they would find no tags, or read memory that is not the table's.
+ *
+ * Nothing is kept from one call to the next: hydroid_res_value_span counts through the text from
+ * its start each time, and hydroid_res_value_span_attribute through the tag. To read all the tags
+ * of a text takes as long as the text is, times how many there are, so read them once and keep
+ * them, and not each time the text is drawn. */
+
+/* A tag in the text, <b> or <font color="#f00">, and what of the text is in it: from `_start` up to
+ * and not with `_end`, in UTF-16 units, as NSString and Java's String count them, and in bytes of
+ * `string`, as C does. As in Android:
+ *   - A tag with nothing in it, <b></b>, is there too, and ends where it starts.
+ *   - The places are of the text as `string` has it, not as it is written in the file, where there
+ *     may be more whitespace, and escapes.
+ * Two things are the library's own:
+ *   - Neither place is past the end of the text, or past its first NUL if it has one. A text is
+ *     shorter than what its tags were written for if it is STRING_TOO_LARGE, or has a \u0000: they
+ *     are cut off there, and one that starts later is empty. Android throws for such a text if it
+ *     knows the tag.
+ *   - Neither is ever within a character, as between the two UTF-16 units of an emoji. aapt2 makes
+ *     no tag that is.
+ *
+ * What a tag means is left to the caller. Android (StringBlock) knows b, i, u, tt, big, small, sup,
+ * sub, strike, li, marquee, nobreak and nohyphen, each only if it has no attribute, and font, a,
+ * annotation and lineBreakConfig by their attributes. It widens a li, and a font with a height, to
+ * whole paragraphs. */
+typedef struct hydroid_res_span {
+  /* "font". No NUL follows it if the tag has attributes: it is the start of `tag`. */
+  const char* HYDROID_RES_NULLABLE name;
+  size_t name_length;
+  /* All of it as the APK has it, "font;color=#f00;size=3", which ends with a NUL: Span::name. */
+  const char* HYDROID_RES_NULLABLE tag;
+  size_t tag_length;
+  size_t attribute_count;
+  size_t utf16_start;
+  size_t utf16_end;
+  size_t utf8_start;
+  size_t utf8_end;
+} hydroid_res_span;
+
+/* An attribute of a tag. NO NUL FOLLOWS EITHER TEXT, which are parts of the `tag`: read `_length`
+ * bytes of each. */
+typedef struct hydroid_res_span_attribute {
+  const char* HYDROID_RES_NULLABLE name; /* "color", with no namespace */
+  size_t name_length;
+  const char* HYDROID_RES_NULLABLE value; /* "#f00", as written */
+  size_t value_length;
+} hydroid_res_span_attribute;
+
+/* How many tags the text of `value` has, 0 for one that is no STYLED_STRING. */
+HYDROID_RES_API size_t hydroid_res_value_span_count(const hydroid_res_value* value);
+/* The tag at `index`, from 0, into `out`. They are in the order they open, so that one in another
+ * comes after it. 1 if there is one, and 0 if there are not so many, when `out` is all 0. */
+HYDROID_RES_API int hydroid_res_value_span(const hydroid_res_value* value, size_t index,
+                                           hydroid_res_span* out);
+/* The attribute at `index`, from 0, of the tag at `span`, into `out`, in the order the `tag` has
+ * them. 1 if there is one, and 0 if there are not so many, or no such tag, when `out` is all 0.
+ *
+ * An APK has the attributes only in the `tag`, and they are read out of it as Android does it, so
+ * that a value ends at its first ';', and what follows may be taken for one more attribute: of
+ * <a href="x?a=1;b=2"> the href is "x?a=1", and there is a b, "2". Of two with one name Android
+ * takes the first, but of an <annotation> it takes each, as an Annotation of its own. */
+HYDROID_RES_API int hydroid_res_value_span_attribute(const hydroid_res_value* value, size_t span,
+                                                     size_t index, hydroid_res_span_attribute* out);
 
 /* ---- Dimensions and fractions ---- */
 
@@ -339,8 +415,9 @@ HYDROID_RES_API void hydroid_res_resources_destroy(
 /* Sets the state of the device, as Resources::setConfiguration does: `device`, and the user's
  * languages, the most wanted first, as BCP 47 language tags ("ko-KR", "sr-Latn-RS"), of which the
  * one the table has resources for replaces the locale of `device`. `locales` may be NULL when
- * `locale_count` is 0. 1 if it did; 0 if a tag is not a language tag (parseLanguageTag), and -1 if
- * there was no memory for it, and nothing has changed. */
+ * `locale_count` is 0. With a default language of the app (hydroid_res_resources_set_locale_config)
+ * more than one of them may be read in. 1 if it did; 0 if a tag is not a language tag
+ * (parseLanguageTag), and -1 if there was no memory for it, and nothing has changed. */
 HYDROID_RES_API int hydroid_res_resources_set_configuration(
     hydroid_res_resources* resources, const hydroid_res_config* device,
     const char* HYDROID_RES_NONNULL const* HYDROID_RES_NULLABLE locales, size_t locale_count);
@@ -402,6 +479,81 @@ HYDROID_RES_API int hydroid_res_resources_quantity_text(const hydroid_res_resour
                                                         hydroid_res_value* out,
                                                         uint32_t* HYDROID_RES_NULLABLE resolved_id,
                                                         uint32_t* HYDROID_RES_NULLABLE generation);
+
+/* ---- The languages of the app ----
+ *
+ * As LocaleConfig (hydroid/res/Resources.h): the languages an app says it has, in the file its
+ * manifest names by android:localeConfig, res/xml/locales_config.xml, and the one of them that its
+ * values without a language are in, android:defaultLocale, if it says. An app shows them for the
+ * user to choose one, and a hydroid_res_resources is given them, as Android gives those of the
+ * manifest to the resources of an app.
+ *
+ * The functions that take a const one may be called from any thread at any time, but not while one
+ * of the hydroid_res_locale_config_read_ functions is called on it. A string of it stays until the
+ * next call of one of those, or until it is destroyed. */
+typedef struct hydroid_res_locale_config hydroid_res_locale_config;
+
+/* One with no languages, which is an app without a LocaleConfig, or NULL if there is no memory for
+ * it. */
+HYDROID_RES_API hydroid_res_locale_config* HYDROID_RES_NULLABLE hydroid_res_locale_config_create(
+    void);
+/* NULL does nothing. */
+HYDROID_RES_API void hydroid_res_locale_config_destroy(
+    hydroid_res_locale_config* HYDROID_RES_NULLABLE config);
+
+/* Reads the XML file at `file` into `config`, in place of what it has, as parseLocaleConfig does,
+ * which takes no table and no flags: it follows no reference, and reads a <locale> that an
+ * android:featureFlag leaves out of the app too. The file of an app that has either is to be read
+ * by hydroid_res_locale_config_read_resource. 1 if it did; 0 if not, or if memory ran out, and
+ * hydroid_res_locale_config_error says why, and `config` has the languages it had. */
+HYDROID_RES_API int hydroid_res_locale_config_read_file(hydroid_res_locale_config* config,
+                                                        const char* file);
+
+/* As hydroid_res_locale_config_read_file, of the XML file that is the resource `id`,
+ * "@xml/locales_config", as getLocaleConfig does: of the table of `resources`, so also of a .hrt
+ * file, where there is no res/ folder, with the references in it followed, and without what the
+ * feature flags the folder was loaded or compiled with leave out. `config` keeps nothing of the
+ * table. */
+HYDROID_RES_API int hydroid_res_locale_config_read_resource(hydroid_res_locale_config* config,
+                                                            const hydroid_res_resources* resources,
+                                                            uint32_t id);
+
+/* Why the last of the hydroid_res_locale_config_read_ functions to be called failed, as
+ * hydroid_res_table_error says it: "file:line: message\n", or "out of memory\n". "" if it did not
+ * fail, or none was called. The file is as it was given, or, of a resource, where it is in the res/
+ * folder it is from. */
+HYDROID_RES_API const char* hydroid_res_locale_config_error(
+    const hydroid_res_locale_config* config);
+
+/* The languages, in the order written and each once, as BCP 47 language tags, "ko", "zh-Hant-TW",
+ * which hydroid_res_resources_set_configuration takes. Each has what the resources are picked by,
+ * as parseLanguageTag (hydroid/res/ConfigParser.h) reads the name, and so may not be the tag that
+ * is written, which Android's LocaleConfig keeps more of:
+ *   - An extended language is left out with all that follows it, and so are the extensions:
+ *     "zh-yue-HK" is "zh", and "ar-EG-u-nu-latn" is "ar-EG".
+ *   - Several variants are made one, as Android's resources do: "sl-rozaj-biske" is "sl-biske", and
+ *     "ca-ES-valencia-1996" is "ca-ES-1996ncia".
+ *   - A language with an old code has the one that is written, "iw" or "he", where Android's has
+ *     "he" for both.
+ * A name that does not start with a language, as "not a tag", is not among them, but "und" is, as
+ * "und". NULL if there are not so many. */
+HYDROID_RES_API size_t hydroid_res_locale_config_count(const hydroid_res_locale_config* config);
+HYDROID_RES_API const char* HYDROID_RES_NULLABLE hydroid_res_locale_config_locale(
+    const hydroid_res_locale_config* config, size_t index);
+/* The android:defaultLocale, as those are, and "und" too if it does not start with a language; NULL
+ * if there is none. */
+HYDROID_RES_API const char* HYDROID_RES_NULLABLE hydroid_res_locale_config_default_locale(
+    const hydroid_res_locale_config* config);
+
+/* Gives `resources` the languages of the app, as Resources::setLocaleConfig does. Only a default
+ * language changes anything: with one, the values may be read in more than one of the user's
+ * languages, and a resource with no value in the first takes that of the next. As on Android it is
+ * the next hydroid_res_resources_set_configuration that takes it in, so to have what an app has
+ * there, call that, then this, then that again whenever the device changes. One with no languages
+ * takes them away. `config` is copied, and need not stay. 1 if it did; -1 if there was no memory
+ * for it, and nothing has changed. */
+HYDROID_RES_API int hydroid_res_resources_set_locale_config(
+    hydroid_res_resources* resources, const hydroid_res_locale_config* config);
 
 /* ---- Themes ----
  *

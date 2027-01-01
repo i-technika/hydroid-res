@@ -2,5 +2,6 @@
 <resources>
     <string name="hello">Hello</string>
     <string name="device">phone</string>
+    <string name="styled">😀 <b>굵게 😀</b> <a href="https://example.com/">link</a></string>
     <dimen name="margin">16dp</dimen>
 </resources>

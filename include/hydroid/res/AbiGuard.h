@@ -2,11 +2,14 @@
 
 // A program that uses the C++ API runs only with a shared hydroid-res of the minor version it was
 // compiled with (README.md, "Compatibility"). On Linux and macOS the name it finds the library by
-// has that version, but that of a DLL has none. So every header of the C++ API includes this one,
-// and a program or a DLL compiled with it needs a function of the DLL that has the version in its
-// name. Windows does not start it with a DLL of another minor version, and names the function that
-// is missing. Nothing calls it. hydroid_res.h does not include this: a program of the C API alone
-// runs with the DLL of any later 1.x (#474).
+// has that version, but that of a DLL has none. So the headers of the C++ API include this one, and
+// a program or a DLL compiled with it needs a function of the DLL that has the version in its name.
+// Windows does not start it with a DLL of another minor version, and names the function that is
+// missing. Nothing calls it. Without HYDROID_RES_SHARED there is no such check, though MSVC links
+// the program to the DLL all the same.
+//
+// hydroid_res.h does not include this: a program of the C API alone runs with the DLL of any later
+// 1.x (#474). Nor does ResId.h, which uses nothing of the DLL and has no struct that may change.
 
 #include "hydroid/res/Export.h"
 #include "hydroid/res/VersionNumber.h"

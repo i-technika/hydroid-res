@@ -126,6 +126,23 @@ ABI_FIELD(hydroid_res_value, source_length, size_t, 40);
 ABI_FIELD(hydroid_res_value, inlined, const uint32_t*, 48);
 ABI_FIELD(hydroid_res_value, inlined_count, size_t, 56);
 
+ABI_STRUCT(hydroid_res_span, 72);
+ABI_FIELD(hydroid_res_span, name, const char*, 0);
+ABI_FIELD(hydroid_res_span, name_length, size_t, 8);
+ABI_FIELD(hydroid_res_span, tag, const char*, 16);
+ABI_FIELD(hydroid_res_span, tag_length, size_t, 24);
+ABI_FIELD(hydroid_res_span, attribute_count, size_t, 32);
+ABI_FIELD(hydroid_res_span, utf16_start, size_t, 40);
+ABI_FIELD(hydroid_res_span, utf16_end, size_t, 48);
+ABI_FIELD(hydroid_res_span, utf8_start, size_t, 56);
+ABI_FIELD(hydroid_res_span, utf8_end, size_t, 64);
+
+ABI_STRUCT(hydroid_res_span_attribute, 32);
+ABI_FIELD(hydroid_res_span_attribute, name, const char*, 0);
+ABI_FIELD(hydroid_res_span_attribute, name_length, size_t, 8);
+ABI_FIELD(hydroid_res_span_attribute, value, const char*, 16);
+ABI_FIELD(hydroid_res_span_attribute, value_length, size_t, 24);
+
 ABI_STRUCT(hydroid_res_display_metrics, 12);
 ABI_FIELD(hydroid_res_display_metrics, density, float, 0);
 ABI_FIELD(hydroid_res_display_metrics, scaled_density, float, 4);
@@ -214,6 +231,10 @@ ABI_FUNCTION(hydroid_res_table_name,
              int(const hydroid_res_table*, uint32_t, const char**, const char**, const char**));
 ABI_FUNCTION(hydroid_res_table_styleable,
              int(const hydroid_res_table*, uint32_t, const uint32_t**, size_t*));
+ABI_FUNCTION(hydroid_res_value_span_count, size_t(const hydroid_res_value*));
+ABI_FUNCTION(hydroid_res_value_span, int(const hydroid_res_value*, size_t, hydroid_res_span*));
+ABI_FUNCTION(hydroid_res_value_span_attribute,
+             int(const hydroid_res_value*, size_t, size_t, hydroid_res_span_attribute*));
 ABI_FUNCTION(hydroid_res_complex_to_dimension, float(uint32_t, const hydroid_res_display_metrics*));
 ABI_FUNCTION(hydroid_res_complex_to_dimension_pixel_offset,
              int32_t(uint32_t, const hydroid_res_display_metrics*));
@@ -237,6 +258,19 @@ ABI_FUNCTION(hydroid_res_resources_resolved_value,
 ABI_FUNCTION(hydroid_res_resources_quantity_text,
              int(const hydroid_res_resources*, uint32_t, int32_t, hydroid_res_value*, uint32_t*,
                  uint32_t*));
+ABI_FUNCTION(hydroid_res_locale_config_create, hydroid_res_locale_config*());
+ABI_FUNCTION(hydroid_res_locale_config_destroy, void(hydroid_res_locale_config*));
+ABI_FUNCTION(hydroid_res_locale_config_read_file, int(hydroid_res_locale_config*, const char*));
+ABI_FUNCTION(hydroid_res_locale_config_read_resource,
+             int(hydroid_res_locale_config*, const hydroid_res_resources*, uint32_t));
+ABI_FUNCTION(hydroid_res_locale_config_error, const char*(const hydroid_res_locale_config*));
+ABI_FUNCTION(hydroid_res_locale_config_count, size_t(const hydroid_res_locale_config*));
+ABI_FUNCTION(hydroid_res_locale_config_locale,
+             const char*(const hydroid_res_locale_config*, size_t));
+ABI_FUNCTION(hydroid_res_locale_config_default_locale,
+             const char*(const hydroid_res_locale_config*));
+ABI_FUNCTION(hydroid_res_resources_set_locale_config,
+             int(hydroid_res_resources*, const hydroid_res_locale_config*));
 ABI_FUNCTION(hydroid_res_theme_create, hydroid_res_theme*(const hydroid_res_resources*));
 ABI_FUNCTION(hydroid_res_theme_copy, hydroid_res_theme*(const hydroid_res_theme*));
 ABI_FUNCTION(hydroid_res_theme_destroy, void(hydroid_res_theme*));

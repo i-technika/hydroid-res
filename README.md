@@ -15,7 +15,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests, and `consumer/`, `csharp/` and `swift/`, projects that use a package |
+| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/` and `swift/`, projects that use a package; and `consumer-web/`, one for the web ([In a web project](#in-a-web-project)) |
 | `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
@@ -92,6 +92,9 @@ some compiler releases stops every test with "unexpected memory mapping"; CI fir
 `sudo sysctl vm.mmap_rnd_bits=28`, which does for a local run too. Neither preset is offered on
 Windows, where MSVC would ignore their flags.
 
+The `wasm` preset builds the library and its tests for WebAssembly with Emscripten, and `ctest` runs
+them in Node ([WebAssembly](#webassembly)).
+
 With an Android NDK and Python at hand, `ctest` also runs `AConfiguration.MatchesNdk`, which
 checks the values of `Config.h` against the NDK's `android/configuration.h`. It finds the NDK in
 `HYDROID_RES_ANDROID_NDK`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT` or the SDK's `ndk/`, and
@@ -104,6 +107,113 @@ clang-format==23.1.5`); CI fails on any other formatting. To reformat:
 ```sh
 git ls-files -z -- '*.h' '*.cpp' | xargs -0 clang-format -i
 ```
+
+### WebAssembly
+
+The library builds for WebAssembly, whose pointers have 32 bits, and reads there the `.hrt` files
+that a 64-bit `hydroid-rc` makes. No package of a release is for it: add the source to the project.
+CI builds it in its full scope with Emscripten 7.0.5. With an
+[emsdk](https://emscripten.org/docs/getting_started/downloads.html) of that version, on Linux:
+
+```sh
+. <emsdk>/emsdk_env.sh
+cmake --preset release && cmake --build --preset release --target hydroid-rc
+cmake --preset wasm -DHYDROID_RES_HOST_RC="$PWD/build/release/bin/hydroid-rc"
+cmake --build --preset wasm
+ctest --preset wasm --parallel 4
+```
+
+`HYDROID_RES_HOST_RC` is for `Hrt.MadeByHydroidRcAloneIsTheSame`, which compiles the framework, a
+library and an app with that `hydroid-rc`, opens the files, and compares them byte by byte with what
+WebAssembly makes of the folders. Without it the test is left out. What the preset sets, and why:
+
+- **`-fwasm-exceptions`**, for all that is compiled and linked. The library throws and catches
+  exceptions inside, as for a damaged file, and Emscripten catches none unless it is told to: the
+  program would end. An app that uses the library needs this too, or `-fexceptions`, which is slower,
+  in all of its code and in the library.
+- **No `-pthread`.** Threads need a `SharedArrayBuffer`, which a browser gives only to a page served
+  with the headers of cross-origin isolation. The mutex of `Resources` is then nothing to wait for.
+- **`-sNODERAWFS`**, for the tests alone: the files are those of the machine, as the tests read
+  `golden/` and `framework/`. It works only in Node. In a browser files are in Emscripten's own file
+  system, in memory.
+- **`-sALLOW_MEMORY_GROWTH`**, as the 16 MB that a program starts with do not hold the framework.
+- **No `-sSTACK_SIZE`.** The 64 KB that Emscripten gives a program are enough for all the tests.
+- **`-O2` with `assert`** (`CMAKE_BUILD_TYPE` is `Debug`): the optimizer for the time that the
+  framework takes to read, and the asserts of the library that the tests lean on. `-sASSERTIONS` and
+  `-sSTACK_OVERFLOW_CHECK=2` stop a test that runs out of stack, `--profiling-funcs` names the
+  functions where it stops, and `-sEXIT_RUNTIME` ends the program as elsewhere.
+
+`hydroid-rc` and the installation are not built, nor tested there. The tests of several threads are
+skipped, and so are those of a locale with a decimal comma, which Emscripten has none of. Those of an
+`assert` that ends the program, which need a second process, of a pipe in `res/`, which Emscripten
+makes a file, and of a file that opens but cannot be read, for which Linux has `/proc/self/mem`, are
+left out.
+
+WebAssembly maps no file into memory: `addHrt` gets a copy of it there. A file in Emscripten's file
+system is thus in memory twice, until the app deletes it from there, which it may do as soon as
+`addHrt` returns. The files of `--preload-file` are one block, so all of them have to be deleted.
+
+#### In a web project
+
+A web project makes its `.hrt` files with the `hydroid-rc` of the machine that builds it, from the
+package of a release for that machine ([Using a package](#using-a-package)), not with
+`hydroid::rc`: Emscripten would make that WebAssembly too, which does not see the project's `res/`.
+`framework.hrt` is in `hydroid-res-<version>-framework.zip`. Both are of the version of the source.
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(app LANGUAGES C CXX)
+
+# Before hydroid-res is added, as it is to be compiled with this too.
+add_compile_options(-fwasm-exceptions)
+add_link_options(-fwasm-exceptions)
+
+include(FetchContent)
+FetchContent_Declare(hydroid-res
+  GIT_REPOSITORY https://github.com/i-technika/hydroid-res.git
+  GIT_TAG v1.2.0)
+FetchContent_MakeAvailable(hydroid-res)
+
+set(HYDROID_RC "" CACHE FILEPATH "The hydroid-rc of this machine")
+set(FRAMEWORK_HRT "" CACHE FILEPATH "The framework.hrt of the same version")
+
+file(GLOB_RECURSE res CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/*)
+file(CONFIGURE OUTPUT res.txt CONTENT "${res}")
+add_custom_command(OUTPUT app.hrt
+  COMMAND ${HYDROID_RC} compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt
+    --framework ${FRAMEWORK_HRT} com.example
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt ${HYDROID_RC} ${FRAMEWORK_HRT}
+  VERBATIM)
+add_custom_target(app-hrt DEPENDS app.hrt)
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE hydroid::res)
+target_link_options(app PRIVATE -sALLOW_MEMORY_GROWTH
+  "SHELL:--preload-file \"${FRAMEWORK_HRT}@/framework.hrt\""
+  "SHELL:--preload-file \"${CMAKE_CURRENT_BINARY_DIR}/app.hrt@/app.hrt\"")
+set_target_properties(app PROPERTIES
+  LINK_DEPENDS "${FRAMEWORK_HRT};${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
+add_dependencies(app app-hrt)
+```
+
+```sh
+emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release \
+  -DHYDROID_RC=<package>/bin/hydroid-rc -DFRAMEWORK_HRT=<folder>/framework.hrt
+cmake --build build
+```
+
+This makes `app.js`, `app.wasm` and `app.data`, which has the two `.hrt` files. The app opens them
+by the paths after the `@`:
+
+```cpp
+hydroid::res::ResourceTable table;
+if (table.addHrt("/framework.hrt") && table.addHrt("/app.hrt")) {
+  std::remove("/framework.hrt");  // The table has a copy.
+  std::remove("/app.hrt");
+}
+```
+
+`tests/consumer-web/` is such a project, which CI builds and runs in Node.
 
 ## Using a package
 
@@ -206,6 +316,10 @@ c++ -std=c++17 -DHYDROID_RES_SHARED -I<folder>/include main.cpp -L<folder>/lib -
 cl /std:c++17 /EHsc /MD /DHYDROID_RES_SHARED /I<folder>\include main.cpp /Fe:app.exe /link /LIBPATH:<folder>\lib hydroid-res.lib
 ```
 
+With MSVC a program links and runs without `HYDROID_RES_SHARED` too, and nothing warns of it, but
+then no check stops it from running with the DLL of another version
+([Compatibility](#compatibility)). The CMake package defines it by itself.
+
 Beside the program goes, on Linux, `lib/libhydroid-res.so.<major>.<minor>`, the name it is looked
 for by, and on Windows `bin\hydroid-res.dll`. A program of `/MDd` that uses the C++ API takes
 `hydroid-resd.lib` and `hydroid-resd.dll` in their place, as the C++ API is only for a program with
@@ -291,9 +405,13 @@ too, so a program does not start with that of another minor version. A DLL's nam
 | The program uses | A later patch release | A later minor release | An earlier minor release |
 | --- | --- | --- | --- |
 | The C API alone (`hydroid_res.h`), C# too | Runs | Runs | Runs if the DLL has all it calls |
-| The C++ API (any header of `hydroid/res/`) | Runs | Does not start | Does not start |
+| The C++ API (`hydroid/res/`, but for `ResId.h`) | Runs | Does not start | Does not start |
 
-A program or DLL compiled with a header of the C++ API needs the function
+`ResId.h` only takes ids apart and puts them together, so a program of the C API may use it too. The
+program runs, but a `.hrt` file that 1.0 or 1.1 made does not load with a DLL of 1.2 or later:
+compile it again.
+
+A program or DLL compiled with `HYDROID_RES_SHARED` and a header of the C++ API needs the function
 `hydroid_res_cpp_abi_<major>_<minor>` of its own version, which only a DLL of that version has
 (`hydroid/res/AbiGuard.h`). With another, Windows ends the program as it starts, with the error
 `0xC0000139`, and names this function. So an app and the DLLs it has, a library of views for one,
@@ -301,9 +419,10 @@ are all made with the same minor version where they use the C++ API.
 
 This is so from 1.2 on. A program that uses the C++ API and was made with a DLL of 1.0 or 1.1, which
 no release had but a build of one's own may have made, has no such check: with a later DLL it may
-start, and read wrong memory, so make it again. Nor is there one for a DLL that is loaded late
-(`/DELAYLOAD`) or made with MinGW. Compare `hydroid_res_version()` with `HYDROID_RES_VERSION` there:
-major and minor must be the same.
+start, and read wrong memory, so make it again. Nor is there a check in a program that was compiled
+without `HYDROID_RES_SHARED`, that loads the DLL late (`/DELAYLOAD`), or that was made with MinGW.
+Define `HYDROID_RES_SHARED` in the first; in the others compare `hydroid_res_version()` with
+`HYDROID_RES_VERSION`: major and minor must be the same.
 
 A program that includes X11's `Xlib.h`, which makes macros of `None`, `Bool` and `Status`, includes
 the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool`, it has
@@ -743,6 +862,30 @@ resource have what Android makes of them, too:
 The C API has them from `hydroid_res_resources_xml`, `hydroid_res_theme_color`,
 `hydroid_res_resources_font_family` and `hydroid_res_resources_quantity_text` on.
 
+A string with tags in it, as `<b>` or `<font color="#f00">`, is a `StyledString`, whose `spans` have
+the name of each tag with its attributes, `font;color=#f00`, and the first and the last UTF-16 unit
+of the text it is on. The C API gives them of any `hydroid_res_value` that is a
+`HYDROID_RES_VALUE_STYLED_STRING`, wherever it is from, with the attributes apart and the places both
+in UTF-16 units, as `NSAttributedString` takes them, and in bytes. The end is the place after the
+last one, so that a tag with nothing in it ends where it starts:
+
+```c
+for (size_t i = 0; i < hydroid_res_value_span_count(&value); i++) {
+  hydroid_res_span span;
+  hydroid_res_value_span(&value, i, &span);
+  printf("%.*s: %.*s\n", (int)span.name_length, span.name,
+         (int)(span.utf8_end - span.utf8_start), value.string + span.utf8_start);
+  for (size_t j = 0; j < span.attribute_count; j++) {
+    hydroid_res_span_attribute attribute;
+    hydroid_res_value_span_attribute(&value, i, j, &attribute);
+    printf("  %.*s = %.*s\n", (int)attribute.name_length, attribute.name,
+           (int)attribute.value_length, attribute.value);
+  }
+}
+```
+
+What each tag looks like is left to the caller, as `hydroid_res.h` says.
+
 An app whose `minSdkVersion` is 30 or higher gives it as `LoadOptions::minSdk`. For a lower one, or
 none, aapt2 writes `android:angle="0"` into a `<gradient>` that has no angle, and so does hydroid.
 The framework is loaded with one of its own, so `hydroid-rc xmltree` takes no `--min-sdk` for the
@@ -785,6 +928,35 @@ folder names it, which in aapt2 one without `:ro` is not everywhere. And `@flags
 reads the flags in a file for, is an error. `parseFeatureFlags` in
 `include/hydroid/res/ResourceTable.h` has the details.
 The framework is loaded with flags of its own.
+
+## The languages of an app
+
+An app says which languages it has in `res/xml/locales_config.xml`, its LocaleConfig, which its
+manifest names by `android:localeConfig`. `getLocaleConfig(resources, id)` reads it from the table,
+so from a `.hrt` file too, and `parseLocaleConfig(file)` from the file, which follows no reference in
+it and knows no [feature flags](#feature-flags). The C API has both:
+
+```c
+hydroid_res_locale_config* app = hydroid_res_locale_config_create();
+uint32_t id = hydroid_res_table_find(table, "@xml/locales_config", "com.example");
+if (hydroid_res_locale_config_read_resource(app, resources, id) != 1) {
+  fprintf(stderr, "%s", hydroid_res_locale_config_error(app));
+}
+/* For the user to choose one: "en-US", "ko". */
+for (size_t i = 0; i < hydroid_res_locale_config_count(app); i++) {
+  puts(hydroid_res_locale_config_locale(app, i));
+}
+/* As Android does it: the resources choose, are given it, and take it in the next time. */
+hydroid_res_resources_set_configuration(resources, &device, languages, language_count);
+hydroid_res_resources_set_locale_config(resources, app);
+hydroid_res_locale_config_destroy(app);
+```
+
+`android:defaultLocale` in it, from Android 15, is the language of the values in `values/`. With it a
+string that is not in the first language of the user is taken from the next that the app has, rather
+than from `values/`. The languages are given as the resources are picked by them, which is not always
+the tag that is written: `include/hydroid_res.h` has where they differ. `Resources::setLocaleConfig`
+in `include/hydroid/res/Resources.h` has the rest.
 
 ## Locale tables
 

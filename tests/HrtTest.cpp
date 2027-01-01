@@ -573,7 +573,46 @@ class CReader {
   void value(const hydroid_res_value& v) {
     text(v.string, v.string_length);
     text(v.source, v.source_length);
+    if (v.kind == HYDROID_RES_VALUE_STYLED_STRING) return spans(v);
     for (size_t i = 0; i < v.inlined_count; i++) read_ += v.inlined[i];
+  }
+
+  // The UTF-16 units of the first `size` bytes of `s`, which may be no UTF-8: a character is a byte
+  // and those after it that go on with one.
+  static size_t unitsOf(const char* s, size_t size) {
+    size_t units = 0;
+    for (size_t i = 0; i < size; i++) {
+      const auto c = static_cast<unsigned char>(s[i]);
+      if (i == 0 || (c & 0xc0) != 0x80) units += c >= 0xf0 ? 2 : 1;
+    }
+    return units;
+  }
+
+  // Whatever a file says of them, they are within the text, and between its characters, at the same
+  // place in both units.
+  void spans(const hydroid_res_value& v) {
+    for (size_t i = 0; i < hydroid_res_value_span_count(&v); i++) {
+      hydroid_res_span span{};
+      if (!there(hydroid_res_value_span(&v, i, &span))) continue;
+      EXPECT_LE(span.utf16_start, span.utf16_end);
+      EXPECT_LE(span.utf8_start, span.utf8_end);
+      EXPECT_LE(span.utf8_end, v.string_length);
+      for (const size_t at : {span.utf8_start, span.utf8_end}) {
+        EXPECT_TRUE(at == 0 || (static_cast<unsigned char>(v.string[at]) & 0xc0) != 0x80) << at;
+      }
+      if (span.utf8_end <= v.string_length) {
+        EXPECT_EQ(span.utf16_start, unitsOf(v.string, span.utf8_start));
+        EXPECT_EQ(span.utf16_end, unitsOf(v.string, span.utf8_end));
+      }
+      text(span.name, span.name_length);
+      text(span.tag, span.tag_length);
+      for (size_t j = 0; j < span.attribute_count; j++) {
+        hydroid_res_span_attribute attribute{};
+        if (!there(hydroid_res_value_span_attribute(&v, i, j, &attribute))) continue;
+        text(attribute.name, attribute.name_length);
+        text(attribute.value, attribute.value_length);
+      }
+    }
   }
 
   void colors(hydroid_res_color_state_list* list) {
@@ -705,6 +744,47 @@ class CReader {
   size_t read_ = 0;
 };
 
+// A tag that starts and ends between the two UTF-16 units of an emoji, as aapt2 makes none: in the
+// C API it does at the start of each.
+TEST(Hrt, NoTagIsWithinACharacter) {
+  const TempDir dir;
+  dir.write("res/values/v.xml", "<resources><string name='s'>한😀<b>글😀</b></string></resources>");
+  ResourceTable table;
+  ASSERT_TRUE(table.addPackage(dir.path() / "res", "com.example", kAppPackageId));
+  const Package& package = *table.package("com.example");
+  ASSERT_EQ(package.styledStrings.size(), 1u);
+  ASSERT_EQ(package.styledStrings[0].spans.size(), 1u);
+  const Span& bold = package.styledStrings[0].spans[0];
+  ASSERT_EQ(bold.firstChar, 3u);
+  ASSERT_EQ(bold.lastChar, 5u);
+
+  std::string bytes(toHrt(package));
+  const auto at = [&](const uint32_t& number) {
+    return static_cast<size_t>(reinterpret_cast<const char*>(&number) - toHrt(package).data());
+  };
+  put(bytes, at(bold.firstChar), uint32_t{2});
+  put(bytes, at(bold.lastChar), uint32_t{4});
+  rehash(bytes);
+  const std::filesystem::path file = dir.path() / "app.hrt";
+  writeBytes(file, bytes);
+
+  const Handle<hydroid_res_table> read(hydroid_res_table_create(), hydroid_res_table_destroy);
+  ASSERT_EQ(hydroid_res_table_add_hrt(read.get(), file.u8string().c_str()), 1)
+      << hydroid_res_table_error(read.get());
+  const Handle<hydroid_res_resources> resources(hydroid_res_resources_create(read.get()),
+                                                hydroid_res_resources_destroy);
+  hydroid_res_value value{};
+  ASSERT_EQ(hydroid_res_resources_value(resources.get(), *table.find("com.example:string/s"),
+                                        &value, nullptr),
+            1);
+  hydroid_res_span span{};
+  ASSERT_EQ(hydroid_res_value_span(&value, 0, &span), 1);
+  EXPECT_EQ(span.utf16_start, 1u);
+  EXPECT_EQ(span.utf16_end, 4u);
+  EXPECT_EQ(span.utf8_start, 3u);
+  EXPECT_EQ(span.utf8_end, 10u);
+}
+
 // Files made to be wrong, their hash right: with each byte changed in turn, in ways that make a
 // number a little off, very large, and none, each is an error or reads as something. The sanitizers
 // see that nothing out of it is read. In parts, for ctest to run at the same time.
@@ -732,6 +812,49 @@ class HrtBytes : public testing::TestWithParam<size_t> {
   }
 };
 INSTANTIATE_TEST_SUITE_P(Parts, HrtBytes, testing::Range(size_t{0}, HrtBytes::kParts));
+
+// Nor does a LocaleConfig in one, which the C API reads of it.
+TEST_P(HrtBytes, NoneBreaksALocaleConfig) {
+  const TempDir dir;
+  dir.write("res/xml/a.xml",
+            "<locale-config xmlns:android='http://schemas.android.com/apk/res/android' "
+            "android:defaultLocale='@string/s'><locale android:name='fr'/>"
+            "<locale android:name='@string/s'/></locale-config>");
+  dir.write("res/values/v.xml",
+            "<resources><string name='s'>@string/t</string><string name='t'>ko-KR</string>"
+            "</resources>");
+  ResourceTable app;
+  ASSERT_TRUE(app.addPackage(dir.path() / "res", "com.example", kAppPackageId));
+  const uint32_t id = app.find("com.example:xml/a").value_or(0);
+  const std::string file = (dir.path() / "app.hrt").u8string();
+  const Handle<hydroid_res_locale_config> config(hydroid_res_locale_config_create(),
+                                                 hydroid_res_locale_config_destroy);
+  size_t loaded = 0;
+  size_t read = 0;
+  size_t languages = 0;
+  change(std::string(toHrt(*app.package("com.example"))), /*everyWay=*/true,
+         [&](const std::string& changed) {
+           writeBytes(dir.path() / "app.hrt", changed);
+           const Handle<hydroid_res_table> table(hydroid_res_table_create(),
+                                                 hydroid_res_table_destroy);
+           if (hydroid_res_table_add_hrt(table.get(), file.c_str()) != 1) return;
+           loaded++;
+           const Handle<hydroid_res_resources> resources(hydroid_res_resources_create(table.get()),
+                                                         hydroid_res_resources_destroy);
+           if (hydroid_res_locale_config_read_resource(config.get(), resources.get(), id) != 1) {
+             EXPECT_STRNE(hydroid_res_locale_config_error(config.get()), "");
+             EXPECT_STRNE(hydroid_res_locale_config_error(config.get()), "out of memory\n");
+             return;
+           }
+           read++;
+           for (size_t i = 0; i < hydroid_res_locale_config_count(config.get()); i++) {
+             languages += std::strlen(hydroid_res_locale_config_locale(config.get(), i)) > 1;
+           }
+         });
+  EXPECT_GT(read, 0u);
+  EXPECT_LT(read, loaded);
+  EXPECT_GT(languages, 0u);
+}
 
 TEST_P(HrtBytes, NoneBreaksTheReader) {
   const Everything all;
@@ -783,6 +906,7 @@ struct Library {
   <public type="style" name="T"/>
   <color name="c">#123</color>
   <public type="color" name="a"/>
+  <string name="styled">😀<b></b><font size="3">한<i>😀</i></font></string>
 </resources>)");
     const std::string xmlns = " xmlns:android='http://schemas.android.com/apk/res/android'";
     dir.write("lib/color/a.xml", "<selector" + xmlns +

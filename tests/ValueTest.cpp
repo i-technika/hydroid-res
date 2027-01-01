@@ -159,8 +159,9 @@ TEST(ValueFactory, AccessorsReturnWhatTheFactoryTook) {
 }
 
 // Only a debug build of the library checks; in release the accessors read the union unchecked.
-// The tests are built with the library, so their NDEBUG is the library's.
-#ifndef NDEBUG
+// The tests are built with the library, so their NDEBUG is the library's. WebAssembly has no second
+// process for a test to end.
+#if !defined(NDEBUG) && !defined(__EMSCRIPTEN__)
 TEST(ValueAccessorDeathTest, WrongKindStopsADebugBuild) {
   EXPECT_DEATH(Value().argb(), "not a Color");
   EXPECT_DEATH(Value::dimensionFromComplex(0x1001).colorFormat(), "not a Color");

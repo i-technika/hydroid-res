@@ -53,6 +53,14 @@ struct hydroid_res_resources {
   res::Resources resources;
 };
 
+struct hydroid_res_locale_config {
+  res::LocaleConfig config;
+  // Its locales as language tags.
+  std::vector<std::string> supported;
+  std::optional<std::string> defaultLocale;
+  std::string error;  // why the last read failed
+};
+
 struct hydroid_res_theme {
   res::Theme theme;
 };
@@ -116,6 +124,8 @@ static_assert(sizeof(hydroid_res_value_kind) == 4);
 static_assert(sizeof(hydroid_res_config) == 56);
 static_assert(sizeof(hydroid_res_display_metrics) == 12);
 static_assert(!k64Bit || sizeof(hydroid_res_value) == 64);
+static_assert(!k64Bit || sizeof(hydroid_res_span) == 72);
+static_assert(!k64Bit || sizeof(hydroid_res_span_attribute) == 32);
 static_assert(!k64Bit || sizeof(hydroid_res_attribute) == 72);
 static_assert(!k64Bit || sizeof(hydroid_res_attribute_set) == 88);
 static_assert(!k64Bit || sizeof(hydroid_res_xml_node) == 24);
@@ -128,6 +138,8 @@ static_assert(!k64Bit || sizeof(hydroid_res_font_provider) == 72);
 // And on 32-bit targets, as an Apple Watch of arm64_32 is, which the XCFramework is for too. No
 // field is larger than a pointer there, so those all lay them out the same as well.
 static_assert(k64Bit || sizeof(hydroid_res_value) == 36);
+static_assert(k64Bit || sizeof(hydroid_res_span) == 36);
+static_assert(k64Bit || sizeof(hydroid_res_span_attribute) == 16);
 static_assert(k64Bit || sizeof(hydroid_res_attribute) == 40);
 static_assert(k64Bit || sizeof(hydroid_res_attribute_set) == 48);
 static_assert(k64Bit || sizeof(hydroid_res_xml_node) == 12);
@@ -248,6 +260,63 @@ void setString(hydroid_res_value& out, std::string_view s) {
   out.string_length = s.size();
 }
 
+// The spans of a StyledString are where a File has its `inlined`, which mean nothing for its kind:
+// so a value has them itself, whichever function gave it, and the struct is that of 1.0. A program
+// that reads them as numbers all the same reads nothing past them.
+static_assert(alignof(res::Span) == alignof(uint32_t) && sizeof(res::Span) >= sizeof(uint32_t));
+
+void setSpans(hydroid_res_value& out, const res::List<res::Span>& spans) {
+  if (spans.empty()) return;
+  out.inlined = reinterpret_cast<const uint32_t*>(spans.data());
+  out.inlined_count = spans.size();
+}
+
+// The span at `index` of `value`, or nullptr.
+const res::Span* spanOf(const hydroid_res_value& value, size_t index) {
+  if (index >= hydroid_res_value_span_count(&value)) return nullptr;
+  return reinterpret_cast<const res::Span*>(value.inlined) + index;
+}
+
+// A place in a text, in both units.
+struct Place {
+  size_t utf16 = 0;
+  size_t utf8 = 0;
+};
+
+// The place `units` UTF-16 units into `text`, or the last one before it that is between two
+// characters, or at the end of the text.
+Place placeAt(std::string_view text, uint32_t units) {
+  Place at;
+  while (at.utf8 < text.size()) {
+    // A character of 4 bytes is past U+FFFF, and so two units.
+    const size_t more = static_cast<unsigned char>(text[at.utf8]) >= 0xf0 ? 2 : 1;
+    if (at.utf16 + more > units) break;
+    at.utf16 += more;
+    do {
+      at.utf8++;
+    } while (at.utf8 < text.size() && (static_cast<unsigned char>(text[at.utf8]) & 0xc0) == 0x80);
+  }
+  return at;
+}
+
+// Reads the attribute of `tag`, a Span::name, that the ';' at `at` starts into `out`, and sets `at`
+// to the ';' after it, or to npos. False if there is none.
+bool readAttribute(std::string_view tag, size_t& at, hydroid_res_span_attribute& out) {
+  if (at == std::string_view::npos) return false;
+  const size_t equals = tag.find('=', at);
+  if (equals == std::string_view::npos) return false;
+  // As Android's StringBlock, which looks for ";color=" in a tag, so that a name starts at the last
+  // ';' before the '='. Of an <annotation> alone it takes all that is before the '='.
+  constexpr std::string_view annotation = "annotation;";
+  if (tag.substr(0, annotation.size()) != annotation) at = tag.rfind(';', equals);
+  const std::string_view name = tag.substr(at + 1, equals - at - 1);
+  at = tag.find(';', equals);
+  const std::string_view value =
+      tag.substr(equals + 1, at == std::string_view::npos ? at : at - equals - 1);
+  out = {name.data(), name.size(), value.data(), value.size()};
+  return true;
+}
+
 // `value`, which points into the pools of `package`.
 hydroid_res_value toC(const res::Package* package, const res::Value& value) {
   hydroid_res_value out{};
@@ -276,7 +345,11 @@ hydroid_res_value toC(const res::Package* package, const res::Value& value) {
       if (package) setString(out, package->strings[value.index()]);
       break;
     case ValueKind::StyledString:
-      if (package) setString(out, package->styledStrings[value.index()].text);
+      if (package) {
+        const res::StyledString& styled = package->styledStrings[value.index()];
+        setString(out, styled.text);
+        setSpans(out, styled.spans);
+      }
       break;
     case ValueKind::File:
       if (package) {
@@ -431,36 +504,80 @@ std::string describeErrors(const std::vector<res::Diagnostic>& errors) {
   return out.str();
 }
 
-// Loads `what`, the res/ folder or .hrt file at `from`, into `table` by `add`, which is given its
-// path and where its errors go: 1 if it loads, and 0 if not, with why in `table->error`, which also
-// has what `add` tells of a folder that loads. Once `add` has loaded it, it is 1 whatever fails
-// after.
+// Loads something by `load`, which is given where its errors go: 1 if it loads, and 0 if not, with
+// why in `error`, which also has what `load` tells of a folder that loads. Once `load` has loaded
+// it, it is 1 whatever fails after.
 template <typename F>
-int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
-  table->error.clear();
+int loadTelling(std::string& error, F&& load) {
+  error.clear();
   bool loaded = false;
   try {
+    std::vector<res::Diagnostic> errors;
+    loaded = load(&errors);
+    if (!errors.empty()) error = describeErrors(errors);
+  } catch (...) {
+    // Out of memory, for the load or for the text of what it tells, so the error may not fit
+    // either; one that does says so.
+    try {
+      error = "out of memory\n";
+    } catch (...) {
+    }
+  }
+  return loaded ? 1 : 0;
+}
+
+// The same of `what`, the folder or file at `from`, whose path `load` is given too.
+template <typename F>
+int loadFrom(std::string& error, const char* what, const char* from, F&& load) {
+  return loadTelling(error, [&](std::vector<res::Diagnostic>* errors) {
     // A path that is not UTF-8 names nothing: u8path throws on it on Windows, and elsewhere
     // takes its bytes as they are, which is a path of its own.
     std::filesystem::path path;
     try {
       path = std::filesystem::u8path(from);
     } catch (const std::system_error&) {
-      table->error = std::string("the path of the ") + what + " is not UTF-8\n";
-      return 0;
+      errors->push_back({{}, 0, std::string("the path of the ") + what + " is not UTF-8"});
+      return false;
     }
-    std::vector<res::Diagnostic> errors;
-    loaded = add(path, &errors);
-    if (!errors.empty()) table->error = describeErrors(errors);
-  } catch (...) {
-    // Out of memory, for the load or for the text of what it tells, so the error may not fit
-    // either; one that does says so.
-    try {
-      table->error = "out of memory\n";
-    } catch (...) {
-    }
-  }
-  return loaded ? 1 : 0;
+    return load(path, errors);
+  });
+}
+
+// The same into `table`, whose error it is.
+template <typename F>
+int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
+  return loadFrom(table->error, what, from, std::forward<F>(add));
+}
+
+// The language tag that parseLanguageTag makes `locale` of, a locale alone.
+std::string languageTag(const Config& locale) {
+  std::string tag;
+  const auto add = [&](const auto& chars) {
+    const std::string_view part(chars.data(), chars.size());
+    if (part[0] == '\0') return;
+    if (!tag.empty()) tag += '-';
+    tag += part.substr(0, part.find('\0'));
+  };
+  add(locale.lang);
+  add(locale.script);
+  add(locale.region);
+  add(locale.variant);
+  return tag;
+}
+
+// Puts what was read in `into`, all of it or, if there is no memory for it, nothing: whether there
+// is any.
+bool take(std::optional<res::LocaleConfig> read, hydroid_res_locale_config* into) {
+  if (!read) return false;
+  std::vector<std::string> supported;
+  supported.reserve(read->supported.size());
+  for (const Config& locale : read->supported) supported.push_back(languageTag(locale));
+  std::optional<std::string> defaultLocale;
+  if (read->defaultLocale) defaultLocale = languageTag(*read->defaultLocale);
+  into->config = std::move(*read);
+  into->supported = std::move(supported);
+  into->defaultLocale = std::move(defaultLocale);
+  return true;
 }
 
 }  // namespace
@@ -566,6 +683,49 @@ int hydroid_res_table_styleable(const hydroid_res_table* table, uint32_t id, con
   if (!of.empty()) *attrs = of.data();
   *count = of.size();
   return 1;
+}
+
+size_t hydroid_res_value_span_count(const hydroid_res_value* value) {
+  return value->kind == HYDROID_RES_VALUE_STYLED_STRING ? value->inlined_count : 0;
+}
+
+int hydroid_res_value_span(const hydroid_res_value* value, size_t index, hydroid_res_span* out) {
+  *out = hydroid_res_span{};
+  const res::Span* span = spanOf(*value, index);
+  if (!span) return 0;
+  const std::string_view tag = span->name;
+  setString(out->tag, out->tag_length, tag);
+  setString(out->name, out->name_length, tag.substr(0, tag.find(';')));
+  hydroid_res_span_attribute attribute;
+  for (size_t at = tag.find(';'); readAttribute(tag, at, attribute);) out->attribute_count++;
+
+  // As the C string that `string` is, whose end is where Android's String ends.
+  const std::string_view text = value->string;
+  // The last unit is in it: a tag with nothing in it at the start of the text has 0xffffffff.
+  const uint32_t end = span->lastChar + 1;
+  const Place from = placeAt(text, span->firstChar);
+  const Place to = end > span->firstChar ? placeAt(text, end) : from;
+  out->utf16_start = from.utf16;
+  out->utf16_end = to.utf16;
+  out->utf8_start = from.utf8;
+  out->utf8_end = to.utf8;
+  return 1;
+}
+
+int hydroid_res_value_span_attribute(const hydroid_res_value* value, size_t span, size_t index,
+                                     hydroid_res_span_attribute* out) {
+  *out = hydroid_res_span_attribute{};
+  const res::Span* of = spanOf(*value, span);
+  if (!of) return 0;
+  const std::string_view tag = of->name;
+  hydroid_res_span_attribute attribute;
+  size_t at = tag.find(';');
+  for (size_t i = 0; readAttribute(tag, at, attribute); i++) {
+    if (i < index) continue;
+    *out = attribute;
+    return 1;
+  }
+  return 0;
 }
 
 float hydroid_res_complex_to_dimension(uint32_t data, const hydroid_res_display_metrics* metrics) {
@@ -689,6 +849,57 @@ int hydroid_res_resources_quantity_text(const hydroid_res_resources* resources, 
   if (resolved_id) *resolved_id = found ? found->id : 0;
   *out = found ? toC(found->package, found->value) : hydroid_res_value{};
   return found ? 1 : 0;
+}
+
+hydroid_res_locale_config* hydroid_res_locale_config_create(void) {
+  try {
+    return new hydroid_res_locale_config();
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+void hydroid_res_locale_config_destroy(hydroid_res_locale_config* config) { delete config; }
+
+int hydroid_res_locale_config_read_file(hydroid_res_locale_config* config, const char* file) {
+  return loadFrom(config->error, "LocaleConfig", file,
+                  [&](const std::filesystem::path& path, std::vector<res::Diagnostic>* errors) {
+                    return take(res::parseLocaleConfig(path, errors), config);
+                  });
+}
+
+int hydroid_res_locale_config_read_resource(hydroid_res_locale_config* config,
+                                            const hydroid_res_resources* resources, uint32_t id) {
+  return loadTelling(config->error, [&](std::vector<res::Diagnostic>* errors) {
+    return take(res::getLocaleConfig(resources->resources, id, errors), config);
+  });
+}
+
+const char* hydroid_res_locale_config_error(const hydroid_res_locale_config* config) {
+  return config->error.c_str();
+}
+
+size_t hydroid_res_locale_config_count(const hydroid_res_locale_config* config) {
+  return config->supported.size();
+}
+
+const char* hydroid_res_locale_config_locale(const hydroid_res_locale_config* config,
+                                             size_t index) {
+  return index < config->supported.size() ? config->supported[index].c_str() : nullptr;
+}
+
+const char* hydroid_res_locale_config_default_locale(const hydroid_res_locale_config* config) {
+  return config->defaultLocale ? config->defaultLocale->c_str() : nullptr;
+}
+
+int hydroid_res_resources_set_locale_config(hydroid_res_resources* resources,
+                                            const hydroid_res_locale_config* config) {
+  try {
+    resources->resources.setLocaleConfig(config->config);
+    return 1;
+  } catch (...) {
+    return -1;
+  }
 }
 
 int hydroid_res_resources_xml(const hydroid_res_resources* resources, uint32_t id, uint16_t density,
