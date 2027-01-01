@@ -651,6 +651,15 @@ int hydroid_res_table_add_hrt(hydroid_res_table* table, const char* file) {
                });
 }
 
+int hydroid_res_table_add_hrt_relinked(hydroid_res_table* table, const char* file) {
+  return addTo(table, ".hrt file", file,
+               [&](const auto& path, std::vector<res::Diagnostic>* errors) {
+                 res::HrtOptions options;
+                 options.relink = true;
+                 return table->table.addHrt(path, options, errors);
+               });
+}
+
 const char* hydroid_res_table_error(const hydroid_res_table* table) { return table->error.c_str(); }
 
 uint32_t hydroid_res_table_find(const hydroid_res_table* table, const char* name,

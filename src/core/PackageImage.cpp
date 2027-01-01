@@ -8,7 +8,6 @@
 #include <map>
 #include <numeric>
 #include <optional>
-#include <ostream>
 #include <set>
 #include <string>
 #include <string_view>
@@ -17,23 +16,16 @@
 #include <utility>
 #include <vector>
 
+#include "core/Formats.h"
 #include "core/Hash.h"
 #include "core/MappedFile.h"
-#include "core/Parsed.h"
 #include "core/Whitespace.h"
 #include "hydroid/res/Complex.h"
 #include "hydroid/res/Version.h"
 
-namespace hydroid::res {
-
-std::ostream& operator<<(std::ostream& os, const Text& text) { return os << text.view(); }
-
-std::string_view toHrt(const Package& package) {
-  const detail::ImageHeader& header = detail::headerOf(package);
-  return {reinterpret_cast<const char*>(&header), header.size};
-}
-
-namespace detail {
+// hydroid-rc may have this file too (its CMakeLists.txt), so nothing that is marked HYDROID_RES_API
+// is defined here.
+namespace hydroid::res::detail {
 
 // What packs and checks the types of Packed.h, which only it sees the inside of.
 struct PackedAccess {
@@ -1219,5 +1211,4 @@ std::vector<std::string> relink(const Package& package, const ResourceTable& tab
   return Relinker(package, table, id).relink();
 }
 
-}  // namespace detail
-}  // namespace hydroid::res
+}  // namespace hydroid::res::detail

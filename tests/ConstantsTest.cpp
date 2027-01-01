@@ -225,7 +225,8 @@ TEST(Constants, FileOfEachLanguage) {
       "<declare-styleable name='MyView'><attr name='b'/><attr name='a'/></declare-styleable>");
   const std::string about =
       "// Made by hydroid-rc: do not edit. The ids are those of the .hrt file made of the same "
-      "resources, and of no other.\n\n";
+      "resources, and of no other. A file that is linked again as it loads (relink) may get "
+      "others: its resources are found by name.\n\n";
   EXPECT_EQ(codeOf(table, Language::Swift), about + R"(enum R {
     enum attr {
         static let a: Swift.UInt32 = 0x7f010000

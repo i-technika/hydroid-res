@@ -14,7 +14,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
-| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either |
+| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either; `needs` lists what a `.hrt` file names of other packages ([A screen that an app downloads](#a-screen-that-an-app-downloads)) |
 | `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/` and `swift/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); and `constants/`, programs that use the constants of `hydroid-rc` |
 | `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
@@ -843,7 +843,8 @@ if (!table.addHrt("home.hrt", options, &errors)) {
 ```
 
 The package is then what compiling the screen again with that app would make. With the app it was
-compiled with, it loads as without the option.
+compiled with, it loads as without the option. In C it is `hydroid_res_table_add_hrt_relinked`, and
+`hydroid_res_table_error` has a line for each name that is missing.
 
 - **What must still be there**: every resource of the app and of the framework that the screen
   names, of the same type. An `<attr>` must take the same formats, and an `<enum>` or `<flag>` that
@@ -867,6 +868,23 @@ compiled with, it loads as without the option.
   const std::string file = folderOf[std::string(v->package->name)] + "/" +
                            v->package->files[v->value.index()].path;
   ```
+
+`hydroid-rc needs` lists what a file names of other packages. It reads that file alone, without the
+app or the framework, so the list can be checked against a version of the app before the screen is
+given to it:
+
+```sh
+$ hydroid-rc needs home.hrt
+android:attr/text PUBLIC type=string
+com.example:attr/mode type=enum
+  compact=1
+com.example:string/title
+```
+
+Each line is a resource, by the name that `table.find` takes. `PUBLIC` says that it was public as
+the file was compiled; one without it is found too. `type=` has the formats that an `<attr>` took,
+and under it are the enums and flags that the screen uses, with their values. A file whose XML files
+name something in `android`, and that was compiled without it, does not say what: that is a warning.
 
 ## Resource constants
 
@@ -896,9 +914,11 @@ hydroid-rc constants framework.hrt --r-cpp android_R.h --r-namespace android
 - `--r-public`, for an `R` that other modules see too, in Swift and C#. It is `internal` without.
 
 **The constants are good with the `.hrt` file that was made with them, and with no other.** The ids
-change as resources come and go, so both are made again together. What an app downloads as it runs,
-as a screen or its JavaScript, was compiled apart from its code: such resources are found by their
-names, with `hydroid_res_table_find` or `ResourceTable::find`, and never by a constant.
+change as resources come and go, so both are made again together. Nor are they good with that file
+where it is [linked again](#a-screen-that-an-app-downloads) as it loads: its package may get another
+id, and its styleables get the ids of the app that is there. What an app downloads as it runs, as a
+screen or its JavaScript, was compiled apart from its code: such resources are found by their names,
+with `hydroid_res_table_find` or `ResourceTable::find`, and never by a constant.
 
 **A styleable** is the ids of its attributes in the order of the ids, as in Android and in aapt2's
 `R.txt`. It goes into `obtainStyledAttributes` as it is, and the values are read by their places:
