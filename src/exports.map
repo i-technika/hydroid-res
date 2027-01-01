@@ -1,0 +1,13 @@
+/* What a shared hydroid-res exports on Linux, of what is not hidden: the C API, and what is in
+ * hydroid::res. Hidden visibility, which src/CMakeLists.txt sets, leaves out what has no
+ * HYDROID_RES_API there, but not the templates of the C++ library that are compiled into
+ * hydroid-res, as namespace std says itself that it is visible. Those of a program would be used in
+ * their place, and the other way round. */
+{
+  global:
+    hydroid_res_*;
+    _ZN7hydroid3res*;
+    _ZNK7hydroid3res*;
+  local:
+    *;
+};

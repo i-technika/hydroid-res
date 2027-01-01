@@ -70,6 +70,12 @@ set_source_files_properties(core/MappedFile.cpp core/ResScanner.cpp PROPERTIES
 get_target_property(hydroid_res_type hydroid-res TYPE)
 if(hydroid_res_type STREQUAL "SHARED_LIBRARY")
   target_compile_definitions(hydroid-res PUBLIC HYDROID_RES_SHARED PRIVATE HYDROID_RES_BUILDING)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Nor the templates of the C++ library, which hidden visibility does not hide (#474).
+    set(hydroid_res_exports ${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
+    target_link_options(hydroid-res PRIVATE "LINKER:--version-script=${hydroid_res_exports}")
+    set_property(TARGET hydroid-res APPEND PROPERTY LINK_DEPENDS ${hydroid_res_exports})
+  endif()
 endif()
 
 # A static library only names what it links, which whoever links it then needs. One that is to be
