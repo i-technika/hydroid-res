@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -183,6 +184,12 @@ std::shared_ptr<const Package> openHrt(const std::filesystem::path& file, bool m
 // Why `package` cannot be added to `table`: what it was compiled with is not there, or another is.
 // "" if it can.
 std::string unmetDependency(const Package& package, const ResourceTable& table);
+
+// Whether `package` was compiled with the package `name`, and names something of it.
+bool dependsOn(const Package& package, std::string_view name);
+
+// The same package in memory of its own, which relink() may be given.
+std::shared_ptr<const Package> copyOf(const Package& package);
 
 // Makes `package`, which is in no table yet and in memory that may be written to, what it would be
 // if it were compiled, with the package id `id`, with those of `table`: finds what it names of them

@@ -1215,6 +1215,19 @@ std::string unmetDependency(const Package& package, const ResourceTable& table) 
   return (header.flags & kLeftAndroidAlone) != 0 && table.package("android") ? kLeftAlone : "";
 }
 
+bool dependsOn(const Package& package, std::string_view name) {
+  const List<Dependency>& all = headerOf(package).dependencies;
+  return std::any_of(all.begin(), all.end(), [&](const Dependency& d) { return d.name == name; });
+}
+
+std::shared_ptr<const Package> copyOf(const Package& package) {
+  const std::string_view bytes = toHrt(package);
+  // Not of const bytes, as relink() writes to them.
+  const auto image = std::make_shared<std::vector<char>>(bytes.begin(), bytes.end());
+  const void* const at = image->data() + offsetof(ImageHeader, package);
+  return {image, static_cast<const Package*>(at)};
+}
+
 std::vector<std::string> relink(const Package& package, const ResourceTable& table, uint8_t id) {
   return Relinker(package, table, id).relink();
 }

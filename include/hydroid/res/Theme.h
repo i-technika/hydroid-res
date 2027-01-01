@@ -26,7 +26,9 @@ namespace hydroid::res {
 // A style has the items of its parents too, its own before those of its parent. The parent of a
 // style, the configuration and each value are those of the Resources the theme is of: when that
 // one's generation changes, or another Resources is assigned to it, the next call makes the theme
-// again of the same styles, in their order, as Android's Theme.rebase does.
+// again of the same styles, in their order, as Android's Theme.rebase does. They are the same by
+// their ids. So after ResourceTable::replaceHrt, which may give a style another id, clear() it, and
+// apply those that are found again by their names.
 //
 // A const member may be called from any thread at any time, as those of Resources may, but not
 // while the theme itself changes (applyStyle, clear, an assignment), the table does, or another

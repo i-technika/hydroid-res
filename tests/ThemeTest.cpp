@@ -304,7 +304,7 @@ TEST(Theme, IsMadeAgainWhenTheTableChanges) {
   EXPECT_EQ(app.attr(theme, "a"), "text");
 }
 
-// Each Resources counts its generations from 0, so that of the one assigned may be the same.
+// The styles are made again of what the one assigned has, though nothing of either has changed.
 TEST(Theme, IsMadeAgainWhenItsResourcesIsAssignedAnother) {
   const auto xml = [](const std::string& text) {
     return "<attr name='a'/><style name='S'><item name='a'>" + text + "</item></style>";

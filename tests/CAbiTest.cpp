@@ -231,6 +231,9 @@ ABI_FUNCTION(hydroid_res_table_add_package_with_options,
 ABI_FUNCTION(hydroid_res_table_add_framework, int(hydroid_res_table*, const char*));
 ABI_FUNCTION(hydroid_res_table_add_hrt, int(hydroid_res_table*, const char*));
 ABI_FUNCTION(hydroid_res_table_error, const char*(const hydroid_res_table*));
+ABI_FUNCTION(hydroid_res_table_remove_package, int(hydroid_res_table*, const char*));
+ABI_FUNCTION(hydroid_res_table_replace_hrt, int(hydroid_res_table*, const char*));
+ABI_FUNCTION(hydroid_res_table_copy, hydroid_res_table*(const hydroid_res_table*));
 ABI_FUNCTION(hydroid_res_table_find, uint32_t(const hydroid_res_table*, const char*, const char*));
 ABI_FUNCTION(hydroid_res_table_name,
              int(const hydroid_res_table*, uint32_t, const char**, const char**, const char**));

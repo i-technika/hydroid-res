@@ -868,6 +868,62 @@ compiled with, it loads as without the option.
                            v->package->files[v->value.index()].path;
   ```
 
+### Replacing a package while the app runs
+
+`ResourceTable::replaceHrt` puts the package of a new `.hrt` file in the place of the one of the same
+name, as when a screen is downloaded again, and `removePackage` takes one out:
+
+```cpp
+if (!table.replaceHrt("home-2.hrt", options, &errors)) { /* the table is as it was */ }
+if (!table.removePackage("com.example.home", &errors)) { /* so is it here */ }
+```
+
+The table is then what it would be if it had been made so from the start, and the next call of each
+`Resources` and `Theme` of it gives the new values. The memory of the old package, and its file, are
+let go once no table has it.
+
+- **Packages that name resources of the one that is replaced**, as screens do of the app, are linked
+  again with the new one, by name, as with `HrtOptions::relink`, whether they came from a `.hrt` file
+  or from a folder. Where a name is not there any more, or means another thing, nothing is replaced,
+  and `errors` says which package names it. A package that others name resources of is not taken out:
+  take those out first.
+- **Ids may change**, also in the packages that are linked again, where the new package has another
+  package id. Find them again by name. A `Theme` keeps the ids of its styles, so `clear()` it and
+  apply the styles again. [Constants](#resource-constants) are good with the package they were made
+  with alone.
+- **What was read from the table before is not to be used any more**: strings, `XmlNode`,
+  `TypedArray`, `FontFamily`, `Candidate`, `ResolvedValue`. It goes with the package, unless a copy of
+  the table still has that. A `Config`, a color and a `ColorStateList` stay.
+- **Save the new file under another name**, and delete the old one after. Windows may refuse to put
+  one in the place of a file that is mapped, and nothing may write to that on any system.
+
+A table may not change while another thread reads it. An app that reads on several threads changes a
+copy, which shares the packages and so costs little, and puts it in the place of the old one at once:
+
+```cpp
+struct Loaded {
+  explicit Loaded(hydroid::res::ResourceTable t) : table(std::move(t)), resources(table) {}
+  const hydroid::res::ResourceTable table;
+  hydroid::res::Resources resources;  // of `table`, so it goes before it
+};
+std::shared_ptr<Loaded> current;  // read and replaced under a mutex
+
+hydroid::res::ResourceTable next = current->table;
+if (next.replaceHrt("home-2.hrt", options, &errors)) {
+  auto loaded = std::make_shared<Loaded>(std::move(next));
+  loaded->resources.setConfiguration(device, locales);
+  // Under the mutex: current = loaded;
+}
+```
+
+A thread takes a copy of `current` for as long as it reads, a frame for example, and all it read is
+good until then. The old table goes with the last of those copies. `generation()` tells the two
+apart: no two `Resources` have the same.
+
+In C these are `hydroid_res_table_replace_hrt`, `hydroid_res_table_remove_package` and
+`hydroid_res_table_copy`. There is no option of `relink` for the new file there yet: it must be
+compiled with the packages that are in the table.
+
 ## Resource constants
 
 Code names a resource by its id. `hydroid-rc` writes the ids of a package as constants, as Android's

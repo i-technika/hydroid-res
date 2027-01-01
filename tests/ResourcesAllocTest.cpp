@@ -32,6 +32,7 @@ std::atomic<bool> counting{false};
 std::atomic<long> allocations{0};
 std::atomic<long> failing{-1};
 std::atomic<size_t> allocatedBytes{0};  // of all those counted, freed since or not
+std::atomic<long> live{0};  // of all that operator new gave, counted or not, and not freed
 
 // pugixml's allocations, which it makes with malloc but for these (#263): counted while
 // `counting`, apart from operator new's, and the one of the count `pugiFailing` given no memory,
@@ -67,16 +68,27 @@ HYDROID_OUT_OF_LINE void* operator new(std::size_t size) {
     if (allocations.fetch_add(1) == failing.load()) throw std::bad_alloc();
     allocatedBytes += size;
   }
-  if (void* p = std::malloc(size == 0 ? 1 : size)) return p;
+  if (void* p = std::malloc(size == 0 ? 1 : size)) {
+    live++;
+    return p;
+  }
   throw std::bad_alloc();
 }
 // Not counted: what asks for memory so does without it where there is none, as std::stable_sort
 // does for its buffer in libstdc++, sorting in place instead, so that failing it fails nothing.
 HYDROID_OUT_OF_LINE void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
-  return std::malloc(size == 0 ? 1 : size);
+  void* const p = std::malloc(size == 0 ? 1 : size);
+  if (p) live++;
+  return p;
 }
-HYDROID_OUT_OF_LINE void operator delete(void* p) noexcept { std::free(p); }
-HYDROID_OUT_OF_LINE void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+HYDROID_OUT_OF_LINE void operator delete(void* p) noexcept {
+  if (p) live--;
+  std::free(p);
+}
+HYDROID_OUT_OF_LINE void operator delete(void* p, std::size_t) noexcept {
+  if (p) live--;
+  std::free(p);
+}
 
 namespace hydroid::res {
 namespace {
@@ -610,6 +622,130 @@ TEST(ResourcesAllocations, AddHrtThatFailsLeavesTheTableAsItWas) {
     EXPECT_EQ(threw, all);
   }
 #endif
+}
+
+// A library, an app that names it, and the .hrt file of another library to take its place.
+struct Replacing {
+  explicit Replacing(const TempDir& dir) : file(dir.path() / "lib.hrt") {
+    const std::filesystem::path lib = writePackage(dir, {}, "com.example.lib");
+    dir.write("app/values/v.xml",
+              "<resources><string name='a'>@*com.example.lib:string/where</string></resources>");
+    EXPECT_TRUE(before.addPackage(lib, "com.example.lib", 0x7e));
+    EXPECT_TRUE(before.addPackage(dir.path() / "app", "com.example", kAppPackageId));
+    dir.write("other/values/v.xml",
+              "<resources><bool name='first'>true</bool><string name='where'>other</string>"
+              "</resources>");
+    ResourceTable other;
+    EXPECT_TRUE(other.addPackage(dir.path() / "other", "com.example.lib", 0x7e));
+    dir.write("lib.hrt", toHrt(*other.package(0x7e)));
+  }
+
+  ResourceTable before;
+  std::filesystem::path file;
+};
+
+// And replaceHrt, removePackage and a copy in C, for each allocation they make.
+TEST(ResourcesAllocations, ReplacingThatFailsLeavesTheTableAsItWas) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  const Replacing of(dir);
+  const auto failEach = [&](const auto& change, size_t packages) {
+    long all = 0;
+    {
+      ResourceTable table = of.before;
+      bool changed = false;
+      all = allocationsOf([&] { changed = change(table); });
+      ASSERT_TRUE(changed);
+      EXPECT_EQ(table.packages().size(), packages);
+    }
+    REQUIRE_COUNTED(all);
+    long threw = 0;
+    for (long failAt = 0; failAt < all; failAt++) {
+      SCOPED_TRACE(failAt);
+      ResourceTable table = of.before;
+      const uint64_t revision = table.revision();
+      try {
+        allocationsOf([&] { change(table); }, failAt);
+      } catch (const std::bad_alloc&) {
+        threw++;
+      }
+      ASSERT_EQ(table.packages().size(), 2u);
+      EXPECT_EQ(table.revision(), revision);
+      for (size_t i = 0; i < 2; i++) EXPECT_EQ(&table.packages()[i], &of.before.packages()[i]);
+      EXPECT_TRUE(change(table));
+      EXPECT_EQ(table.packages().size(), packages);
+    }
+    EXPECT_EQ(threw, all);
+  };
+  {
+    SCOPED_TRACE("replaceHrt");
+    failEach([&](ResourceTable& table) { return table.replaceHrt(of.file); }, 2);
+  }
+  {
+    SCOPED_TRACE("removePackage");
+    failEach([&](ResourceTable& table) { return table.removePackage("com.example"); }, 1);
+  }
+
+  struct Owner {
+    ~Owner() { hydroid_res_table_destroy(table); }
+    hydroid_res_table* table;
+  };
+  const Owner made{hydroid_res_table_create()};
+  hydroid_res_table* const table = made.table;
+  ASSERT_NE(table, nullptr);
+  const std::string file = of.file.u8string();
+  ASSERT_EQ(hydroid_res_table_add_hrt(table, file.c_str()), 1) << hydroid_res_table_error(table);
+  Owner copy{nullptr};
+  const long all = allocationsOf([&] { copy.table = hydroid_res_table_copy(table); });
+  ASSERT_NE(copy.table, nullptr);
+  REQUIRE_COUNTED(all);
+  for (long failAt = 0; failAt < all; failAt++) {
+    hydroid_res_table* failed = nullptr;
+    allocationsOf([&] { failed = hydroid_res_table_copy(table); }, failAt);
+    EXPECT_EQ(failed, nullptr) << failAt;
+  }
+  int removed = -1;
+  allocationsOf([&] { removed = hydroid_res_table_remove_package(table, "com.example.lib"); }, 0);
+  EXPECT_EQ(removed, 0);
+  EXPECT_STREQ(hydroid_res_table_error(table), "out of memory\n");
+  EXPECT_NE(hydroid_res_table_find(table, "com.example.lib:string/where", nullptr), 0u);
+  EXPECT_EQ(hydroid_res_table_remove_package(table, "com.example.lib"), 1);
+  EXPECT_STREQ(hydroid_res_table_error(table), "");
+#endif
+}
+
+// A table whose package is replaced over and over, with a Resources and a Theme that read on, and
+// one that goes from copy to copy, have no more in memory than after the first times.
+TEST(ResourcesAllocations, ReplacingAgainAndAgainKeepsNothing) {
+  TempDir dir;
+  const Replacing of(dir);
+  ResourceTable table = of.before;
+  const Resources resources(table);
+  Theme theme(resources);
+  bool first = false;
+  const long counted = allocationsOf([&] { first = table.replaceHrt(of.file); });
+  ASSERT_TRUE(first);
+  REQUIRE_COUNTED(counted);
+  long after[2] = {};
+  for (int i = 0; i < 100; i++) {
+    bool replaced = false;
+    {
+      replaced = table.replaceHrt(of.file);
+      ResourceTable copy = table;
+      replaced = copy.replaceHrt(of.file) && replaced;
+      table = copy;
+    }
+    ASSERT_TRUE(replaced);
+    const std::optional<ResId> id = table.find("com.example:string/a");
+    ASSERT_TRUE(id);
+    EXPECT_TRUE(resources.getValue(*id));
+    theme.attr(*id);
+    if (i == 9) after[0] = live;
+    if (i == 99) after[1] = live;
+  }
+  EXPECT_EQ(after[0], after[1]);
 }
 
 // What pugixml has no memory for as expat reads a file, which it says by an empty node or false,
