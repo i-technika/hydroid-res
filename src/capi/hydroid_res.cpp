@@ -139,6 +139,20 @@ static_assert(!k64Bit || sizeof(hydroid_res_xml_namespace) == 40);
 static_assert(!k64Bit || sizeof(hydroid_res_font) == 64);
 static_assert(!k64Bit || sizeof(hydroid_res_font_provider) == 72);
 
+// And on 32-bit targets, as an Apple Watch of arm64_32 is, which the XCFramework is for too. No
+// field is larger than a pointer there, so those all lay them out the same as well.
+static_assert(k64Bit || sizeof(hydroid_res_value) == 36);
+static_assert(k64Bit || sizeof(hydroid_res_span) == 36);
+static_assert(k64Bit || sizeof(hydroid_res_span_attribute) == 16);
+static_assert(k64Bit || sizeof(hydroid_res_attribute) == 40);
+static_assert(k64Bit || sizeof(hydroid_res_attribute_set) == 48);
+static_assert(k64Bit || sizeof(hydroid_res_xml_node) == 12);
+static_assert(k64Bit || sizeof(hydroid_res_xml_info) == 40);
+static_assert(k64Bit || sizeof(hydroid_res_xml_attribute) == 56);
+static_assert(k64Bit || sizeof(hydroid_res_xml_namespace) == 20);
+static_assert(k64Bit || sizeof(hydroid_res_font) == 40);
+static_assert(k64Bit || sizeof(hydroid_res_font_provider) == 36);
+
 template <size_t N>
 void copyChars(const char (&from)[N], std::array<char, N>& to) {
   std::memcpy(to.data(), from, N);

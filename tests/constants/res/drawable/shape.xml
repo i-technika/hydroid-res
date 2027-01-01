@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The XML in the <aapt:attr> is the drawable $shape__0, which R has not. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <item>
+        <aapt:attr name="android:text"><shape/></aapt:attr>
+    </item>
+</selector>

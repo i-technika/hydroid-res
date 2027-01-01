@@ -28,8 +28,11 @@ class CheckRelease(unittest.TestCase):
     def pack(self, *versions):
         with zipfile.ZipFile(self.archive, "w") as out:
             for number, version in enumerate(versions):
-                out.writestr(f"CHydroidRes.xcframework/{number}/CHydroidRes.framework/Info.plist",
-                             plistlib.dumps({"CFBundleShortVersionString": version}))
+                self.write(out, f"{number}/CHydroidRes.framework/Info.plist", version)
+
+    def write(self, out, name, version):
+        out.writestr(f"CHydroidRes.xcframework/{name}",
+                     plistlib.dumps({"CFBundleShortVersionString": version}))
 
     def manifest(self, version, checksum=None):
         checksum = checksum or hashlib.sha256(self.archive.read_bytes()).hexdigest()
@@ -63,6 +66,13 @@ class CheckRelease(unittest.TestCase):
             found = self.check(self.manifest("1.2.3"))
             self.assertEqual(len(found), 1, versions)
             self.assertIn("is of version", found[0])
+
+    def test_reads_the_version_of_mac_catalyst(self):
+        with zipfile.ZipFile(self.archive, "a") as out:
+            self.write(out, "mac/CHydroidRes.framework/Versions/A/Resources/Info.plist", "1.2.2")
+        found = self.check(self.manifest("1.2.3"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("is of version", found[0])
 
     def test_refuses_another_name(self):
         self.archive = self.archive.rename(self.archive.with_name("package-apple.zip"))

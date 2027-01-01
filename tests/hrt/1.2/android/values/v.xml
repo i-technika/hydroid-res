@@ -1,0 +1,10 @@
+<resources>
+  <attr name="color" format="color"/><public type="attr" name="color" id="0x010101a5"/>
+  <attr name="text" format="string"/><public type="attr" name="text" id="0x010101a6"/>
+  <attr name="secret" format="integer"/>
+  <attr name="staged" format="integer"/>
+  <staging-public-group type="attr" first-id="0x01ff0000"><public name="staged"/></staging-public-group>
+  <attr name="final" format="integer"/><public type="attr" name="final" id="0x010101a7"/>
+  <staging-public-group-final type="attr" first-id="0x01fe0000"><public name="final"/></staging-public-group-final>
+  <string name="ok">OK</string><public type="string" name="ok" id="0x01040000"/>
+</resources>

@@ -69,7 +69,9 @@ inline constexpr uint16_t kDensityNone = 0xffff;  // nodpi
 inline constexpr uint16_t kMncZero = 0xffff;
 
 // The fields are in the order of the qualifiers in a folder name, which is also their precedence.
-// A field added here goes in fields() and write() in Config.cpp too, and in the test
+// They stay where they are, and the numbers of the enums above stay too, as a .hrt file has them: a
+// field added here goes last, whatever its precedence, and takes its bytes from ConfigSlot::room
+// (PackageImage.h). It goes in fields() and write() in Config.cpp too, and in the test
 // Config.EveryFieldCountsForEquality; the build fails without the first and the last.
 struct Config {
   uint16_t mcc = 0;  // mcc310: 310
