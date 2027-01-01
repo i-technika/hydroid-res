@@ -82,26 +82,32 @@ rm -r "$project/res/raw"
 mkdir "$project/res/values-land"
 echo '<resources><string name="hello">Wide</string></resources>' >"$project/res/values-land/values.xml"
 sed -i '' 's/A string of a library/A new string/' "$project/library/res/values/values.xml"
+# Xcode runs the commands of its own targets in every build, and those of a package only as what they
+# are made from changes.
+sed -i '' 's/Hello from a package/Hello again/' "$project/Kit/Sources/Kit/res/values/values.xml"
 again || {
   tail -60 "$work/test.log"
   fail "The app does not build with other resources"
 }
 expect "The app" "$(made "$work/derived-test/$app")" \
   "./NOTICE ./app.hrt ./files/res/drawable-xhdpi-v4/icon.png ./framework.hrt "
-for text in Wide "A new string"; do
-  grep -q "$text" "$work/derived-test/$app/hydroid-res/app.hrt" || fail "The app does not have: $text"
-done
+has() {
+  grep -q "$2" "$work/derived-test/$app/$1hydroid-res/app.hrt" || fail "The app does not have: $2"
+}
+has "" Wide
+has "" "A new string"
+has Kit_Kit.bundle/ "Hello again"
 
 # What is wrong stops the build, and the message says where.
 wrong() {
   if again; then fail "The app builds with $1"; fi
-  grep -F "error: " "$work/test.log" | grep -F "$2" | sort -u || {
+  grep -F "$2" "$work/test.log" | sort -u || {
     tail -60 "$work/test.log"
     fail "Nothing says that the app has $1"
   }
 }
 echo '<resources><string name="bad">@string/nothing</string></resources>' >"$project/res/values/bad.xml"
-wrong "a reference to nothing" "res/values/bad.xml"
+wrong "a reference to nothing" "res/values/bad.xml:1: resource string/nothing not found"
 rm "$project/res/values/bad.xml"
 echo '{"package": "com.example.app", "frame": true}' >"$project/hydroid-res.json"
 wrong "an unknown setting" 'hydroid-res.json: there is no setting "frame"'
