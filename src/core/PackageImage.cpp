@@ -549,11 +549,13 @@ class Checker {
     if (pieces_ && size > 0) pieces_->push_back({at, size});
   }
 
-  // The `size` bytes from `offset` past `from`, which must be in the image, aligned to `align`.
+  // The `size` bytes from `offset` past `from`, which must be in the image, aligned to `align`. The
+  // sum may be past what 32 bits hold.
   void take(const void* from, int32_t offset, size_t size, size_t align) {
-    const ptrdiff_t at = static_cast<const char*>(from) - data_ + offset;
-    require(at >= 0 && static_cast<size_t>(at) <= size_ && size <= size_ - static_cast<size_t>(at),
-            "a string or a list past the end");
+    const int64_t at = int64_t{static_cast<const char*>(from) - data_} + offset;
+    require(
+        at >= 0 && static_cast<uint64_t>(at) <= size_ && size <= size_ - static_cast<size_t>(at),
+        "a string or a list past the end");
     require(static_cast<size_t>(at) % align == 0, "a list that is not aligned");
     take(static_cast<size_t>(at), size);
   }
@@ -628,10 +630,11 @@ class Checker {
   }
 
   void config(const ConfigRef& c) const {
-    const ptrdiff_t at = reinterpret_cast<const char*>(&c) + PackedAccess::offset(c) -
-                         reinterpret_cast<const char*>(configs_->data());
-    constexpr auto kSize = static_cast<ptrdiff_t>(sizeof(ConfigSlot));
-    require(at >= 0 && at % kSize == 0 && static_cast<size_t>(at / kSize) < configs_->size(),
+    const int64_t at = int64_t{reinterpret_cast<const char*>(&c) -
+                               reinterpret_cast<const char*>(configs_->data())} +
+                       PackedAccess::offset(c);
+    constexpr auto kSize = static_cast<int64_t>(sizeof(ConfigSlot));
+    require(at >= 0 && at % kSize == 0 && static_cast<uint64_t>(at / kSize) < configs_->size(),
             "the configuration of a value");
   }
 
