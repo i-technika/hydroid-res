@@ -10,13 +10,14 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | --- | --- |
 | `include/hydroid/res/` | Public C++ headers |
 | `include/hydroid_res.h` | Stable C API, used by the Swift adapter ([Compatibility](#compatibility)) |
-| `Package.swift` | The C API as a Swift package, of the XCFramework of a release ([Using a package](#using-a-package)) |
+| `Package.swift`, `Plugins/` | The Swift package, of the files of a release: the C API ([Using a package](#using-a-package)), and the plugin that compiles `res/` in Xcode ([In Xcode](#in-xcode)) |
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/` and `swift/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); and `constants/`, programs that use the constants of `hydroid-rc` |
+| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/`, `swift/` and `xcode/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); and `constants/`, programs that use the constants of `hydroid-rc` |
 | `scripts/package/` | Makes the packages of a release |
+| `scripts/xcode/` | What compiles `res/` in a build of Xcode ([In Xcode](#in-xcode)) |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
 | `golden/styles/data/` | What Android's themes and `obtainStyledAttributes` gave views, dumped by the same app |
@@ -228,6 +229,7 @@ source of hydroid-res, or pugixml or expat, which are inside the library.
 | File | For |
 | --- | --- |
 | `CHydroidRes.xcframework.zip` | iOS 13, watchOS 9 and Mac Catalyst 13.1 (macOS 10.15), or later, devices and simulators: the C API, a static framework |
+| `hydroid-rc.artifactbundle.zip` | Xcode on macOS 11 or later: `hydroid-rc`, `framework.hrt` and AOSP's `NOTICE`, for the plugin of the Swift package ([In Xcode](#in-xcode)) |
 | `hydroid-res-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 and the libstdc++ of GCC 11, or later: a CMake package |
 | `hydroid-res-<version>-windows-x64.zip` | Windows, MSVC 14.44 (Visual Studio 2022 17.14) or later, as an older one does not link it: a CMake package, with the library of Debug and of Release |
 | `hydroid-res-<version>-linux-x64-shared.tar.gz`, `-linux-arm64-shared.tar.gz`, `-windows-x64-shared.zip` | The same with a shared library: `libhydroid-res.so`, and on Windows the DLL of Debug and of Release, their import libraries and their `.pdb` files |
@@ -289,9 +291,9 @@ Debug and Release, unless `CMAKE_POSITION_INDEPENDENT_CODE` or `CMAKE_DEBUG_POST
 **Swift.** Add the package `https://github.com/i-technika/hydroid-res`, of a version from 1.0.0, and
 `import CHydroidRes`, which is `hydroid_res.h`. Objective-C has it as
 `#import <CHydroidRes/hydroid_res.h>`. From 1.2.0 it is for watchOS and Mac Catalyst too. A Mac app
-that is not of Mac Catalyst takes the macOS package. Of the C++ API there is nothing in it, nor
-`hydroid-rc`: that of the macOS package makes the `.hrt` files of the app, on the Mac that builds
-it. The library asks for the size of the files it reads with `stat` and `fstat`, which Apple counts
+that is not of Mac Catalyst takes the macOS package. Of the C++ API there is nothing in it. From
+1.2.0 the package needs Xcode 13.3, and its plugin makes the `.hrt` file of the app
+([In Xcode](#in-xcode)). The library asks for the size of the files it reads with `stat` and `fstat`, which Apple counts
 among the APIs of file timestamps. The framework's own privacy manifest gives the reason, `C617.1`,
 for files in the app's container, so the app need not. It is static: the code is in the app's
 executable, and what Xcode puts into the app's `Frameworks/` is the manifest, with an empty library
@@ -361,6 +363,127 @@ package.
 An app that ships the library ships `LICENSE` and `THIRD_PARTY_NOTICES.txt` too, which every package
 with the library has, and one that ships the framework's resources the `NOTICE` in
 `hydroid-res-<version>-framework.zip`.
+
+### In Xcode
+
+The Swift package has a plugin, `HydroidResPlugin`, which compiles the `res/` folder of a target as
+Xcode builds it: into a `.hrt` file in the app, and into [constants](#resource-constants) for the
+code. To make an app for iOS from nothing:
+
+1. In Xcode, File > New > Project, an iOS App, of Swift.
+2. File > Add Package Dependencies, `https://github.com/i-technika/hydroid-res`, from 1.2.0, and add
+   `CHydroidRes` to the app.
+3. In the app's target, Build Phases > Run Build Tool Plug-ins, add `HydroidResPlugin`. Xcode asks
+   once whether to trust it.
+4. Beside the `.xcodeproj`, not in the folder of the app's sources, make `hydroid-res.json`, with the
+   name of the package, which Android calls the `applicationId`:
+
+   ```json
+   {
+     "package": "com.example.app",
+     "framework": true
+   }
+   ```
+
+   and beside it `res/values/strings.xml`:
+
+   ```xml
+   <resources>
+     <string name="hello">Hello</string>
+     <string name="ok">@android:string/ok</string>
+   </resources>
+   ```
+5. Add a Swift file with this to the app, and show `AppResources().string(R.string.hello)`:
+
+   ```swift
+   import CHydroidRes
+   import Foundation
+
+   /// The resources that HydroidResPlugin put into the app.
+   final class AppResources {
+     private let folder = Bundle.main.url(forResource: "hydroid-res", withExtension: nil)!
+     private let table = hydroid_res_table_create()!
+     private let resources: OpaquePointer
+
+     init() {
+       // The framework first, as the resources of the app name its.
+       for name in ["framework.hrt", "app.hrt"] {
+         let file = folder.appendingPathComponent(name).path
+         guard hydroid_res_table_add_hrt(table, file) == 1 else {
+           fatalError(String(cString: hydroid_res_table_error(table)))
+         }
+       }
+       resources = hydroid_res_resources_create(table)!
+     }
+
+     deinit {
+       hydroid_res_resources_destroy(resources)
+       hydroid_res_table_destroy(table)
+     }
+
+     func string(_ id: UInt32) -> String? {
+       value(id).string.map { String(cString: $0) }
+     }
+
+     /// 0xAARRGGBB.
+     func color(_ id: UInt32) -> UInt32 {
+       value(id).data
+     }
+
+     /// An image, a font or a raw file, whose value is its path, as res/raw/note.txt.
+     func file(_ id: UInt32) -> URL? {
+       string(id).map { folder.appendingPathComponent("files/" + $0) }
+     }
+
+     private func value(_ id: UInt32) -> hydroid_res_value {
+       var value = hydroid_res_value()
+       hydroid_res_resources_resolved_value(resources, id, 0, &value, nil, nil)
+       return value
+     }
+   }
+   ```
+
+Build again after any change in `res/`, and the app has it. What is wrong in `res/` or in
+`hydroid-res.json` is an error of the build. `tests/xcode/` is such an app, with a watch app and a
+package that have a `res/` of their own.
+
+`hydroid-res.json` is beside the project, or for a target of a Swift package in the folder of its
+sources. `hydroid-res-<target>.json` comes before it, for a project whose targets have different
+resources. It has these, and any other is an error:
+
+| Setting | What |
+| --- | --- |
+| `package` | The name of the package. It has to be there |
+| `res` | The `res/` folder, `res` without this |
+| `framework` | `true` compiles with the framework of this version of hydroid-res, which `@android:` and `?android:` need, and puts that into the app as well, so that the two are always of one version: 6.7 MB. It is `false` without this |
+| `arguments` | More options of `hydroid-rc compile`, as `["--min-sdk", "24", "--r-namespace", "app"]`, but for those that the plugin gives: `-o`, `--files`, `--framework` and the files of constants |
+
+Each path in it, in `arguments` that after `-I` and `--library` too, is from the folder that
+`hydroid-res.json` is in. All of these folders are looked at for changes.
+
+The app has a folder `hydroid-res`, which `Bundle.main.url(forResource: "hydroid-res", withExtension:
+nil)` finds, and in a package `Bundle.module`:
+
+| In the folder | What |
+| --- | --- |
+| `app.hrt` | The resources |
+| `files/` | The images, fonts and raw files of `res/`, in folders as they are there. The value of such a resource, as `res/drawable-xhdpi/icon.png`, is its path in `files/` |
+| `framework.hrt`, `NOTICE` | The framework, with `"framework": true`. Load it before `app.hrt`. The images that the framework names are not there: take `files/` of `hydroid-res-<version>-framework.zip` where the app opens them |
+
+- The target needs a Copy Bundle Resources phase, if an empty one, as every app of Xcode has. Without
+  it the folder is left out, and nothing says so.
+- A Swift package that uses the plugin needs `// swift-tools-version:5.7` or later, and names
+  `hydroid-res.json` and `res` in the target's `exclude`.
+- An app and the watch app in it may each use the plugin. They cannot share a target of a package
+  that uses it: Xcode then stops with "Multiple commands produce". Compile that `res/` in each of the
+  two apps.
+- `xcodebuild` on a machine where nobody can say that the plugin is to be trusted, as in CI, needs
+  `-skipPackagePluginValidation`.
+- In the targets of an Xcode project no path or option can have `$`, `` ` ``, `"` or `\` in it.
+- Xcode downloads the plugin's file, of @@SIZE@@ MB, with the package, also for an app that does not
+  use the plugin. Nothing of it gets into that app.
+
+@@RUNSCRIPT@@
 
 ## Compatibility
 
@@ -452,25 +575,31 @@ the headers of hydroid-res before it. To use `ValueKind::Bool` or `ResType::Bool
 ## Making a release
 
 1. On a branch that has all of `main`, set the version in `project()` of `CMakeLists.txt` and in the
-   URL of `Package.swift` (`CMake.SwiftPackageVersion` fails where they differ).
+   URLs of `Package.swift` (`CMake.SwiftPackageVersion` fails where they differ).
 2. Run CI in its full scope on that commit, and download the artifacts `package-*` of the run.
-3. Put the SHA-256 of its `CHydroidRes.xcframework.zip` into `Package.swift`. That commit may change
-   nothing else that the library is made of. Another run gives a file with another SHA-256, so keep
-   this one.
+3. Put the SHA-256 of its `CHydroidRes.xcframework.zip` and `hydroid-rc.artifactbundle.zip` into
+   `Package.swift`, with the folder that has the two, those of `package-apple`:
+
+   ```sh
+   python3 scripts/package/check_release.py --write <folder>
+   ```
+
+   That commit may change nothing else that they are made of. Another run gives files with another
+   SHA-256, so keep these.
 4. Merge, and check the merge before it has a tag:
 
    ```sh
    git diff --name-only <commit of step 2> HEAD
-   python3 scripts/package/check_release.py CHydroidRes.xcframework.zip
+   python3 scripts/package/check_release.py <folder>
    ```
 
    The first names `Package.swift` alone. If it names more, `main` had moved, and the files are not
-   of this source: go on from step 2 with the merge. The second fails unless the file is the one in
+   of this source: go on from step 2 with the merge. The second fails unless the files are those in
    `Package.swift`, and of its version. CI does not see either.
-5. Tag the merge `v<version>`, and give the release the files of step 2, that XCFramework among
-   them. Swift packages of that version work from then on, so upload before the tag is announced.
-   Never move the tag: SwiftPM remembers what a version was, and refuses another. What is wrong with
-   it is put right in the next patch version.
+5. Tag the merge `v<version>`, and give the release the files of step 2, those two among them. Swift
+   packages of that version work from then on, so upload before the tag is announced. Never move the
+   tag: SwiftPM remembers what a version was, and refuses another. What is wrong with it is put
+   right in the next patch version.
 
 ## Golden data
 

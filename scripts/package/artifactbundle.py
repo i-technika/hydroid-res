@@ -49,7 +49,8 @@ def main():
     tools.mkdir(parents=True)
     rc = tools / "hydroid-rc"
     run("strip", args.rc, "-o", rc)
-    # A Mac with Apple silicon runs no code without a signature, and strip is to have made it anew.
+    # A Mac with Apple silicon runs no code without a signature, if one that names nobody.
+    run("codesign", "--force", "--sign", "-", rc)
     run("codesign", "--verify", "--strict", rc)
     if output(rc, "--version").split()[-1] != version():
         sys.exit(f"{args.rc} is not of {version()}")
