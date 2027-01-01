@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What ../../res names of the framework, with the ids it has there. lockPatternStyle is private in
+     it, in a type of its own, whose id only a staged one can have here. android.R has the id of private_attr in the array of
+     TextView, and no constant of its place. -->
+<resources>
+    <public type="attr" name="textColor" id="0x01010098"/>
+    <public type="attr" name="text" id="0x0101014f"/>
+    <staging-public-group type="attr" first-id="0x01120088">
+        <public name="lockPatternStyle"/>
+    </staging-public-group>
+    <attr name="textColor" format="reference|color"/>
+    <attr name="text" format="string"/>
+    <attr name="lockPatternStyle" format="reference"/>
+    <attr name="private_attr"/>
+    <declare-styleable name="TextView">
+        <attr name="text"/>
+        <attr name="textColor"/>
+        <attr name="private_attr"/>
+    </declare-styleable>
+</resources>
