@@ -123,6 +123,7 @@ constexpr bool k64Bit = sizeof(void*) == 8;
 static_assert(sizeof(hydroid_res_value_kind) == 4);
 static_assert(sizeof(hydroid_res_config) == 56);
 static_assert(sizeof(hydroid_res_display_metrics) == 12);
+static_assert(sizeof(hydroid_res_scaled_metrics) == 12);
 static_assert(!k64Bit || sizeof(hydroid_res_value) == 64);
 static_assert(!k64Bit || sizeof(hydroid_res_span) == 72);
 static_assert(!k64Bit || sizeof(hydroid_res_span_attribute) == 32);
@@ -415,6 +416,12 @@ std::optional<res::Value> fromC(const hydroid_res_value& v) {
 
 res::DisplayMetrics fromC(const hydroid_res_display_metrics& m) {
   return {m.density, m.scaled_density, m.xdpi};
+}
+
+// As DisplayMetrics::forDensity.
+res::DisplayMetrics fromC(const hydroid_res_scaled_metrics& m) {
+  return {m.density, m.density * (m.font_scale != 0 ? m.font_scale : 1.0f), m.xdpi,
+          res::FontScaleConverter::forScale(m.font_scale)};
 }
 
 // Writes what `get`, a get function of TypedArray, gives for `index` and `args` to `out`, if there
@@ -740,6 +747,33 @@ int32_t hydroid_res_complex_to_dimension_pixel_offset(uint32_t data,
 int32_t hydroid_res_complex_to_dimension_pixel_size(uint32_t data,
                                                     const hydroid_res_display_metrics* metrics) {
   return res::complexToDimensionPixelSize(data, fromC(*metrics));
+}
+
+float hydroid_res_complex_to_dimension_scaled(uint32_t data,
+                                              const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimension(data, fromC(*metrics));
+}
+
+int32_t hydroid_res_complex_to_dimension_pixel_offset_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimensionPixelOffset(data, fromC(*metrics));
+}
+
+int32_t hydroid_res_complex_to_dimension_pixel_size_scaled(
+    uint32_t data, const hydroid_res_scaled_metrics* metrics) {
+  return res::complexToDimensionPixelSize(data, fromC(*metrics));
+}
+
+float hydroid_res_apply_dimension_scaled(uint32_t unit, float value,
+                                         const hydroid_res_scaled_metrics* metrics) {
+  if (unit > static_cast<uint32_t>(res::DimUnit::Mm)) return 0;
+  return res::applyDimension(static_cast<res::DimUnit>(unit), value, fromC(*metrics));
+}
+
+float hydroid_res_derive_dimension_scaled(uint32_t unit, float pixels,
+                                          const hydroid_res_scaled_metrics* metrics) {
+  if (unit > static_cast<uint32_t>(res::DimUnit::Mm)) return 0;
+  return res::deriveDimension(static_cast<res::DimUnit>(unit), pixels, fromC(*metrics));
 }
 
 float hydroid_res_complex_to_fraction(uint32_t data, float base, float parent_base) {
@@ -1159,6 +1193,33 @@ int hydroid_res_typed_array_dimension_pixel_size(const hydroid_res_typed_array* 
 int hydroid_res_typed_array_layout_dimension(const hydroid_res_typed_array* array, size_t index,
                                              const hydroid_res_display_metrics* metrics,
                                              int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getLayoutDimension, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_scaled(const hydroid_res_typed_array* array, size_t index,
+                                             const hydroid_res_scaled_metrics* metrics,
+                                             float* out) {
+  return give(array, index, out, &res::TypedArray::getDimension, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_pixel_offset_scaled(const hydroid_res_typed_array* array,
+                                                          size_t index,
+                                                          const hydroid_res_scaled_metrics* metrics,
+                                                          int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getDimensionPixelOffset, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_dimension_pixel_size_scaled(const hydroid_res_typed_array* array,
+                                                        size_t index,
+                                                        const hydroid_res_scaled_metrics* metrics,
+                                                        int32_t* out) {
+  return give(array, index, out, &res::TypedArray::getDimensionPixelSize, fromC(*metrics));
+}
+
+int hydroid_res_typed_array_layout_dimension_scaled(const hydroid_res_typed_array* array,
+                                                    size_t index,
+                                                    const hydroid_res_scaled_metrics* metrics,
+                                                    int32_t* out) {
   return give(array, index, out, &res::TypedArray::getLayoutDimension, fromC(*metrics));
 }
 

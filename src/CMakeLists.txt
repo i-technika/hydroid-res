@@ -7,6 +7,7 @@ add_library(hydroid-res
   core/ConfigParser.cpp
   core/FeatureFlags.cpp
   core/FontFamily.cpp
+  core/FontScaleConverter.cpp
   core/LocaleConfig.cpp
   core/LocaleData.cpp
   core/MappedFile.cpp
@@ -47,7 +48,7 @@ target_compile_features(hydroid-res PUBLIC cxx_std_17)
 # sum into one otherwise, and so may clang-cl with /arch:AVX2 (#382), for which MSVC is true too and
 # which takes Clang's own options behind /clang:. MSVC's cl does not unless asked to, since Visual
 # Studio 2022: that of 2019 may on arm64.
-# ColorStateList.KeepsTheFloatsOfJava fails where they are fused.
+# ColorStateList.KeepsTheFloatsOfJava and GoldenFontScale fail where they are fused.
 if(NOT MSVC)
   set(hydroid_res_no_fusing -ffp-contract=off)
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
@@ -56,8 +57,8 @@ else()
   set(hydroid_res_no_fusing "")
 endif()
 if(hydroid_res_no_fusing)
-  set_source_files_properties(core/Cam16.cpp core/ColorStateList.cpp PROPERTIES
-    COMPILE_OPTIONS ${hydroid_res_no_fusing})
+  set_source_files_properties(core/Cam16.cpp core/ColorStateList.cpp core/FontScaleConverter.cpp
+    PROPERTIES COMPILE_OPTIONS ${hydroid_res_no_fusing})
 endif()
 # These include core/FileOffsetBits.h before all else, and a parent project may ask for a precompiled
 # header, which would put others before it (#450).

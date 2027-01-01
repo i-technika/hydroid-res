@@ -34,7 +34,7 @@ constexpr bool k64Bit = sizeof(void*) == 8;
 template <typename T>
 constexpr bool kLaidOut =
     k64Bit || std::is_same_v<T, hydroid_res_config> || std::is_same_v<T, hydroid_res_value_kind> ||
-    std::is_same_v<T, hydroid_res_display_metrics>;
+    std::is_same_v<T, hydroid_res_display_metrics> || std::is_same_v<T, hydroid_res_scaled_metrics>;
 
 #define ABI_FUNCTION(name, type) \
   static_assert(std::is_same_v<decltype(name), type>, #name " takes or gives something else")
@@ -148,6 +148,11 @@ ABI_FIELD(hydroid_res_display_metrics, density, float, 0);
 ABI_FIELD(hydroid_res_display_metrics, scaled_density, float, 4);
 ABI_FIELD(hydroid_res_display_metrics, xdpi, float, 8);
 
+ABI_STRUCT(hydroid_res_scaled_metrics, 12);
+ABI_FIELD(hydroid_res_scaled_metrics, density, float, 0);
+ABI_FIELD(hydroid_res_scaled_metrics, font_scale, float, 4);
+ABI_FIELD(hydroid_res_scaled_metrics, xdpi, float, 8);
+
 ABI_STRUCT(hydroid_res_attribute, 72);
 ABI_FIELD(hydroid_res_attribute, attr, uint32_t, 0);
 ABI_FIELD(hydroid_res_attribute, value, hydroid_res_value, 8);
@@ -240,6 +245,16 @@ ABI_FUNCTION(hydroid_res_complex_to_dimension_pixel_offset,
              int32_t(uint32_t, const hydroid_res_display_metrics*));
 ABI_FUNCTION(hydroid_res_complex_to_dimension_pixel_size,
              int32_t(uint32_t, const hydroid_res_display_metrics*));
+ABI_FUNCTION(hydroid_res_complex_to_dimension_scaled,
+             float(uint32_t, const hydroid_res_scaled_metrics*));
+ABI_FUNCTION(hydroid_res_complex_to_dimension_pixel_offset_scaled,
+             int32_t(uint32_t, const hydroid_res_scaled_metrics*));
+ABI_FUNCTION(hydroid_res_complex_to_dimension_pixel_size_scaled,
+             int32_t(uint32_t, const hydroid_res_scaled_metrics*));
+ABI_FUNCTION(hydroid_res_apply_dimension_scaled,
+             float(uint32_t, float, const hydroid_res_scaled_metrics*));
+ABI_FUNCTION(hydroid_res_derive_dimension_scaled,
+             float(uint32_t, float, const hydroid_res_scaled_metrics*));
 ABI_FUNCTION(hydroid_res_complex_to_fraction, float(uint32_t, float, float));
 ABI_FUNCTION(hydroid_res_resources_create, hydroid_res_resources*(const hydroid_res_table*));
 ABI_FUNCTION(hydroid_res_resources_destroy, void(hydroid_res_resources*));
@@ -318,6 +333,18 @@ ABI_FUNCTION(hydroid_res_typed_array_dimension_pixel_size,
                  int32_t*));
 ABI_FUNCTION(hydroid_res_typed_array_layout_dimension,
              int(const hydroid_res_typed_array*, size_t, const hydroid_res_display_metrics*,
+                 int32_t*));
+ABI_FUNCTION(hydroid_res_typed_array_dimension_scaled,
+             int(const hydroid_res_typed_array*, size_t, const hydroid_res_scaled_metrics*,
+                 float*));
+ABI_FUNCTION(hydroid_res_typed_array_dimension_pixel_offset_scaled,
+             int(const hydroid_res_typed_array*, size_t, const hydroid_res_scaled_metrics*,
+                 int32_t*));
+ABI_FUNCTION(hydroid_res_typed_array_dimension_pixel_size_scaled,
+             int(const hydroid_res_typed_array*, size_t, const hydroid_res_scaled_metrics*,
+                 int32_t*));
+ABI_FUNCTION(hydroid_res_typed_array_layout_dimension_scaled,
+             int(const hydroid_res_typed_array*, size_t, const hydroid_res_scaled_metrics*,
                  int32_t*));
 ABI_FUNCTION(hydroid_res_typed_array_fraction,
              int(const hydroid_res_typed_array*, size_t, float, float, float*));
