@@ -70,13 +70,84 @@ std::string errorsOf(const std::vector<Diagnostic>& errors) {
   return out.str();
 }
 
+// A .hrt file in memory, as an app gives its bytes: each time in a block of their size alone, which
+// is freed as they are released, so that ASan sees a read past them and one after that.
+class Given {
+ public:
+  // With each at an address that is `off` past a multiple of 8.
+  explicit Given(std::string_view bytes, size_t off = 0) : bytes_(bytes), off_(off) {}
+  Given(const Given&) = delete;
+  Given& operator=(const Given&) = delete;
+  ~Given() { EXPECT_EQ(released_, given_) << "goes before what has its bytes"; }
+
+  std::shared_ptr<const void> give() {
+    given_++;
+    char* const block = new char[off_ + bytes_.size()];
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(block) % 8, 0u);
+    last_ = block + off_;
+    std::copy(bytes_.begin(), bytes_.end(), block + off_);
+    return {last_, [this, block](const void* data) {
+              EXPECT_TRUE(std::string_view(static_cast<const char*>(data), bytes_.size()) == bytes_)
+                  << "the bytes were written to";
+              released_++;
+              delete[] block;
+            }};
+  }
+  size_t size() const { return bytes_.size(); }
+  int released() const { return released_; }
+  // Whether `package` is in the bytes that were given last.
+  bool has(const Package& package) const { return toHrt(package).data() == last_; }
+
+ private:
+  const std::string bytes_;
+  const size_t off_;
+  const char* last_ = nullptr;
+  int given_ = 0;
+  int released_ = 0;
+};
+
+// That the bytes of `file`, in memory, give what the file gave: added to `before`, or put in the
+// place of a package of it, they make a table as `after`, or the same `errors`.
+void expectTheSameOfBytes(const ResourceTable& before, const ResourceTable& after,
+                          const std::filesystem::path& file, const HrtOptions& options,
+                          bool replace, const std::vector<Diagnostic>& errors) {
+  std::ifstream in(detail::extended(file), std::ios::binary);
+  if (!in || !std::filesystem::is_regular_file(detail::extended(file))) return;
+  const std::string bytes(std::istreambuf_iterator<char>(in), {});
+  for (const size_t off : {0u, 1u, 4u}) {
+    SCOPED_TRACE("as bytes, at 8n + " + std::to_string(off));
+    Given given(bytes, off);
+    ResourceTable table = before;
+    std::vector<Diagnostic> told;
+    const bool done = replace ? table.replaceHrt(given.give(), given.size(), options, &told)
+                              : table.addHrt(given.give(), given.size(), options, &told);
+    EXPECT_EQ(done, errors.empty());
+    ASSERT_EQ(told.size(), errors.size()) << errorsOf(told);
+    for (size_t i = 0; i < told.size(); i++) {
+      EXPECT_TRUE(told[i].file.empty());
+      EXPECT_EQ(told[i].line, 0);
+      EXPECT_EQ(told[i].message, errors[i].message);
+    }
+    if (!done || off != 0) {
+      EXPECT_EQ(given.released(), 1);
+    }
+    ASSERT_EQ(table.packages().size(), after.packages().size());
+    for (size_t i = 0; i < table.packages().size(); i++) {
+      EXPECT_TRUE(toHrt(table.packages()[i]) == toHrt(after.packages()[i])) << i;
+    }
+  }
+}
+
 // The one error of adding `file` to `table`, without the path of the file, which it must name; ""
-// if it loads.
+// if it loads. Its bytes do the same.
 std::string whyNot(ResourceTable& table, const std::filesystem::path& file) {
   std::vector<Diagnostic> errors;
+  const ResourceTable before = table;
   const size_t packages = table.packages().size();
   const uint64_t revision = table.revision();
-  if (table.addHrt(file, &errors)) {
+  const bool added = table.addHrt(file, &errors);
+  expectTheSameOfBytes(before, table, file, {}, /*replace=*/false, errors);
+  if (added) {
     EXPECT_TRUE(errors.empty()) << errorsOf(errors);
     EXPECT_EQ(table.packages().size(), packages + 1);
     EXPECT_NE(table.revision(), revision);
@@ -1033,12 +1104,22 @@ TEST_P(HrtBytes, NoneBreaksTheReader) {
   change(std::string(toHrt(all.app())), /*everyWay=*/true, [&](const std::string& changed) {
     ResourceTable table = all.lib;
     std::vector<Diagnostic> errors;
-    if (table.addHrt(all.file(changed), &errors)) {
+    const bool added = table.addHrt(all.file(changed), &errors);
+    // What reads past the bytes of a block is seen, and what reads past a mapped file may not be.
+    Given given(changed);
+    ResourceTable ofBytes = all.lib;
+    std::vector<Diagnostic> told;
+    ASSERT_EQ(ofBytes.addHrt(given.give(), given.size(), &told), added);
+    ASSERT_EQ(told.size(), errors.size());
+    if (added) {
       accepted++;
-      read += readAll(table);
+      ASSERT_TRUE(given.has(ofBytes.packages().back()));
+      read += readAll(ofBytes);
     } else {
       rejected++;
       ASSERT_EQ(errors.size(), 1u);
+      ASSERT_EQ(told[0].message, errors[0].message);
+      ASSERT_EQ(given.released(), 1);
     }
   });
   EXPECT_GT(accepted, 100u);  // of the letters of its strings, and its numbers
@@ -1421,12 +1502,15 @@ HrtOptions relinking() {
   return options;
 }
 
-// The errors of adding `file` to `table` by its names, which stays as it was if there are any.
+// The errors of adding `file` to `table` by its names, which stays as it was if there are any. Its
+// bytes do the same.
 std::vector<std::string> unlinked(ResourceTable& table, const std::filesystem::path& file) {
   std::vector<Diagnostic> errors;
+  const ResourceTable before = table;
   const size_t packages = table.packages().size();
   const uint64_t revision = table.revision();
   const bool added = table.addHrt(file, relinking(), &errors);
+  expectTheSameOfBytes(before, table, file, relinking(), /*replace=*/false, errors);
   EXPECT_EQ(added, errors.empty());
   EXPECT_EQ(table.packages().size(), packages + (added ? 1 : 0));
   EXPECT_EQ(table.revision() != revision, added);
@@ -1899,7 +1983,16 @@ TEST_P(HrtBytes, NoneBreaksLinkingAgain) {
     writeBytes(file, changed);
     ResourceTable table = two;
     std::vector<Diagnostic> errors;
-    if (!table.addHrt(file, relinking(), &errors)) {
+    const bool added = table.addHrt(file, relinking(), &errors);
+    // Of bytes it is a copy that is linked again, so they are as they were, which Given checks.
+    // They are used themselves if the changed ones say that they name no other package.
+    Given given(changed);
+    ResourceTable ofBytes = two;
+    std::vector<Diagnostic> told;
+    ASSERT_EQ(ofBytes.addHrt(given.give(), given.size(), relinking(), &told), added);
+    ASSERT_EQ(told.size(), errors.size());
+    ASSERT_EQ(given.released(), added && given.has(ofBytes.packages().back()) ? 0 : 1);
+    if (!added) {
       rejected++;
       ASSERT_FALSE(errors.empty());
       ASSERT_EQ(table.packages().size(), 2u);
@@ -1908,6 +2001,7 @@ TEST_P(HrtBytes, NoneBreaksLinkingAgain) {
     accepted++;
     const Package& linked = table.packages().back();
     ASSERT_EQ(toHrt(linked).size(), changed.size());
+    ASSERT_TRUE(toHrt(ofBytes.packages().back()) == toHrt(linked));
     for (size_t i = 0; i < 2; i++) ASSERT_NE(table.packages()[i].id, linked.id);
     ASSERT_EQ(table.package(linked.id), &linked);
     read += readAll(table);
@@ -1923,14 +2017,16 @@ TEST_P(HrtBytes, NoneBreaksLinkingAgain) {
 }
 
 // What is wrong with replacing the package of `file` in `table`, which stays as it was, each
-// package where it was, if anything is.
+// package where it was, if anything is. Its bytes do the same.
 Texts unreplaced(ResourceTable& table, const std::filesystem::path& file,
                  const HrtOptions& options = {}) {
+  const ResourceTable copy = table;
   std::vector<const Package*> before;
   for (const Package& p : table.packages()) before.push_back(&p);
   const uint64_t revision = table.revision();
   std::vector<Diagnostic> errors;
   const bool replaced = table.replaceHrt(file, options, &errors);
+  expectTheSameOfBytes(copy, table, file, options, /*replace=*/true, errors);
   EXPECT_EQ(replaced, errors.empty());
   EXPECT_EQ(table.packages().size(), before.size());
   EXPECT_EQ(table.revision() != revision, replaced);
@@ -2595,6 +2691,138 @@ TEST(Hrt, CompiledWithoutTheFrameworkGoesWithNone) {
             "it was compiled with the package android, which must be loaded before it");
   ResourceTable again = framework;
   EXPECT_EQ(whyNot(again, file), "");
+}
+
+// The framework and an app that names it, whole, and a package with a value of every kind, of bytes
+// in memory, give what the folders give.
+TEST(Hrt, OfBytesIsAsOfTheFolder) {
+  ResourceTable golden = frameworkTable();
+  ASSERT_TRUE(golden.addPackage(HYDROID_TABLE_RES_DIR, "com.itechnika.hydroid.table", 0x7f));
+  const Everything all;
+  for (const ResourceTable* const from : {&std::as_const(golden), &all.table}) {
+    SCOPED_TRACE(from == &golden ? "golden" : "every kind");
+    Given first(toHrt(from->packages()[0]));
+    Given second(toHrt(from->packages()[1]));
+    ResourceTable read;
+    std::vector<Diagnostic> errors;
+    ASSERT_TRUE(read.addHrt(first.give(), first.size(), &errors)) << errorsOf(errors);
+    ASSERT_TRUE(read.addHrt(second.give(), second.size(), &errors)) << errorsOf(errors);
+    EXPECT_TRUE(first.has(read.packages()[0]));
+    EXPECT_TRUE(second.has(read.packages()[1]));
+    expectSame(*from, read, {"ko-rKR-land-night-xhdpi"});
+  }
+}
+
+// The bytes stay for as long as a table uses them, and no longer.
+TEST(Hrt, BytesAreReleasedWithTheLastTableThatHasThem) {
+  const Chain chain;
+  ResourceTable made = chain.with("app");
+  Given app(toHrt(*made.package("com.app")));
+  Given one(toHrt(*made.package("com.one")));
+  Given two(toHrt(*made.package("com.two")));
+  {
+    ResourceTable table;
+    ASSERT_TRUE(table.addHrt(app.give(), app.size()));
+    ASSERT_TRUE(table.addHrt(one.give(), one.size()));
+    ASSERT_TRUE(table.addHrt(two.give(), two.size(), relinking()));
+    EXPECT_TRUE(app.has(table.packages()[0]));
+    EXPECT_TRUE(one.has(table.packages()[1]));
+    // With the packages it was compiled with there is nothing to link again, nor to copy.
+    EXPECT_TRUE(two.has(table.packages()[2]));
+
+    ResourceTable copy = table;
+    ASSERT_TRUE(table.removePackage("com.two"));
+    EXPECT_EQ(two.released(), 0);
+    ASSERT_TRUE(copy.removePackage("com.two"));
+    EXPECT_EQ(two.released(), 1);
+
+    copy = ResourceTable();
+    EXPECT_EQ(app.released(), 0);
+    // The same one again leaves com.one where it is.
+    ASSERT_TRUE(table.replaceHrt(app.give(), app.size(), relinking()));
+    EXPECT_EQ(app.released(), 1);
+    EXPECT_TRUE(app.has(table.packages()[0]));
+    EXPECT_TRUE(one.has(table.packages()[1]));
+
+    // Another one has com.one linked again, in memory of its own.
+    chain.app("next",
+              "<bool name='b'>true</bool><string name='s'>two</string>"
+              "<string name='t'>t</string><color name='c'>#222</color>");
+    ASSERT_TRUE(table.replaceHrt(chain.appFile("next")));
+    EXPECT_EQ(app.released(), 2);
+    EXPECT_EQ(one.released(), 1);
+    const Resources resources(table);
+    EXPECT_EQ(textOf(*resources.getValue(*table.find("com.one:string/s"))), "\"two\"");
+
+    // So it is as bytes that were compiled with another app are added, or replace a package.
+    ASSERT_FALSE(table.addHrt(two.give(), two.size()));
+    EXPECT_EQ(two.released(), 2);
+    ASSERT_TRUE(table.addHrt(two.give(), two.size(), relinking()));
+    EXPECT_EQ(two.released(), 3);
+    ASSERT_TRUE(table.replaceHrt(two.give(), two.size(), relinking()));
+    EXPECT_EQ(two.released(), 4);
+    EXPECT_EQ(textOf(*resources.getValue(*table.find("com.two:string/s"))), "\"two\"");
+
+    // Without errors to tell, and with the table that has them gone.
+    ASSERT_TRUE(table.replaceHrt(app.give(), app.size()));
+    EXPECT_EQ(app.released(), 2);
+  }
+  EXPECT_EQ(app.released(), 3);
+}
+
+TEST(Hrt, RejectsBytesThatAreNone) {
+  ResourceTable table;
+  const auto why = [&](const char* data, size_t size) {
+    int released = 0;
+    std::string out;
+    for (const bool replace : {false, true}) {
+      std::vector<Diagnostic> errors;
+      const std::shared_ptr<const void> given(data, [&](const void*) { released++; });
+      EXPECT_FALSE(replace ? table.replaceHrt(given, size, &errors)
+                           : table.addHrt(given, size, &errors));
+      EXPECT_EQ(given.use_count(), 1);
+      EXPECT_EQ(errors.size(), 1u);
+      const std::string told = errorsOf(errors);
+      if (replace) {
+        EXPECT_EQ(told, out);
+      }
+      out = told;
+    }
+    EXPECT_EQ(released, 2);
+    return out;
+  };
+  const std::string text = "no such file";
+  EXPECT_EQ(why(nullptr, 0), "not a .hrt file\n");
+  EXPECT_EQ(why(nullptr, 100), "not a .hrt file\n");
+  EXPECT_EQ(why(text.data(), 0), "not a .hrt file\n");
+  EXPECT_EQ(why(text.data(), text.size()), "not a .hrt file\n");
+  // 2 GB or more, of which nothing is read, as no file is so large.
+  EXPECT_EQ(why(text.data(), size_t{1} << 31), "the .hrt file is damaged: its size is wrong\n");
+  EXPECT_EQ(why(text.data() + 1, ~size_t{0}), "the .hrt file is damaged: its size is wrong\n");
+  EXPECT_FALSE(table.addHrt(nullptr, 0));
+  EXPECT_FALSE(table.replaceHrt(nullptr, 0));
+}
+
+// What was written for the functions of a path alone is still of those.
+TEST(Hrt, TakesAPathInEveryWayThatItDid) {
+  ResourceTable table;
+  std::vector<Diagnostic> errors;
+  const std::string text = "missing.hrt";
+  const std::filesystem::path path = text;
+  EXPECT_FALSE(table.addHrt("missing.hrt"));
+  EXPECT_FALSE(table.addHrt("missing.hrt", nullptr));
+  EXPECT_FALSE(table.addHrt("missing.hrt", &errors));
+  EXPECT_FALSE(table.addHrt(text, &errors));
+  EXPECT_FALSE(table.addHrt(std::string_view(text), &errors));
+  EXPECT_FALSE(table.addHrt(path));
+  EXPECT_FALSE(table.addHrt(path, &errors));
+  EXPECT_FALSE(table.addHrt({"missing.hrt"}, &errors));
+  EXPECT_FALSE(table.addHrt({path}, nullptr));
+  EXPECT_FALSE(table.addHrt(path, {}, &errors));
+  EXPECT_FALSE(table.replaceHrt("missing.hrt", &errors));
+  EXPECT_FALSE(table.replaceHrt("missing.hrt", {}, &errors));
+  EXPECT_EQ(errors.size(), 8u);
+  for (const Diagnostic& d : errors) EXPECT_EQ(d.file, path);
 }
 
 // Resources that are read see a package that is added from a file, as one from a folder.

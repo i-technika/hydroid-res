@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <new>
 #include <optional>
 #include <string>
@@ -620,6 +621,136 @@ TEST(ResourcesAllocations, AddHrtThatFailsLeavesTheTableAsItWas) {
       EXPECT_TRUE(table.find("com.example:string/a"));
     }
     EXPECT_EQ(threw, all);
+  }
+#endif
+}
+
+// The same of a .hrt file in memory, added and in the place of a package, in C++ and in C. Its
+// bytes are released once, whatever fails, and are as they were.
+TEST(ResourcesAllocations, BytesOfAHrtFileAreReleasedOnceWhateverFails) {
+#if HYDROID_NOEXCEPT_ALLOCATES
+  GTEST_SKIP() << "the checked iterators allocate where they cannot throw";
+#else
+  TempDir dir;
+  const std::filesystem::path lib = writePackage(dir, {}, "com.example.lib");
+  dir.write("app/values/v.xml",
+            "<resources><string name='a'>@*com.example.lib:string/where</string></resources>");
+  std::string bytes;
+  {
+    ResourceTable compiled;
+    ASSERT_TRUE(compiled.addPackage(lib, "com.example.lib", 0x7e));
+    ASSERT_TRUE(compiled.addPackage(dir.path() / "app", "com.example", kAppPackageId));
+    bytes = toHrt(*compiled.package("com.example"));
+  }
+  struct Owner {
+    ~Owner() { hydroid_res_table_destroy(table); }
+    hydroid_res_table* table;
+  };
+
+  const auto failEach = [&](bool replace, bool relink, size_t off) {
+    const std::string given = std::string(off, ' ') + bytes;
+    const char* const data = given.data() + off;
+    ASSERT_EQ(reinterpret_cast<uintptr_t>(data) % 8, off);
+    const bool inPlace = off == 0 && !relink;
+    const uint8_t id = relink ? 0x7d : 0x7e;  // 0x7e is the one that it was compiled with
+    HrtOptions options;
+    options.relink = relink;
+    ResourceTable before;
+    ASSERT_TRUE(before.addPackage(lib, "com.example.lib", id));
+    const Owner beforeInC{hydroid_res_table_create()};
+    ASSERT_NE(beforeInC.table, nullptr);
+    ASSERT_EQ(hydroid_res_table_add_package(beforeInC.table, lib.u8string().c_str(),
+                                            "com.example.lib", id),
+              1);
+    if (replace) {
+      const std::shared_ptr<const void> lent(data, [](const void*) {});
+      ASSERT_TRUE(before.addHrt(lent, bytes.size(), options));
+      ASSERT_EQ(hydroid_res_table_add_hrt_data(beforeInC.table, data, bytes.size(), relink, nullptr,
+                                               nullptr),
+                1);
+    }
+
+    // Each makes the change once, with the allocation `failAt` failing if it is not -1, and returns
+    // how many there are.
+    const auto inCpp = [&](long failAt) {
+      int released = 0;
+      long made = 0;
+      {
+        ResourceTable table = before;
+        const uint64_t revision = table.revision();
+        std::shared_ptr<const void> mine(data, [&](const void*) { released++; });
+        bool done = false;
+        bool threw = false;
+        try {
+          made = allocationsOf(
+              [&] {
+                done = replace ? table.replaceHrt(std::move(mine), bytes.size(), options)
+                               : table.addHrt(std::move(mine), bytes.size(), options);
+              },
+              failAt);
+        } catch (const std::bad_alloc&) {
+          threw = true;
+        }
+        EXPECT_EQ(done, failAt < 0);
+        EXPECT_EQ(threw, failAt >= 0);
+        EXPECT_EQ(table.revision() != revision, done);
+        EXPECT_EQ(table.packages().size(), before.packages().size() + (done && !replace ? 1 : 0));
+        EXPECT_EQ(released, done && inPlace ? 0 : 1);
+      }
+      EXPECT_EQ(released, 1);
+      return made;
+    };
+    const auto inC = [&](long failAt, bool release) {
+      int released = 0;
+      long made = 0;
+      {
+        const Owner copy{hydroid_res_table_copy(beforeInC.table)};
+        EXPECT_NE(copy.table, nullptr);
+        if (!copy.table) return made;
+        const auto change =
+            replace ? hydroid_res_table_replace_hrt_data : hydroid_res_table_add_hrt_data;
+        void (*const count)(void*) = [](void* n) { ++*static_cast<int*>(n); };
+        int done = 0;
+        made = allocationsOf(
+            [&] {
+              done = change(copy.table, data, bytes.size(), relink, release ? count : nullptr,
+                            &released);
+            },
+            failAt);
+        EXPECT_EQ(done, failAt < 0 ? 1 : 0);
+        EXPECT_STREQ(hydroid_res_table_error(copy.table), done ? "" : "out of memory\n");
+        EXPECT_EQ(hydroid_res_table_find(copy.table, "com.example:string/a", nullptr) != 0,
+                  done || replace);
+        EXPECT_EQ(released, !release || (done && inPlace) ? 0 : 1);
+      }
+      EXPECT_EQ(released, release ? 1 : 0);
+      return made;
+    };
+
+    const long all = inCpp(-1);
+    REQUIRE_COUNTED(all);
+    for (long failAt = 0; failAt < all; failAt++) {
+      SCOPED_TRACE(failAt);
+      inCpp(failAt);
+    }
+    for (const bool release : {false, true}) {
+      SCOPED_TRACE(release ? "in C" : "in C, copied");
+      const long allInC = inC(-1, release);
+      for (long failAt = 0; failAt < allInC; failAt++) {
+        SCOPED_TRACE(failAt);
+        inC(failAt, release);
+      }
+    }
+    EXPECT_TRUE(given.compare(off, std::string::npos, bytes) == 0) << "the bytes were written to";
+  };
+  for (const bool replace : {false, true}) {
+    for (const bool relink : {false, true}) {
+      for (const size_t off : {0u, 1u}) {
+        SCOPED_TRACE(std::string(replace ? "replace" : "add") + (relink ? ", relinked" : "") +
+                     (off ? ", not aligned" : ""));
+        failEach(replace, relink, off);
+      }
+    }
   }
 #endif
 }

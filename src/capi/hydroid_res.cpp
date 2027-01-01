@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <locale>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -626,12 +628,37 @@ int loadFrom(std::string& error, const char* what, const char* from, F&& load) {
 }
 
 // The same into `table`, whose error it is, to add to what is there or to replace some of it. Every
-// text of a table is made here, so that LastRead is of none that was before.
+// text of a table is made here or in changeData, so that LastRead is of none that was before.
 template <typename F>
 int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
   const int added = loadFrom(table->error, what, from, std::forward<F>(add));
   tableChanges++;
   return added;
+}
+
+// The same of a .hrt file in memory: `change` is given the bytes at `data`, which hold `release`,
+// or a copy of them if that is null.
+template <typename F>
+int changeData(hydroid_res_table* table, const void* data, size_t size, int relink,
+               void (*release)(void*), void* context, F&& change) {
+  const int changed = loadTelling(table->error, [&](std::vector<res::Diagnostic>* errors) {
+    res::HrtOptions options;
+    options.relink = relink != 0;
+    if (release) {
+      // That calls it too where there is no memory for the shared_ptr, and where `data` is null.
+      std::shared_ptr<const void> given(data,
+                                        [release, context](const void*) { release(context); });
+      return change(std::move(given), size, options, errors);
+    }
+    // Not of more than a .hrt file may have, which is refused by its size alone, as by a -1.
+    const bool read = data && size <= std::numeric_limits<int32_t>::max();
+    const auto* const bytes = static_cast<const char*>(data);
+    const auto copy = std::make_shared<const std::vector<char>>(bytes, bytes + (read ? size : 0));
+    std::shared_ptr<const void> given(copy, data ? copy->data() : nullptr);
+    return change(std::move(given), size, options, errors);
+  });
+  tableChanges++;
+  return changed;
 }
 
 // The language tag that parseLanguageTag makes `locale` of, a locale alone.
@@ -738,6 +765,14 @@ int hydroid_res_table_add_hrt_relinked(hydroid_res_table* table, const char* fil
                });
 }
 
+int hydroid_res_table_add_hrt_data(hydroid_res_table* table, const void* data, size_t size,
+                                   int relink, void (*release)(void*), void* context) {
+  return changeData(table, data, size, relink, release, context,
+                    [&](auto&& bytes, size_t count, const auto& options, auto* errors) {
+                      return table->table.addHrt(std::move(bytes), count, options, errors);
+                    });
+}
+
 const char* hydroid_res_table_error(const hydroid_res_table* table) { return table->error.c_str(); }
 
 int hydroid_res_table_remove_package(hydroid_res_table* table, const char* name) {
@@ -762,6 +797,14 @@ int hydroid_res_table_replace_hrt_relinked(hydroid_res_table* table, const char*
                  options.relink = true;
                  return table->table.replaceHrt(path, options, errors);
                });
+}
+
+int hydroid_res_table_replace_hrt_data(hydroid_res_table* table, const void* data, size_t size,
+                                       int relink, void (*release)(void*), void* context) {
+  return changeData(table, data, size, relink, release, context,
+                    [&](auto&& bytes, size_t count, const auto& options, auto* errors) {
+                      return table->table.replaceHrt(std::move(bytes), count, options, errors);
+                    });
 }
 
 hydroid_res_table* hydroid_res_table_copy(const hydroid_res_table* table) {

@@ -119,6 +119,48 @@ final class CHydroidResTests: XCTestCase {
     XCTAssertFalse(String(cString: hydroid_res_table_error(table)).isEmpty)
   }
 
+  // A file in memory, whose bytes the library uses where they are for as long as it retains this.
+  private final class Given {
+    let bytes: NSData
+    private let released: () -> Void
+
+    init(_ bytes: NSData, released: @escaping () -> Void) {
+      self.bytes = bytes
+      self.released = released
+    }
+    deinit { released() }
+  }
+
+  private func add(_ table: OpaquePointer, _ given: Given) -> Int32 {
+    return hydroid_res_table_add_hrt_data(
+      table, given.bytes.bytes, given.bytes.length, 0,
+      { context in Unmanaged<Given>.fromOpaque(context!).release() },
+      Unmanaged.passRetained(given).toOpaque())
+  }
+
+  func testReadsBytesUntilItReleasesThem() throws {
+    let file = try XCTUnwrap(Bundle.module.path(forResource: "app", ofType: "hrt"))
+    let bytes = try NSData(contentsOfFile: file, options: [])
+    let table = try XCTUnwrap(hydroid_res_table_create() as OpaquePointer?)
+    var released = 0
+    XCTAssertEqual(
+      add(table, Given(bytes) { released += 1 }), 1,
+      String(cString: hydroid_res_table_error(table)))
+    XCTAssertEqual(released, 0)
+    // The package is there already, so these are released at once.
+    var releasedAgain = 0
+    XCTAssertEqual(add(table, Given(bytes) { releasedAgain += 1 }), 0)
+    XCTAssertEqual(releasedAgain, 1)
+
+    let resources = try XCTUnwrap(hydroid_res_resources_create(table) as OpaquePointer?)
+    let hello = hydroid_res_table_find(table, "@string/hello", "com.example")
+    XCTAssertEqual(try text(resources, hello), "Hello")
+    hydroid_res_resources_destroy(resources)
+    XCTAssertEqual(released, 0)
+    hydroid_res_table_destroy(table)
+    XCTAssertEqual(released, 1)
+  }
+
   private func text(_ resources: OpaquePointer, _ id: UInt32) throws -> String {
     var value = hydroid_res_value()
     XCTAssertEqual(hydroid_res_resources_value(resources, id, &value, nil), 1)
