@@ -31,8 +31,10 @@ def problems(archive, manifest, expected):
     if archive.name != NAME:
         yield f"the file is {archive.name}, not {NAME}"
     with zipfile.ZipFile(archive) as files:
+        # That of Mac Catalyst has it in the folder of its version.
         versions = {plistlib.loads(files.read(name))["CFBundleShortVersionString"]
-                    for name in files.namelist() if name.endswith(".framework/Info.plist")}
+                    for name in files.namelist()
+                    if re.search(r"\.framework/(Versions/A/Resources/)?Info\.plist$", name)}
     if versions != {expected}:
         yield f"{archive.name} is of version {sorted(versions)}, not {expected}"
 
