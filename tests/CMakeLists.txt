@@ -508,15 +508,20 @@ else()
   message(STATUS "AConfiguration.MatchesNdk: no NDK or no Python, left out")
 endif()
 
-# Package.swift names the XCFramework of the release of this version.
+# Package.swift names the files of the release of this version.
 add_test(NAME CMake.SwiftPackageVersion
   COMMAND ${CMAKE_COMMAND}
     -DPROJECT_VERSION=${PROJECT_VERSION}
     -DPACKAGE=${PROJECT_SOURCE_DIR}/Package.swift
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckSwiftPackage.cmake)
-# Whether its checksum is of the file to release is for scripts/package/check_release.py to say, which
-# is run before the tag. This runs it on files made up here.
+# Whether its checksums are of the files to release is for scripts/package/check_release.py to say,
+# which is run before the tag. This runs it on files made up here.
 if(Python3_Interpreter_FOUND)
   add_test(NAME Package.ReleaseIsChecked
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_release_test.py)
+endif()
+# What Xcode runs to compile a res/ folder removes the folder it made before, and no more.
+if(Python3_Interpreter_FOUND AND CMAKE_HOST_UNIX)
+  add_test(NAME Package.XcodeBuildRemovesOnlyItsOwn
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/hydroid_res_build_test.py)
 endif()

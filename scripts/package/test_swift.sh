@@ -16,16 +16,7 @@ cp -R "$root/tests/swift/." "$work"
 unzip -q "$zip" -d "$work"
 "$rc" compile "$root/tests/consumer/res" -o "$work/Tests/CHydroidResTests/app.hrt" com.example
 
-# The newest simulator whose runtime and name have these in them.
-simulator() {
-  xcrun simctl list devices available -j | python3 -c '
-import json, sys
-runtimes = json.load(sys.stdin)["devices"]
-found = [d["udid"] for name in sorted(runtimes) if sys.argv[1] in name for d in runtimes[name]
-         if d["name"].startswith(sys.argv[2])]
-print(found[-1])' "$1" "$2"
-}
-
+. "$root/scripts/package/simulator.sh"
 cd "$work"
 run_tests() {
   local name=$1 destination=$2

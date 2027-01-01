@@ -193,18 +193,18 @@ def make_framework(part, library, include, folder):
     return framework
 
 
-def pack(xcframework, archive):
+def pack(folder, archive, executables=()):
     """A zip of the folder, with its files in one order and without their dates."""
     archive.unlink(missing_ok=True)
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
-        for path in sorted(xcframework.rglob("*")):
-            info = zipfile.ZipInfo(path.relative_to(xcframework.parent).as_posix())
+        for path in sorted(folder.rglob("*")):
+            info = zipfile.ZipInfo(path.relative_to(folder.parent).as_posix())
             if path.is_symlink():
                 # What the link names is what the zip has as the text of its file.
                 info.external_attr = 0o120755 << 16
                 out.writestr(info, os.readlink(path))
             elif path.is_file():
-                info.external_attr = 0o100644 << 16
+                info.external_attr = (0o100755 if path in executables else 0o100644) << 16
                 info.compress_type = zipfile.ZIP_DEFLATED
                 out.writestr(info, path.read_bytes())
 

@@ -1,7 +1,7 @@
-// swift-tools-version:5.5
-// CHydroidRes, the C API of hydroid-res (include/hydroid_res.h) for iOS, watchOS and Mac Catalyst, as
-// the XCFramework of the release of the same version. README.md, "Making a release", says how the
-// checksum gets here.
+// swift-tools-version:5.6
+// hydroid-res for iOS, watchOS and Mac Catalyst, of two files of the release of the same version:
+// CHydroidRes, the C API (include/hydroid_res.h), and HydroidResPlugin, which compiles the res/ folder
+// of a target as Xcode builds it. README.md, "Making a release", says how the checksums get here.
 import PackageDescription
 
 let package = Package(
@@ -9,10 +9,18 @@ let package = Package(
   // As SLICES of scripts/package/xcframework.py has them. watchOS is a string as .v9 needs newer tools
   // than those above.
   platforms: [.iOS(.v13), .macCatalyst("13.1"), .watchOS("9.0")],
-  products: [.library(name: "CHydroidRes", targets: ["CHydroidRes"])],
+  products: [
+    .library(name: "CHydroidRes", targets: ["CHydroidRes"]),
+    .plugin(name: "HydroidResPlugin", targets: ["HydroidResPlugin"]),
+  ],
   targets: [
     .binaryTarget(
       name: "CHydroidRes",
       url: "https://github.com/i-technika/hydroid-res/releases/download/v1.2.0/CHydroidRes.xcframework.zip",
-      checksum: "0000000000000000000000000000000000000000000000000000000000000000")
+      checksum: "0000000000000000000000000000000000000000000000000000000000000000"),
+    .plugin(name: "HydroidResPlugin", capability: .buildTool(), dependencies: ["hydroid-rc"]),
+    .binaryTarget(
+      name: "hydroid-rc",
+      url: "https://github.com/i-technika/hydroid-res/releases/download/v1.2.0/hydroid-rc.artifactbundle.zip",
+      checksum: "0000000000000000000000000000000000000000000000000000000000000000"),
   ])
