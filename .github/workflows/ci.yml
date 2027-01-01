@@ -299,7 +299,7 @@ jobs:
         working-directory: golden
         run: ./gradlew assembleDebug assembleDebugAndroidTest
 
-  # The four below come on top of the 11 runners above, to look where none of those does.
+  # The five below come on top of the 11 runners above, to look where none of those does.
 
   # ubuntu-24.04 in the quick scope too, as -Werror turns a warning only the optimizer gives into
   # a failed build: one a sub-issue merged unseen stopped the milestone's full run (#258, #264).
@@ -413,6 +413,76 @@ jobs:
           grep -q __tsan_init symbols.txt
       - name: Test
         run: ctest --preset tsan
+
+  webassembly:
+    name: core (WebAssembly)
+    if: github.event_name == 'push' || github.base_ref == 'main' || inputs.scope == 'full'
+    # The one 32-bit build here, and the one with Emscripten (#472). The tests run in Node, as
+    # README.md says ("WebAssembly"), one process each, so on all cores at once.
+    runs-on: ubuntu-24.04
+    env:
+      EMSCRIPTEN_VERSION: "7.0.5"
+      # The commit of emsdk's tag of that version, as a tag can be moved.
+      EMSDK_COMMIT: 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+    steps:
+      - uses: actions/checkout@v5
+      - name: Name the dependency cache after the runner image and CMake
+        id: deps
+        shell: bash
+        run: echo "key=deps-${ImageOS:?}-${{ github.job }}-$(cmake --version | awk 'NR == 1 { print $3 }')" >> "$GITHUB_OUTPUT"
+      - name: Cache the fetched dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/release/_deps/*-src
+            build/release/_deps/*-subbuild
+            build/wasm/_deps/*-src
+            build/wasm/_deps/*-subbuild
+          key: ${{ steps.deps.outputs.key }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Install Emscripten
+        run: |
+          git init --quiet "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          git fetch --quiet --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK_COMMIT"
+          git checkout --quiet FETCH_HEAD
+          ./emsdk install "$EMSCRIPTEN_VERSION"
+          ./emsdk activate "$EMSCRIPTEN_VERSION"
+          . ./emsdk_env.sh
+          # What the preset reads.
+          echo "EMSDK=${EMSDK:?}" >> "$GITHUB_ENV"
+          echo "EMSDK_NODE=${EMSDK_NODE:?}" >> "$GITHUB_ENV"
+          emcc --version
+          "$EMSDK_NODE" --version
+      - name: Build the hydroid-rc of this machine, whose .hrt files WebAssembly is to read
+        run: |
+          cmake --preset release -DHYDROID_RES_BUILD_TESTS=OFF
+          cmake --build --preset release --parallel --target hydroid-rc
+          file build/release/bin/hydroid-rc | grep 'ELF 64-bit'
+      - name: Configure
+        run: cmake --preset wasm -DHYDROID_RES_HOST_RC="$PWD/build/release/bin/hydroid-rc"
+      - name: Build
+        run: cmake --build --preset wasm --parallel
+      - name: Check that the tests are WebAssembly, and read the files of that hydroid-rc
+        run: |
+          file build/wasm/bin/hydroid-res-tests.wasm | grep WebAssembly
+          ctest --preset wasm -N -R '^Hrt\.MadeByHydroidRcAloneIsTheSame$' | tee tests.txt
+          grep -qx 'Total Tests: 1' tests.txt
+      - name: Test
+        run: ctest --preset wasm --parallel "$(nproc)"
+      - name: Build and run a web project, whose .hrt files are in the file system of a browser
+        run: |
+          # The tests above open those of the machine (-sNODERAWFS), which no browser does.
+          # The spaces in the names are for --preload-file, which SHELL: splits at them.
+          build/release/bin/hydroid-rc compile framework/res -o "build/the framework.hrt" android
+          "$EMSDK/upstream/emscripten/emcmake" cmake -S tests/consumer-web -B "build/consumer web" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DHYDROID_RC="$PWD/build/release/bin/hydroid-rc" \
+            -DFRAMEWORK_HRT="$PWD/build/the framework.hrt" \
+            -DFETCHCONTENT_SOURCE_DIR_PUGIXML="$PWD/build/wasm/_deps/pugixml-src" \
+            -DFETCHCONTENT_SOURCE_DIR_EXPAT="$PWD/build/wasm/_deps/expat-src"
+          cmake --build "build/consumer web" --parallel
+          file "build/consumer web/app.wasm" | grep WebAssembly
+          ctest --test-dir "build/consumer web" --output-on-failure --no-tests=error
 
   locale-tables:
     name: locale tables

@@ -85,14 +85,22 @@ target_compile_definitions(hydroid-res-tests PRIVATE
 if(HYDROID_RES_REQUIRE_LOCALE_TESTS)
   target_compile_definitions(hydroid-res-tests PRIVATE HYDROID_REQUIRE_LOCALE_TESTS)
 endif()
+# A build for WebAssembly makes no hydroid-rc. With one of this machine, which has 64 bits, the test
+# below checks that the 32 bits of WebAssembly read its .hrt files, and make the same.
+set(HYDROID_RES_HOST_RC "" CACHE FILEPATH
+  "A hydroid-rc that runs here, for the tests of a build that makes none")
 if(TARGET hydroid-rc)
   # For Hrt.MadeByHydroidRcAloneIsTheSame, which runs it.
   add_dependencies(hydroid-res-tests hydroid-rc)
   target_compile_definitions(hydroid-res-tests PRIVATE HYDROID_RC="$<TARGET_FILE:hydroid-rc>")
+elseif(HYDROID_RES_HOST_RC)
+  target_compile_definitions(hydroid-res-tests PRIVATE HYDROID_RC="${HYDROID_RES_HOST_RC}")
 endif()
 hydroid_set_warnings(hydroid-res-tests)
 
-gtest_discover_tests(hydroid-res-tests DISCOVERY_MODE PRE_TEST)
+# Node takes its time to compile the tests for WebAssembly, before it lists them.
+set(discovery DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
+gtest_discover_tests(hydroid-res-tests ${discovery})
 
 # The C API from a C program, which hydroid_res.h must compile in as C99 (#203).
 add_executable(hydroid-res-capi-c-test CApiCTest.c)
@@ -113,7 +121,7 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
   target_compile_definitions(hydroid-res-alloc-tests PRIVATE
     "HYDROID_SHARED_LIBRARY=$<STREQUAL:$<TARGET_PROPERTY:hydroid-res,TYPE>,SHARED_LIBRARY>")
   hydroid_set_warnings(hydroid-res-alloc-tests)
-  gtest_discover_tests(hydroid-res-alloc-tests DISCOVERY_MODE PRE_TEST)
+  gtest_discover_tests(hydroid-res-alloc-tests ${discovery})
 endif()
 
 # pugixml and expat are implementation details of hydroid::res, so its consumers must not see
@@ -144,25 +152,29 @@ set(nested
   "-DCACHE=${CMAKE_CURRENT_BINARY_DIR}/nested-cache.cmake")
 
 # A project that has a pugixml and an expat of its own before it adds hydroid-res keeps them as they
-# are, with their own names, and hydroid-res links those (#434, #442).
-add_test(NAME CMake.ParentKeepsItsLibraries
-  COMMAND ${CMAKE_COMMAND} ${nested}
-    "-DSOURCE=${PROJECT_SOURCE_DIR}"
-    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParent.cmake)
-# One that installs hydroid-res has the licenses of both (#439), and the package of a shared one
-# needs none of pugixml and expat (#440).
-add_test(NAME Install.FromAParent
-  COMMAND ${CMAKE_COMMAND} ${nested}
-    "-DSOURCE=${PROJECT_SOURCE_DIR}"
-    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent-install"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParentInstall.cmake)
-# A library to be installed links where that of the packages does, without an option (#438).
-add_test(NAME CMake.InstalledLibraryIsAsInThePackages
-  COMMAND ${CMAKE_COMMAND} ${nested}
-    "-DSOURCE=${PROJECT_SOURCE_DIR}"
-    "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/defaults"
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckDefaults.cmake)
+# are, with their own names, and hydroid-res links those (#434, #442). These three are left out where
+# the build is for another machine, as for WebAssembly: Nested.cmake hands on no toolchain file, and
+# what they check is the same there.
+if(NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME CMake.ParentKeepsItsLibraries
+    COMMAND ${CMAKE_COMMAND} ${nested}
+      "-DSOURCE=${PROJECT_SOURCE_DIR}"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParent.cmake)
+  # One that installs hydroid-res has the licenses of both (#439), and the package of a shared one
+  # needs none of pugixml and expat (#440).
+  add_test(NAME Install.FromAParent
+    COMMAND ${CMAKE_COMMAND} ${nested}
+      "-DSOURCE=${PROJECT_SOURCE_DIR}"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/parent-install"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckParentInstall.cmake)
+  # A library to be installed links where that of the packages does, without an option (#438).
+  add_test(NAME CMake.InstalledLibraryIsAsInThePackages
+    COMMAND ${CMAKE_COMMAND} ${nested}
+      "-DSOURCE=${PROJECT_SOURCE_DIR}"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/defaults"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckDefaults.cmake)
+endif()
 
 # BUILD_SHARED_LIBS as hydroid-res was asked for it before the dependencies, so one that
 # Dependencies.cmake failed to restore after pugixml shows up here (#12).
@@ -456,11 +468,13 @@ foreach(ndk IN LISTS HYDROID_RES_ANDROID_NDK ndk_candidates)
     break()
   endif()
 endforeach()
+# Python by its path in the tests: as the target Python3::Interpreter, a build for WebAssembly would
+# run it in Node.
 find_package(Python3 COMPONENTS Interpreter)
 if(ndk_configuration_h AND Python3_Interpreter_FOUND)
   message(STATUS "AConfiguration.MatchesNdk: ${ndk_configuration_h}")
   add_test(NAME AConfiguration.MatchesNdk
-    COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/check_aconfiguration.py
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check_aconfiguration.py
       ${ndk_configuration_h} ${PROJECT_SOURCE_DIR}/include/hydroid/res/Config.h
       ${PROJECT_SOURCE_DIR}/src/core/Config.cpp)
 elseif(HYDROID_RES_REQUIRE_NDK_TESTS)
@@ -480,5 +494,5 @@ add_test(NAME CMake.SwiftPackageVersion
 # is run before the tag. This runs it on files made up here.
 if(Python3_Interpreter_FOUND)
   add_test(NAME Package.ReleaseIsChecked
-    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/check_release_test.py)
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_release_test.py)
 endif()

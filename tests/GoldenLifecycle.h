@@ -11,8 +11,11 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -86,11 +89,29 @@ inline std::string firstLocale(const Config& c) {
   return toString(locale);
 }
 
-// Replays every lifecycle of `dir` on a Resources of `table`, and checks the strings of
-// `package`. `localeConfig` is the app's, which ContextImpl.setResources gives the Resources it has
-// made if it has more than one locale then: after the first step has chosen without it.
-inline void expectLifecyclesMatch(const char* dir, const ResourceTable& table,
-                                  const std::string& package, const LocaleConfig* localeConfig) {
+// What a lifecycle is replayed on: a Resources of an app, as made before the first step.
+class LifecycleApp {
+ public:
+  LifecycleApp() = default;
+  virtual ~LifecycleApp() = default;
+  LifecycleApp(const LifecycleApp&) = delete;
+  LifecycleApp& operator=(const LifecycleApp&) = delete;
+
+  // `languages` are those of `device.locales`, as the user's list has them.
+  virtual void setConfiguration(const GoldenDevice& device,
+                                const std::vector<std::string>& languages) = 0;
+  // Gives it the app's LocaleConfig.
+  virtual void setLocaleConfig() = 0;
+  virtual Config configuration() const = 0;
+  // The value picked of @string/name, "none" if there is none.
+  virtual std::string text(const std::string& name) const = 0;
+};
+
+// Replays every lifecycle of `dir`, each on what `open` makes, and checks the strings of the app,
+// `names`. ContextImpl.setResources gives the app's LocaleConfig to the Resources it has made if
+// that has more than one locale then: after the first step has chosen without it.
+inline void expectLifecyclesMatch(const char* dir, const std::set<std::string>& names,
+                                  const std::function<std::unique_ptr<LifecycleApp>()>& open) {
   size_t lifecycles = 0;
   for (const auto& file : std::filesystem::directory_iterator(dir)) {
     if (file.path().extension() != ".json") continue;
@@ -98,43 +119,82 @@ inline void expectLifecyclesMatch(const char* dir, const ResourceTable& table,
     std::ifstream in(file.path());
     const nlohmann::json golden = nlohmann::json::parse(in);
     SCOPED_TRACE(golden.at("name").get<std::string>());
-    Resources resources(table);
+    const std::unique_ptr<LifecycleApp> app = open();
     bool first = true;
     for (const nlohmann::json& step : golden.at("steps")) {
       SCOPED_TRACE(step.at("step").get<std::string>());
-      const GoldenDevice device = goldenDevice(step.at("condition"));
-      resources.setConfiguration(device.config, device.locales);
-      if (first && golden.at("localeConfig").get<bool>()) {
-        ASSERT_NE(localeConfig, nullptr) << "the app has no LocaleConfig";
-        resources.setLocaleConfig(*localeConfig);
-      }
+      const nlohmann::json& condition = step.at("condition");
+      std::vector<std::string> languages;
+      std::istringstream requested(condition.at("requestedLocales").get<std::string>());
+      for (std::string tag; std::getline(requested, tag, ',');) languages.push_back(tag);
+      app->setConfiguration(goldenDevice(condition), languages);
+      if (first && golden.at("localeConfig").get<bool>()) app->setLocaleConfig();
       first = false;
 
-      const std::string locales =
-          step.at("condition").at("configuration").at("locales").get<std::string>();
+      const std::string locales = condition.at("configuration").at("locales").get<std::string>();
       const std::optional<Config> chosen = parseLanguageTag(locales.substr(0, locales.find(',')));
       ASSERT_TRUE(chosen) << locales;
-      EXPECT_EQ(firstLocale(resources.configuration()), firstLocale(*chosen)) << locales;
+      EXPECT_EQ(firstLocale(app->configuration()), firstLocale(*chosen)) << locales;
       // Every string of the res/ hydroid reads is one the app has: aapt2 link drops one that has
       // no value without qualifiers, which hydroid keeps (ResourceTable.h).
-      size_t strings = 0;
-      for (const TypeTable& type : table.package(package)->types) {
-        if (type.type != ResType::String) continue;
-        for (const Entry& entry : type.entries) {
-          strings++;
-          EXPECT_TRUE(step.at("values").contains("string/" + entry.name)) << entry.name;
-        }
+      for (const std::string& name : names) {
+        EXPECT_TRUE(step.at("values").contains("string/" + name)) << name;
       }
-      EXPECT_EQ(strings, step.at("values").size());
+      EXPECT_EQ(names.size(), step.at("values").size());
       for (const auto& [key, v] : step.at("values").items()) {
         const std::string name = key.substr(key.find('/') + 1);
         const std::string want =
             v.at("string").is_null() ? "none" : v.at("string").get<std::string>();
-        EXPECT_EQ(pickedText(table, resources, package, name), want) << key << " of " << locales;
+        EXPECT_EQ(app->text(name), want) << key << " of " << locales;
       }
     }
   }
   EXPECT_GT(lifecycles, 0u) << "no golden JSON in " << dir;
+}
+
+// The names of the strings of `package`.
+inline std::set<std::string> stringNames(const Package& package) {
+  std::set<std::string> names;
+  for (const TypeTable& type : package.types) {
+    if (type.type != ResType::String) continue;
+    for (const Entry& entry : type.entries) names.insert(std::string(entry.name.view()));
+  }
+  return names;
+}
+
+// One on a Resources of the C++ API.
+class CppLifecycleApp : public LifecycleApp {
+ public:
+  // Of the package `package` of `table`, whose LocaleConfig is `localeConfig`, or nullptr for none.
+  // All outlive this.
+  CppLifecycleApp(const ResourceTable& table, const std::string& package,
+                  const LocaleConfig* localeConfig)
+      : table_(table), package_(package), localeConfig_(localeConfig), resources_(table) {}
+  void setConfiguration(const GoldenDevice& device, const std::vector<std::string>&) override {
+    resources_.setConfiguration(device.config, device.locales);
+  }
+  void setLocaleConfig() override {
+    ASSERT_NE(localeConfig_, nullptr) << "the app has no LocaleConfig";
+    resources_.setLocaleConfig(*localeConfig_);
+  }
+  Config configuration() const override { return resources_.configuration(); }
+  std::string text(const std::string& name) const override {
+    return pickedText(table_, resources_, package_, name);
+  }
+
+ private:
+  const ResourceTable& table_;
+  const std::string& package_;
+  const LocaleConfig* localeConfig_;
+  Resources resources_;
+};
+
+// The lifecycles of `dir` on that.
+inline void expectLifecyclesMatch(const char* dir, const ResourceTable& table,
+                                  const std::string& package, const LocaleConfig* localeConfig) {
+  expectLifecyclesMatch(dir, stringNames(*table.package(package)), [&] {
+    return std::make_unique<CppLifecycleApp>(table, package, localeConfig);
+  });
 }
 
 }  // namespace hydroid::res::test
