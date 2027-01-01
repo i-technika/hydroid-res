@@ -874,7 +874,9 @@ attribute of another package has the package in its name, `MyView_android_text`.
 - A `.`, a `-` and any other character that an identifier of Swift, C++ or C# cannot have is `_`, in
   all three: `Theme.App` is `R.style.Theme_App`, and a file `raw/a (1).txt` is `a__1_`. Letters past
   ASCII stay, but for the few that C# does not take, as the `·` of `col·leccio`, and those past
-  U+FFFF. A name that starts with what an identifier cannot start with has a `_` before it: a file
+  U+FFFF. They stay as they are written: a name that is not in NFC, as Hangul in its parts, is not
+  the one that a keyboard types, though it looks the same, and GCC warns of it (`-Wnormalized`). A
+  name that starts with what an identifier cannot start with has a `_` before it: a file
   `raw/1st.txt`, which aapt2 takes too, is `_1st`.
 - A keyword is `` `default` `` in Swift, where `self`, `Self`, `Type`, `Protocol`, `init` and `_` are
   `self_` and so on, `default_` in C++ and `@default` in C#. The type `bool` is one in C++ too:
