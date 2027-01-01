@@ -15,7 +15,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
 | `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `dump`, `pick` and `xmltree` print either |
-| `tests/` | GoogleTest unit and golden tests, and `consumer/`, `csharp/` and `swift/`, projects that use a package |
+| `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/` and `swift/`, projects that use a package; and `consumer-web/`, one for the web ([In a web project](#in-a-web-project)) |
 | `scripts/package/` | Makes the packages of a release |
 | `golden/` | Android test app + instrumentation test that dumps Android's answers |
 | `golden/data/` | The dumped golden JSON the C++ tests compare against |
@@ -92,6 +92,9 @@ some compiler releases stops every test with "unexpected memory mapping"; CI fir
 `sudo sysctl vm.mmap_rnd_bits=28`, which does for a local run too. Neither preset is offered on
 Windows, where MSVC would ignore their flags.
 
+The `wasm` preset builds the library and its tests for WebAssembly with Emscripten, and `ctest` runs
+them in Node ([WebAssembly](#webassembly)).
+
 With an Android NDK and Python at hand, `ctest` also runs `AConfiguration.MatchesNdk`, which
 checks the values of `Config.h` against the NDK's `android/configuration.h`. It finds the NDK in
 `HYDROID_RES_ANDROID_NDK`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT` or the SDK's `ndk/`, and
@@ -104,6 +107,113 @@ clang-format==23.1.5`); CI fails on any other formatting. To reformat:
 ```sh
 git ls-files -z -- '*.h' '*.cpp' | xargs -0 clang-format -i
 ```
+
+### WebAssembly
+
+The library builds for WebAssembly, whose pointers have 32 bits, and reads there the `.hrt` files
+that a 64-bit `hydroid-rc` makes. No package of a release is for it: add the source to the project.
+CI builds it in its full scope with Emscripten 7.0.5. With an
+[emsdk](https://emscripten.org/docs/getting_started/downloads.html) of that version, on Linux:
+
+```sh
+. <emsdk>/emsdk_env.sh
+cmake --preset release && cmake --build --preset release --target hydroid-rc
+cmake --preset wasm -DHYDROID_RES_HOST_RC="$PWD/build/release/bin/hydroid-rc"
+cmake --build --preset wasm
+ctest --preset wasm --parallel 4
+```
+
+`HYDROID_RES_HOST_RC` is for `Hrt.MadeByHydroidRcAloneIsTheSame`, which compiles the framework, a
+library and an app with that `hydroid-rc`, opens the files, and compares them byte by byte with what
+WebAssembly makes of the folders. Without it the test is left out. What the preset sets, and why:
+
+- **`-fwasm-exceptions`**, for all that is compiled and linked. The library throws and catches
+  exceptions inside, as for a damaged file, and Emscripten catches none unless it is told to: the
+  program would end. An app that uses the library needs this too, or `-fexceptions`, which is slower,
+  in all of its code and in the library.
+- **No `-pthread`.** Threads need a `SharedArrayBuffer`, which a browser gives only to a page served
+  with the headers of cross-origin isolation. The mutex of `Resources` is then nothing to wait for.
+- **`-sNODERAWFS`**, for the tests alone: the files are those of the machine, as the tests read
+  `golden/` and `framework/`. It works only in Node. In a browser files are in Emscripten's own file
+  system, in memory.
+- **`-sALLOW_MEMORY_GROWTH`**, as the 16 MB that a program starts with do not hold the framework.
+- **No `-sSTACK_SIZE`.** The 64 KB that Emscripten gives a program are enough for all the tests.
+- **`-O2` with `assert`** (`CMAKE_BUILD_TYPE` is `Debug`): the optimizer for the time that the
+  framework takes to read, and the asserts of the library that the tests lean on. `-sASSERTIONS` and
+  `-sSTACK_OVERFLOW_CHECK=2` stop a test that runs out of stack, `--profiling-funcs` names the
+  functions where it stops, and `-sEXIT_RUNTIME` ends the program as elsewhere.
+
+`hydroid-rc` and the installation are not built, nor tested there. The tests of several threads are
+skipped, and so are those of a locale with a decimal comma, which Emscripten has none of. Those of an
+`assert` that ends the program, which need a second process, of a pipe in `res/`, which Emscripten
+makes a file, and of a file that opens but cannot be read, for which Linux has `/proc/self/mem`, are
+left out.
+
+WebAssembly maps no file into memory: `addHrt` gets a copy of it there. A file in Emscripten's file
+system is thus in memory twice, until the app deletes it from there, which it may do as soon as
+`addHrt` returns. The files of `--preload-file` are one block, so all of them have to be deleted.
+
+#### In a web project
+
+A web project makes its `.hrt` files with the `hydroid-rc` of the machine that builds it, from the
+package of a release for that machine ([Using a package](#using-a-package)), not with
+`hydroid::rc`: Emscripten would make that WebAssembly too, which does not see the project's `res/`.
+`framework.hrt` is in `hydroid-res-<version>-framework.zip`. Both are of the version of the source.
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(app LANGUAGES C CXX)
+
+# Before hydroid-res is added, as it is to be compiled with this too.
+add_compile_options(-fwasm-exceptions)
+add_link_options(-fwasm-exceptions)
+
+include(FetchContent)
+FetchContent_Declare(hydroid-res
+  GIT_REPOSITORY https://github.com/i-technika/hydroid-res.git
+  GIT_TAG v1.2.0)
+FetchContent_MakeAvailable(hydroid-res)
+
+set(HYDROID_RC "" CACHE FILEPATH "The hydroid-rc of this machine")
+set(FRAMEWORK_HRT "" CACHE FILEPATH "The framework.hrt of the same version")
+
+file(GLOB_RECURSE res CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/*)
+file(CONFIGURE OUTPUT res.txt CONTENT "${res}")
+add_custom_command(OUTPUT app.hrt
+  COMMAND ${HYDROID_RC} compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt
+    --framework ${FRAMEWORK_HRT} com.example
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt ${HYDROID_RC} ${FRAMEWORK_HRT}
+  VERBATIM)
+add_custom_target(app-hrt DEPENDS app.hrt)
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE hydroid::res)
+target_link_options(app PRIVATE -sALLOW_MEMORY_GROWTH
+  "SHELL:--preload-file \"${FRAMEWORK_HRT}@/framework.hrt\""
+  "SHELL:--preload-file \"${CMAKE_CURRENT_BINARY_DIR}/app.hrt@/app.hrt\"")
+set_target_properties(app PROPERTIES
+  LINK_DEPENDS "${FRAMEWORK_HRT};${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
+add_dependencies(app app-hrt)
+```
+
+```sh
+emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release \
+  -DHYDROID_RC=<package>/bin/hydroid-rc -DFRAMEWORK_HRT=<folder>/framework.hrt
+cmake --build build
+```
+
+This makes `app.js`, `app.wasm` and `app.data`, which has the two `.hrt` files. The app opens them
+by the paths after the `@`:
+
+```cpp
+hydroid::res::ResourceTable table;
+if (table.addHrt("/framework.hrt") && table.addHrt("/app.hrt")) {
+  std::remove("/framework.hrt");  // The table has a copy.
+  std::remove("/app.hrt");
+}
+```
+
+`tests/consumer-web/` is such a project, which CI builds and runs in Node.
 
 ## Using a package
 
