@@ -211,6 +211,8 @@ From 1.0, and until 2.0:
     1.03 or more scales sp by the curve of Android 14 and later, and so do `getDimension` and the
     like with it: 30sp at 2.0 is 38dp, and was 60dp. Metrics that a program fills in itself scale
     every size alike, by `scaledDensity`, as they did ([Themes and views](#themes-and-views)).
+    So do the C functions of 1.0, as `hydroid_res_display_metrics` has no font scale; those of 1.2
+    whose names end in `_scaled` take one.
   - What Android itself changes. The answers are those of the release that hydroid-res follows
     (`kEmulatedSdkVersion` and `kEmulatedMinorVersion`), its rules and its tables of languages and
     plurals included, and a minor release may follow a later one: 1.0 follows Android 37.0, and 1.1
@@ -648,8 +650,13 @@ for (size_t i = 0; icons && i < icons->size(); i++) {
 The C API has the same, from `hydroid_res_theme_create` and
 `hydroid_res_resources_obtain_typed_array` on. A dimension or a fraction that is read by itself is
 turned into pixels by `hydroid_res_complex_to_dimension` and the like, as by those of `Complex.h`,
-and `hydroid_res_table_name` has the name of an id. Where a C function can run out of memory it
-returns -1, which C takes for true, so compare with `== 1`; `hydroid_res.h` has the few that differ.
+and `hydroid_res_table_name` has the name of an id. For sp by the curve of Android 14 and later, use
+the functions that end in `_scaled`, as `hydroid_res_typed_array_dimension_pixel_size_scaled`. They
+take a `hydroid_res_scaled_metrics`, which has the font scale of the user; the others scale every
+size by `scaled_density`. `hydroid_res_apply_dimension_scaled` and
+`hydroid_res_derive_dimension_scaled` turn a number of any unit into pixels, and back. Where a C
+function can run out of memory it returns -1, which C takes for true, so compare with `== 1`;
+`hydroid_res.h` has the few that differ.
 
 ## XML files
 

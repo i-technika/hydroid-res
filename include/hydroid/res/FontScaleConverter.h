@@ -22,7 +22,10 @@ class FontScaleConverter {
   //
   // This is what an app gets for the first scale its process is given. Android keeps each converter
   // it makes, for all scales that are the same to two decimals, and makes later ones of those next
-  // to them, so what an app that has been through several scales gets may differ a little.
+  // to them, so what an app that has been through several scales gets may differ: by some
+  // tenths of a dp from 1.04 to 2, by up to 1% below 1.04, and by much above 2, where a scale after
+  // a higher one is no longer above the last table: at 2.2, 200sp is 440dp here, and 320dp there
+  // after 2.5.
   HYDROID_RES_API static std::optional<FontScaleConverter> forScale(float fontScale);
 
   // A size in sp in dp, and back. A negative one is that of its absolute value, negated.
