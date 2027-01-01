@@ -34,7 +34,7 @@
 		};
 		A00000000000000000000002 /* hydroid-res */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../..;
+			relativePath = "../hydroid-res";
 		};
 		A00000000000000000000003 /* Kit */ = {
 			isa = XCLocalSwiftPackageReference;

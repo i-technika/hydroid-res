@@ -11,13 +11,15 @@ set -euo pipefail
 files=$(cd "$1" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$root/build/xcode
+# The package and the app beside it, as Xcode gives the plugin to no project that is in the folder of
+# the package, and says nothing of it.
 package=$work/hydroid-res
-project=$package/tests/xcode
+project=$work/app
 
 rm -rf "$work"
-mkdir -p "$package/tests" "$work/a folder"
+mkdir -p "$package" "$work/a folder"
 cp -R "$root/Plugins" "$package"
-cp -R "$root/tests/xcode" "$package/tests"
+cp -R "$root/tests/xcode" "$project"
 cp "$files/CHydroidRes.xcframework.zip" "$files/hydroid-rc.artifactbundle.zip" "$package"
 python3 - "$root/Package.swift" "$package/Package.swift" <<'PYTHON'
 import re, sys

@@ -7,7 +7,7 @@ let package = Package(
   name: "Kit",
   platforms: [.iOS(.v13), .macCatalyst("13.1"), .watchOS("9.0")],
   products: [.library(name: "Kit", targets: ["Kit"])],
-  dependencies: [.package(path: "../../..")],
+  dependencies: [.package(path: "../../hydroid-res")],
   targets: [
     .target(
       name: "Kit",

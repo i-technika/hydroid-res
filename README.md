@@ -482,6 +482,8 @@ withExtension: nil)` finds, and in a package `Bundle.module`:
   the two apps.
 - `xcodebuild` on a machine where nobody can say that the plugin is to be trusted, as in CI, needs
   `-skipPackagePluginValidation`.
+- A `res/` folder of very many files does not build in a target of an Xcode project ("Argument list
+  too long"), as Xcode gives the command the path of each: 3,000 do, and 12,000 do not.
 - In the targets of an Xcode project no path or option can have `$`, `` ` ``, `"` or `\` in it.
 - Xcode downloads the plugin's file, of 7.7 MB, with the package, also for an app that does not
   use the plugin. Nothing of it gets into that app.
