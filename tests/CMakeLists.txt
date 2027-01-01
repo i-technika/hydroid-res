@@ -66,6 +66,7 @@ target_compile_definitions(hydroid-res-tests PRIVATE
   HYDROID_GOLDEN_TREES_GRADLE="${PROJECT_SOURCE_DIR}/golden/trees/build.gradle.kts"
   HYDROID_LIBRARIES_RES_DIRS="${android_libraries}"
   HYDROID_LIBRARIES_APP_RES_DIR="${PROJECT_SOURCE_DIR}/golden/libraries/src/main/res"
+  HYDROID_LIBRARIES_DIR="${PROJECT_SOURCE_DIR}/golden/libraries/data"
   HYDROID_LIBRARIES_GRADLE="${PROJECT_SOURCE_DIR}/golden/libraries/build.gradle.kts"
   HYDROID_LIBRARIES_TABLE="${PROJECT_SOURCE_DIR}/golden/libraries/table.tsv"
   HYDROID_LOCALE_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/gen_locale_data.py"

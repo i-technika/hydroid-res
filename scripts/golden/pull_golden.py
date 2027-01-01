@@ -6,9 +6,10 @@ Usage: python scripts/golden/pull_golden.py [--serial SERIAL] [--skip-run] [--ap
 Needs adb on PATH (or ANDROID_HOME set) and a debuggable build of the golden app.
 --app localeconfig dumps the app with a LocaleConfig into golden/localeconfig/data/ (#249),
 --app nolocale the app with no locales but the pseudo-locales into golden/nolocale/data/ (#252), and
---app trees the app of colors, fonts and plurals into golden/trees/data/ (#100).
+--app trees the app of colors, fonts and plurals into golden/trees/data/ (#100), and --app libraries
+the app of AppCompat and Material Components into golden/libraries/data/ (#470).
 localeconfig needs an emulator whose AVD has hw.keyboard=no, which is checked first (#289). All
-four first wait for the device to have an mcc and mnc, which it has not just after it boots (#322).
+five first wait for the device to have an mcc and mnc, which it has not just after it boots (#322).
 """
 
 import argparse
@@ -32,6 +33,8 @@ APPS = {
                  {"golden": GOLDEN_PROJECT / "nolocale" / "data"}),
     "trees": ("trees", "com.itechnika.hydroid.golden.trees",
               {"golden": GOLDEN_PROJECT / "trees" / "data"}),
+    "libraries": ("libraries", "com.itechnika.hydroid.golden.libraries",
+                  {"golden": GOLDEN_PROJECT / "libraries" / "data"}),
 }
 # How long to wait for the mcc and mnc; an emulator has them some seconds after sys.boot_completed.
 MCC_TIMEOUT_SECONDS = 60
@@ -157,7 +160,7 @@ def main() -> None:
             subprocess.run(adb + ["shell", "cmd", "locale", "set-app-locales", package, "--locales", "''"],
                            check=True)
         result = subprocess.run(
-            # StyleDumpTest and TreeDumpTest call what is hidden from apps.
+            # The StyleDumpTests and TreeDumpTest call what is hidden from apps.
             adb + ["shell", "am", "instrument", "-w", "--no-hidden-api-checks",
                    f"{package}.test/androidx.test.runner.AndroidJUnitRunner"],
             check=True, capture_output=True, text=True)
@@ -169,7 +172,7 @@ def main() -> None:
         pull(adb, package, folder, out_dir)
     if args.app == "app":
         pull_overlaid(adb, folders["golden-styles"])
-    elif args.app == "trees":
+    elif args.app in ("trees", "libraries"):
         pull_overlaid(adb, *folders.values())
 
 

@@ -420,7 +420,8 @@ struct LoadOptions {
   // its own. So do two <attr>s with different formats, in one folder or two, where one of them is
   // in a <declare-styleable>, or both are. The errors of reading the folders then come before all
   // others, and name the file with the folder as it is given here.
-  std::vector<std::filesystem::path> libraries;
+  // With an initializer, so that LoadOptions{flags} gives no warning of a field left out.
+  std::vector<std::filesystem::path> libraries = {};
 };
 
 // Reads `text`, what aapt2 takes after --feature-flags, "a.b:ro=true,c.d=false", into `flags`, over

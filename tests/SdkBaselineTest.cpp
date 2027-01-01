@@ -76,9 +76,11 @@ TEST(SdkBaseline, GoldenDumpRanOnEmulatedLevel) {
     EXPECT_GT(steps, 0) << "no golden JSON in " << dir;
   }
 
-  // And every condition in the files of the app of styles (#99), and of that of colors, fonts and
-  // plurals (#100).
-  for (const char* dir : {HYDROID_GOLDEN_STYLES_DIR, HYDROID_GOLDEN_TREES_DIR}) {
+  // And every condition in the files of the app of styles (#99), of that of colors, fonts and
+  // plurals
+  // (#100), and of that of AppCompat and Material Components (#470).
+  for (const char* dir :
+       {HYDROID_GOLDEN_STYLES_DIR, HYDROID_GOLDEN_TREES_DIR, HYDROID_LIBRARIES_DIR}) {
     int files = 0;
     for (const auto& file : std::filesystem::directory_iterator(dir)) {
       if (file.path().extension() != ".json") continue;
