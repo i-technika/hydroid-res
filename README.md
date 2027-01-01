@@ -375,7 +375,7 @@ code. To make an app for iOS from nothing:
    `CHydroidRes` to the app.
 3. In the app's target, Build Phases > Run Build Tool Plug-ins, add `HydroidResPlugin`. Xcode asks
    once whether to trust it.
-4. Beside the `.xcodeproj`, not in the folder of the app's sources, make `hydroid-res.json`, with the
+4. Beside the `.xcodeproj` make `hydroid-res.json`, with the
    name of the package, which Android calls the `applicationId`:
 
    ```json
@@ -455,7 +455,7 @@ resources. It has these, and any other is an error:
 | --- | --- |
 | `package` | The name of the package. It has to be there |
 | `res` | The `res/` folder, `res` without this |
-| `framework` | `true` compiles with the framework of this version of hydroid-res, which `@android:` and `?android:` need, and puts that into the app as well, so that the two are always of one version: 6.7 MB. It is `false` without this |
+| `framework` | `true` compiles with the framework of this version of hydroid-res, which `@android:` and `?android:` need, and puts that into the app as well, so that the two are always of one version. That is 22 MB, and some 7 MB of a download. It is `false` without this |
 | `arguments` | More options of `hydroid-rc compile`, as `["--min-sdk", "24", "--r-namespace", "app"]`, but for those that the plugin gives: `-o`, `--files`, `--framework` and the files of constants |
 
 Each path in it, in `arguments` that after `-I` and `--library` too, is from the folder that
@@ -467,11 +467,13 @@ nil)` finds, and in a package `Bundle.module`:
 | In the folder | What |
 | --- | --- |
 | `app.hrt` | The resources |
-| `files/` | The images, fonts and raw files of `res/`, in folders as they are there. The value of such a resource, as `res/drawable-xhdpi/icon.png`, is its path in `files/` |
+| `files/` | The images, fonts and raw files of `res/`, in folders named as in an APK. The value of such a resource, as `res/raw/note.txt`, is its path in `files/` |
 | `framework.hrt`, `NOTICE` | The framework, with `"framework": true`. Load it before `app.hrt`. The images that the framework names are not there: take `files/` of `hydroid-res-<version>-framework.zip` where the app opens them |
 
 - The target needs a Copy Bundle Resources phase, if an empty one, as every app of Xcode has. Without
   it the folder is left out, and nothing says so.
+- Do not put `res/` into the folder of the app's sources. Xcode 16 and later copy every file there
+  into the app as it is, and stop where two have one name, as the `strings.xml` of two languages.
 - A Swift package that uses the plugin needs `// swift-tools-version:5.7` or later, and names
   `hydroid-res.json` and `res` in the target's `exclude`.
 - An app and the watch app in it may each use the plugin. They cannot share a target of a package
@@ -480,7 +482,7 @@ nil)` finds, and in a package `Bundle.module`:
 - `xcodebuild` on a machine where nobody can say that the plugin is to be trusted, as in CI, needs
   `-skipPackagePluginValidation`.
 - In the targets of an Xcode project no path or option can have `$`, `` ` ``, `"` or `\` in it.
-- Xcode downloads the plugin's file, of @@SIZE@@ MB, with the package, also for an app that does not
+- Xcode downloads the plugin's file, of 7.7 MB, with the package, also for an app that does not
   use the plugin. Nothing of it gets into that app.
 
 @@RUNSCRIPT@@

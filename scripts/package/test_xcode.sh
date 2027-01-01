@@ -66,7 +66,7 @@ expect() {
 }
 check() {
   expect "The app" "$(made "$1")" \
-    "./NOTICE ./app.hrt ./files/res/drawable-xhdpi/icon.png ./files/res/raw/note.txt ./framework.hrt "
+    "./NOTICE ./app.hrt ./files/res/drawable-xhdpi-v4/icon.png ./files/res/raw/note.txt ./framework.hrt "
   expect "The watch app" "$(made "$1/Watch/ExampleWatch.app")" "./app.hrt "
   expect "The package" "$(made "$1/Kit_Kit.bundle")" "./app.hrt "
 }
@@ -84,7 +84,7 @@ again || {
   fail "The app does not build with other resources"
 }
 expect "The app" "$(made "$work/derived-test/$app")" \
-  "./NOTICE ./app.hrt ./files/res/drawable-xhdpi/icon.png ./framework.hrt "
+  "./NOTICE ./app.hrt ./files/res/drawable-xhdpi-v4/icon.png ./framework.hrt "
 grep -q Wide "$work/derived-test/$app/hydroid-res/app.hrt" ||
   fail "The app does not have the string of a new folder"
 

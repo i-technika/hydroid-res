@@ -70,7 +70,7 @@ try FileManager.default.removeItem(at: folder.appendingPathComponent("hydroid-re
 
 try refuses("{\"package\": \"com.example\",", "it is not JSON")
 try refuses("", "it is not JSON")
-try refuses("[]", "")
+try refuses("[]", "found an array")
 try refuses("{}", "it has no \"package\"")
 try refuses(#"{"package": ""}"#, "no name of a package")
 try refuses(#"{"package": "--files"}"#, "no name of a package")

@@ -20,7 +20,7 @@ final class ExampleTests: XCTestCase {
 
   func testFindsTheFiles() throws {
     let icon = try XCTUnwrap(resources.file(R.drawable.icon))
-    XCTAssertTrue(icon.path.hasSuffix("/hydroid-res/files/res/drawable-xhdpi/icon.png"), icon.path)
+    XCTAssertTrue(icon.path.hasSuffix("/hydroid-res/files/res/drawable-xhdpi-v4/icon.png"), icon.path)
     XCTAssertNotNil(UIImage(contentsOfFile: icon.path))
     let note = try XCTUnwrap(resources.file(R.raw.note))
     XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), "A raw file, as it is.\n")
