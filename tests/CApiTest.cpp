@@ -702,7 +702,8 @@ TEST(CApi, LoadsAHrtFileThatIsLinkedAgain) {
     const CResources r(c.table);
     hydroid_res_value value;
     const uint32_t title = hydroid_res_table_find(c.table, "com.screen:string/title", nullptr);
-    ASSERT_EQ(hydroid_res_resources_value(r.resources, title, &value, nullptr), 1);
+    ASSERT_EQ(hydroid_res_resources_resolved_value(r.resources, title, 0, &value, nullptr, nullptr),
+              1);
     EXPECT_STREQ(value.string, "two");
   }
   // Its name is taken now.
