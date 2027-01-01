@@ -1,7 +1,10 @@
 #include "hydroid_res.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <locale>
@@ -271,9 +274,8 @@ struct Place {
 };
 
 // The place `units` UTF-16 units into `text`, or the last one before it that is between two
-// characters, or at the end of the text.
-Place placeAt(std::string_view text, uint32_t units) {
-  Place at;
+// characters, or at the end of the text. It counts from `at`, which is not after it.
+Place placeAt(std::string_view text, size_t units, Place at = {}) {
   while (at.utf8 < text.size()) {
     // A character of 4 bytes is past U+FFFF, and so two units.
     const size_t more = static_cast<unsigned char>(text[at.utf8]) >= 0xf0 ? 2 : 1;
@@ -284,6 +286,64 @@ Place placeAt(std::string_view text, uint32_t units) {
     } while (at.utf8 < text.size() && (static_cast<unsigned char>(text[at.utf8]) & 0xc0) == 0x80);
   }
   return at;
+}
+
+// How often a table may have changed, which takes the memory of its texts for others (addTo).
+std::atomic<uint64_t> tableChanges{0};
+
+// What this thread read last of a styled string, so that to read one tag or attribute after another
+// does not count through all the text, or all the tag, for each (#477). Both are known by where
+// they are, which is of the same bytes until a table changes: what is there after one went was put
+// there by adding to another.
+struct LastRead {
+  // The units between two of `places`. A text of no more bytes than that is counted through each
+  // time, and leaves here what is.
+  static constexpr size_t kStride = 256;
+
+  const char* text = nullptr;
+  uint64_t textChanges = 0;
+  size_t length = 0;          // up to its first NUL
+  std::vector<Place> places;  // that of each kStride-th unit, from 0
+
+  const char* tag = nullptr;
+  uint64_t tagChanges = 0;
+  size_t index = 0;  // of an attribute of the tag
+  size_t at = 0;     // where readAttribute reads it from
+};
+thread_local LastRead lastRead;
+
+// Where a tag is from `first` up to and not with `end`, in UTF-16 units, in the text at `string`,
+// whose end is at its first NUL, as that of Android's String is.
+std::pair<Place, Place> placesOf(const char* string, uint32_t first, uint32_t end) {
+  LastRead& last = lastRead;
+  const uint64_t changes = tableChanges.load();
+  if (last.text != string || last.textChanges != changes) {
+    const std::string_view text = string;
+    const auto count = [&] {
+      const Place from = placeAt(text, first);
+      return std::pair(from, end > first ? placeAt(text, end, from) : from);
+    };
+    if (text.size() <= LastRead::kStride) return count();
+    last.text = nullptr;
+    last.places.clear();
+    try {
+      for (Place at; at.utf8 < text.size();
+           at = placeAt(text, last.places.size() * LastRead::kStride, at)) {
+        last.places.push_back(at);
+      }
+    } catch (...) {
+      return count();  // there is no memory for them
+    }
+    last.text = string;
+    last.textChanges = changes;
+    last.length = text.size();
+  }
+  const auto place = [&](uint32_t units) {
+    const size_t before = std::min(units / LastRead::kStride, last.places.size() - 1);
+    return placeAt({string, last.length}, units, last.places[before]);
+  };
+  const Place from = place(first);
+  return {from, end > first ? place(end) : from};
 }
 
 // Reads the attribute of `tag`, a Span::name, that the ';' at `at` starts into `out`, and sets `at`
@@ -536,10 +596,13 @@ int loadFrom(std::string& error, const char* what, const char* from, F&& load) {
   });
 }
 
-// The same into `table`, whose error it is.
+// The same into `table`, whose error it is. Every text of a table is made here, so that LastRead is
+// of none that was before.
 template <typename F>
 int addTo(hydroid_res_table* table, const char* what, const char* from, F&& add) {
-  return loadFrom(table->error, what, from, std::forward<F>(add));
+  const int added = loadFrom(table->error, what, from, std::forward<F>(add));
+  tableChanges++;
+  return added;
 }
 
 // The language tag that parseLanguageTag makes `locale` of, a locale alone.
@@ -692,12 +755,8 @@ int hydroid_res_value_span(const hydroid_res_value* value, size_t index, hydroid
   hydroid_res_span_attribute attribute;
   for (size_t at = tag.find(';'); readAttribute(tag, at, attribute);) out->attribute_count++;
 
-  // As the C string that `string` is, whose end is where Android's String ends.
-  const std::string_view text = value->string;
   // The last unit is in it: a tag with nothing in it at the start of the text has 0xffffffff.
-  const uint32_t end = span->lastChar + 1;
-  const Place from = placeAt(text, span->firstChar);
-  const Place to = end > span->firstChar ? placeAt(text, end) : from;
+  const auto [from, to] = placesOf(value->string, span->firstChar, span->lastChar + 1);
   out->utf16_start = from.utf16;
   out->utf16_end = to.utf16;
   out->utf8_start = from.utf8;
@@ -711,10 +770,17 @@ int hydroid_res_value_span_attribute(const hydroid_res_value* value, size_t span
   const res::Span* of = spanOf(*value, span);
   if (!of) return 0;
   const std::string_view tag = of->name;
+  LastRead& last = lastRead;
+  const uint64_t changes = tableChanges.load();
+  if (last.tag != tag.data() || last.tagChanges != changes || last.index > index) {
+    last.tag = tag.data();
+    last.tagChanges = changes;
+    last.index = 0;
+    last.at = tag.find(';');
+  }
   hydroid_res_span_attribute attribute;
-  size_t at = tag.find(';');
-  for (size_t i = 0; readAttribute(tag, at, attribute); i++) {
-    if (i < index) continue;
+  for (size_t at = last.at; readAttribute(tag, at, attribute); last.index++, last.at = at) {
+    if (last.index < index) continue;
     *out = attribute;
     return 1;
   }
