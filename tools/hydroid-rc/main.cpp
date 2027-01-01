@@ -156,8 +156,11 @@ int usage() {
       "        be there for it to be linked again as it loads (relink): a line for each,\n"
       "        as com.example:string/title, with PUBLIC if it was public as the file was\n"
       "        compiled, and of an <attr> the formats it took. Under that is each <enum>\n"
-      "        or <flag> of it that the file uses, with its value. None of the packages\n"
-      "        has to be there, so no --framework or -I is given\n",
+      "        or <flag> of it that the file uses, with its value, and where it takes a\n"
+      "        text too, each that the file gives it, as a string of JSON. Where such a\n"
+      "        text is the name of an <enum> or <flag> now, the file is not linked again\n"
+      "        either. None of the packages has to be there, so no --framework or -I is\n"
+      "        given\n",
       res::kEmulatedSdkVersion, res::kEmulatedMinorVersion);
   return 2;
 }
@@ -972,9 +975,46 @@ int pick(const Input& input, const std::vector<Device>& devices,
   return 0;
 }
 
+// `text` as a string of JSON, so that it is on one line, whatever reads that: a control character
+// is escaped, as are U+2028 and U+2029, which end a line to some too.
+std::string quoted(std::string_view text) {
+  std::string out = "\"";
+  const auto escape = [&out](unsigned codePoint) {
+    char escaped[16];
+    std::snprintf(escaped, sizeof escaped, "\\u%04x", codePoint);
+    out += escaped;
+  };
+  for (size_t i = 0; i < text.size(); i++) {
+    const auto at = [&](size_t place) {
+      return place < text.size() ? static_cast<unsigned char>(text[place]) : 0u;
+    };
+    const unsigned c = at(i);
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += text[i];
+    } else if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else if (c < 0x20 || c == 0x7f) {
+      escape(c);
+    } else if (c == 0xc2 && at(i + 1) >= 0x80 && at(i + 1) < 0xa0) {  // U+0080 to U+009F
+      escape(at(i + 1));
+      i++;
+    } else if (c == 0xe2 && at(i + 1) == 0x80 && (at(i + 2) == 0xa8 || at(i + 2) == 0xa9)) {
+      escape(at(i + 2) == 0xa8 ? 0x2028 : 0x2029);
+      i += 2;
+    } else {
+      out += text[i];
+    }
+  }
+  return out + '"';
+}
+
 // Prints what the .hrt file `from` names of other packages, as the file itself says it, so that
 // none of them has to be there: in the order of the packages, and of each in that of the types and
-// then of the names. So files that name the same print the same, whatever the ids are.
+// then of the names. So files that name the same print the same, whatever the ids are. With that
+// are the texts that may have become names, as relink() fails for them too.
 int needs(const fs::path& from) {
   std::error_code error;
   if (fs::is_directory(extended(from, res::detail::kLongestFile), error)) {
@@ -986,6 +1026,16 @@ int needs(const fs::path& from) {
   if (!package) {
     std::cerr << "error: " << res::Diagnostic{from, 0, why} << '\n';
     return 1;
+  }
+  // It may name more than this version knows of.
+  why = res::detail::whyNotRelinked(*package);
+  if (!why.empty()) {
+    std::cerr << "error: " << res::Diagnostic{from, 0, why} << '\n';
+    return 1;
+  }
+  std::map<res::ResId, std::set<std::string_view>> texts;
+  for (const res::detail::GivenText& given : res::detail::textsGiven(*package)) {
+    texts[given.attr].insert(given.text);
   }
   const res::detail::ImageHeader& header = res::detail::headerOf(*package);
   for (const res::detail::Dependency& of : header.dependencies) {
@@ -1000,6 +1050,9 @@ int needs(const fs::path& from) {
         const auto value = res::Value::integer(static_cast<int32_t>(symbol.value), symbol.format);
         std::cout << "  " << symbol.name << '='
                   << res::describe(*package, res::ResType::Attr, value) << '\n';
+      }
+      for (const std::string_view text : texts[needed.id]) {
+        std::cout << "  " << quoted(text) << '\n';
       }
     }
   }

@@ -153,12 +153,14 @@ HYDROID_RES_API int hydroid_res_table_add_hrt(hydroid_res_table* table, const ch
 /* Loads the .hrt file at `file` as hydroid_res_table_add_hrt does, also where it was compiled with
  * other packages than those loaded, as one that an app downloads and that was compiled with another
  * version of the app: each resource of them that it names is then found by its name, as with
- * HrtOptions::relink (hydroid/res/ResourceTable.h). Where one is not there, or is an <attr> that
- * takes other formats or has another value for an <enum> or <flag> that the file uses, it fails,
- * the table stays as it was, and hydroid_res_table_error has a line for each of them.
- * `hydroid-rc needs` prints what a file names. Where another package has its id, it gets another
- * one, so its resources are to be found by name (hydroid_res_table_find), and not by the constants
- * that hydroid-rc made with it. New in 1.2. */
+ * HrtOptions::relink (hydroid/res/ResourceTable.h). It fails where one is not there, where an
+ * <attr> takes other formats, or has no more or with another value an <enum> or <flag> that the
+ * file uses, and where a text that the file gives an <attr> is the name of an <enum> or <flag> of
+ * it now. hydroid_res_table_error then has each of these, and the table stays as it was. It fails
+ * too where hydroid_res_table_add_hrt does for another reason, as for a file that is damaged or a
+ * name that is taken. `hydroid-rc needs` prints what a file names, and those texts. Where another
+ * package has its id, it gets another one, so its resources are to be found by name
+ * (hydroid_res_table_find), and not by the constants that hydroid-rc made with it. New in 1.2. */
 HYDROID_RES_API int hydroid_res_table_add_hrt_relinked(hydroid_res_table* table, const char* file);
 
 /* What the last of the hydroid_res_table_add_ functions to be called has to tell. If it failed,

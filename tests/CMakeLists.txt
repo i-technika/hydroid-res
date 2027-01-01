@@ -297,6 +297,7 @@ if(TARGET hydroid-rc)
   add_test(NAME HydroidRc.ListsWhatAFileNeeds
     COMMAND ${CMAKE_COMMAND}
       "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DLATER=${CMAKE_CURRENT_SOURCE_DIR}/needs/later.hrt"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-needs"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcNeeds.cmake)
   # It writes nothing but what it is asked for, also when several run at once, and says what is

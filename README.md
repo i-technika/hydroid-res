@@ -844,7 +844,7 @@ if (!table.addHrt("home.hrt", options, &errors)) {
 
 The package is then what compiling the screen again with that app would make. With the app it was
 compiled with, it loads as without the option. In C it is `hydroid_res_table_add_hrt_relinked`, and
-`hydroid_res_table_error` has a line for each name that is missing.
+`hydroid_res_table_error` has each thing that does not fit, as `errors` does.
 
 - **What must still be there**: every resource of the app and of the framework that the screen
   names, of the same type. An `<attr>` must take the same formats, and an `<enum>` or `<flag>` that
@@ -876,15 +876,20 @@ given to it:
 ```sh
 $ hydroid-rc needs home.hrt
 android:attr/text PUBLIC type=string
-com.example:attr/mode type=enum
+com.example:attr/mode type=string|enum
   compact=1
+  "large"
 com.example:string/title
 ```
 
 Each line is a resource, by the name that `table.find` takes. `PUBLIC` says that it was public as
 the file was compiled; one without it is found too. `type=` has the formats that an `<attr>` took,
-and under it are the enums and flags that the screen uses, with their values. A file whose XML files
-name something in `android`, and that was compiled without it, does not say what: that is a warning.
+and under it are the enums and flags that the screen uses, with their values. A line in quotes is a
+text that the screen gives an `<attr>` that has enums or flags too, written as a string of JSON: the
+app must have no enum or flag of that name, nor, for flags, of every name in a text as `a|b`. Spaces
+around a name do not count. A file whose XML files name something in `android`, and that was compiled
+without it, does not say what: that is a warning. One of a later version that this one cannot link
+again is an error, as there may be more that it names.
 
 ## Resource constants
 
