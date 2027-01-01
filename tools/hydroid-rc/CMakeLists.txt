@@ -1,4 +1,5 @@
-add_executable(hydroid-rc main.cpp Constants.cpp)
+# Xid.cpp is there for Constants.cpp: a shared library keeps what is in it to itself.
+add_executable(hydroid-rc main.cpp Constants.cpp ${PROJECT_SOURCE_DIR}/src/core/Xid.cpp)
 add_executable(hydroid::rc ALIAS hydroid-rc)
 target_link_libraries(hydroid-rc PRIVATE hydroid::res)
 # For core/PackageImage.h, what a .hrt file has that the library tells in no header of its own,

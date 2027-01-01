@@ -1,6 +1,6 @@
 // As main.cpp, in Swift: the constants are the ids that the library finds for the names, and the
-// array of a styleable goes into the C API as it is. The arguments are the .hrt files of framework/
-// and of res/.
+// array of a styleable goes into the C API as it is. The arguments are the .hrt files of
+// framework/, of res/ and of files/.
 
 import Darwin
 
@@ -11,6 +11,8 @@ func check(_ ok: Bool, _ what: String) {
     print("failed: \(what)")
     failures += 1
 }
+
+typealias files = app.std.Int.UInt32.R
 
 let names: [(UInt32, String)] = [
     (R.attr.Styleable, "attr/Styleable"),
@@ -25,6 +27,9 @@ let names: [(UInt32, String)] = [
     (R.string.with_dash, "string/with-dash"),
     (R.string.__, "string/_"),
     (R.string.한글, "string/한글"),
+    (R.string.col_leccio, "string/col·leccio"),
+    (R.string.a_, "string/a፩"),
+    (R.string._a, "string/℘a"),
     (R.string.func, "string/func"),
     (R.string.`nil`, "string/nil"),
     (R.string.`Any`, "string/Any"),
@@ -52,14 +57,28 @@ let names: [(UInt32, String)] = [
     (R.string.NULL, "string/NULL"),
     (R.string.small, "string/small"),
     (R.string.errno, "string/errno"),
+    (R.string.THIS, "string/THIS"),
+    (R.string.None, "string/None"),
+    (R.string.Bool, "string/Bool"),
+    (R.string.Status, "string/Status"),
+    (R.string.True, "string/True"),
+    (R.string.False, "string/False"),
+    (R.string.Success, "string/Success"),
+    (R.string.Always, "string/Always"),
     (R.string.max, "string/max"),
     (R.style.Theme_App, "style/Theme.App"),
     (android.R.attr.text, "android:attr/text"),
     (android.R.attr.textColor, "android:attr/textColor"),
+    (files.attr.own, "com.example.files:attr/own"),
+    (files.drawable.a_b, "com.example.files:drawable/a–b"),
+    (files.raw.a_b, "com.example.files:raw/a–b"),
+    (files.raw.안내_1_, "com.example.files:raw/안내（1）"),
+    (files.raw._١, "com.example.files:raw/١"),
+    (files.raw.__, "com.example.files:raw/😀"),
 ]
 
-guard CommandLine.arguments.count == 3, let table = hydroid_res_table_create() else {
-    fatalError("usage: constants <framework.hrt> <constants.hrt>")
+guard CommandLine.arguments.count == 4, let table = hydroid_res_table_create() else {
+    fatalError("usage: constants <framework.hrt> <constants.hrt> <files.hrt>")
 }
 for file in CommandLine.arguments.dropFirst() {
     check(hydroid_res_table_add_hrt(table, file) == 1, "\(file) loads")
@@ -74,6 +93,10 @@ check(R.styleable.MyView[R.styleable.MyView_android_textColor] == android.R.attr
 check(R.styleable.MyView[R.styleable.MyView_a_dotted] == R.attr.a_dotted, "MyView_a_dotted")
 check(R.styleable.Styleable[R.styleable.Styleable_Styleable] == R.attr.Styleable, "Styleable")
 check(R.styleable.R.isEmpty, "R")
+check(files.styleable.Files[files.styleable.Files_own] == files.attr.own, "Files")
+check(android.R.styleable.TextView.count == 3, "the size of TextView")
+check(android.R.styleable.TextView[android.R.styleable.TextView_text] == android.R.attr.text,
+      "TextView_text")
 
 guard let resources = hydroid_res_resources_create(table),
       let theme = hydroid_res_theme_create(resources) else {

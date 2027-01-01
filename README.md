@@ -99,7 +99,8 @@ checks the values of `Config.h` against the NDK's `android/configuration.h`. It 
 `HYDROID_RES_ANDROID_NDK`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT` or the SDK's `ndk/`, and
 configure says which it took; without one, the test is left out, or configure fails with
 `-DHYDROID_RES_REQUIRE_NDK_TESTS=ON`, as in CI. So it is with `Constants.WorkInSwift`, which needs
-`swiftc` on macOS, and `Constants.WorkInCSharp`, which needs a .NET SDK, and
+`swiftc` on macOS and a library that it can link, with no sanitizer and no installed pugixml or
+expat, and `Constants.WorkInCSharp`, which needs a .NET SDK, and
 `-DHYDROID_RES_REQUIRE_LANGUAGE_TESTS=ON`: they compile the
 [constants](#resource-constants) of `hydroid-rc` in those languages.
 
@@ -714,7 +715,7 @@ Code names a resource by its id. `hydroid-rc` writes the ids of a package as con
 `R`, so that the compiler finds a name that is wrong:
 
 ```sh
-hydroid-rc compile app/src/main/res -o app.hrt --r-cpp R.h --r-swift R.swift --r-csharp R.cs com.example
+hydroid-rc compile app/src/main/res -o app.hrt --framework framework.hrt --r-cpp R.h --r-swift R.swift --r-csharp R.cs com.example
 hydroid-rc constants framework.hrt --r-cpp android_R.h --r-namespace android
 ```
 
@@ -731,7 +732,8 @@ hydroid-rc constants framework.hrt --r-cpp android_R.h --r-namespace android
   constants already is not written again and keeps its time, so that a build compiles no more than
   it must.
 - `--r-namespace <name>`, as `app` or `app.views`, what `R` is put in: a namespace, and in Swift an
-  `enum`. Two packages of one program need one, as here `android::R`.
+  `enum`. Two packages of one program need one, as here `android::R`. In Swift none of its parts is
+  `Swift`, the module that the types are in.
 - `--r-public`, for an `R` that other modules see too, in Swift and C#. It is `internal` without.
 
 **The constants are good with the `.hrt` file that was made with them, and with no other.** The ids
@@ -759,21 +761,27 @@ attribute of another package has the package in its name, `MyView_android_text`.
 
 **The names** are those of the resources, but for these:
 
-- A `.`, a `-` and what else an identifier cannot have is `_`: `Theme.App` is `R.style.Theme_App`. A
-  file `raw/1st.txt`, which aapt2 takes too, is `_1st`.
+- A `.`, a `-` and any other character that an identifier of Swift, C++ or C# cannot have is `_`, in
+  all three: `Theme.App` is `R.style.Theme_App`, and a file `raw/a (1).txt` is `a__1_`. Letters past
+  ASCII stay, but for the few that C# does not take, as the `·` of `col·leccio`, and those past
+  U+FFFF. A name that starts with what an identifier cannot start with has a `_` before it: a file
+  `raw/1st.txt`, which aapt2 takes too, is `_1st`.
 - A keyword is `` `default` `` in Swift, where `self`, `Self`, `Type`, `Protocol`, `init` and `_` are
   `self_` and so on, `default_` in C++ and `@default` in C#. The type `bool` is one in C++ too:
   `R::bool_::on`.
-- In C++ a name that is a macro of `<windows.h>` or of the C headers has an underscore too, on every
-  platform: `ERROR_`, `TRUE_`, `NULL_`, `small_`, `errno_`. `tools/hydroid-rc/Constants.cpp` has the
-  list. For another macro, `#undef` it before the file.
+- In C++ a name that is a macro of `<windows.h>`, of the C headers or of X11's `Xlib.h` has an
+  underscore too, on every platform: `ERROR_`, `TRUE_`, `NULL_`, `small_`, `errno_`, `None_`,
+  `Status_`. `THIS` has two, as `THIS_` is a macro as well. `tools/hydroid-rc/Constants.cpp` has the
+  list, which is not of every macro there is. For another one, `#undef` it after the header that
+  makes it, and before the file of constants and the code that uses them.
 - In C# a name that is that of its class has an underscore: `R.String.String_`.
 
 Two resources that would have one name, as `a.b` and `a_b`, are an error that names both, and
 nothing is written. aapt2 makes one constant of the two. There is none for the XML in an
 `<aapt:attr>`, whose name has a `$`, nor, unlike in aapt2, for a resource whose every value is of a
 [feature flag](#feature-flags) that is off, which the table has not. Of the package `android` there
-are those that are public, as in `android.R`.
+are those that are public, as in `android.R`: the array of a styleable has the ids of all its
+attributes, and only the public ones have a constant for their place.
 
 In CMake the files are `BYPRODUCTS` of the command that makes the `.hrt` file, as they may be older
 than what it is made from ([Using a package](#using-a-package) has the rest):

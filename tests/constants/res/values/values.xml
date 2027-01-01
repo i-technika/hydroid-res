@@ -8,6 +8,10 @@
     <string name="with-dash">x</string>
     <string name="_">x</string>
     <string name="한글">x</string>
+    <!-- What C# takes in no identifier, of what aapt2 takes: U+00B7, U+1369 and U+2118. -->
+    <string name="col·leccio">x</string>
+    <string name="a፩">x</string>
+    <string name="℘a">x</string>
     <!-- Keywords: of Swift, of C++ and of C#. -->
     <string name="func">x</string>
     <string name="nil">x</string>
@@ -34,12 +38,21 @@
     <!-- The class it is in, in C#, and what every class has there. -->
     <string name="String">x</string>
     <string name="Equals">x</string>
-    <!-- Macros, those of <windows.h> among them, and one that takes arguments. -->
+    <!-- Macros, those of <windows.h> and of Xlib.h among them, and one that takes arguments. THIS_ is
+         one too. -->
     <string name="ERROR">x</string>
     <string name="TRUE">x</string>
     <string name="NULL">x</string>
     <string name="small">x</string>
     <string name="errno">x</string>
+    <string name="THIS">x</string>
+    <string name="None">x</string>
+    <string name="Bool">x</string>
+    <string name="Status">x</string>
+    <string name="True">x</string>
+    <string name="False">x</string>
+    <string name="Success">x</string>
+    <string name="Always">x</string>
     <string name="max">x</string>
 
     <bool name="on">true</bool>

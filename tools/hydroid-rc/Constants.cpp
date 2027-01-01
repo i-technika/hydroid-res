@@ -8,6 +8,8 @@
 #include <set>
 #include <utility>
 
+#include "core/Utf8.h"
+#include "core/Xid.h"
 #include "hydroid/res/Value.h"
 
 namespace hydroid::rc {
@@ -16,13 +18,35 @@ namespace {
 using res::ResId;
 using res::ResType;
 
-bool isDigit(char c) { return c >= '0' && c <= '9'; }
+// The first character of a text in UTF-8, and its bytes: one, with the code point 0, for a byte
+// that is of none, as the name of a file can have on Linux.
+struct Character {
+  uint32_t codePoint;
+  size_t size;
+};
 
-// Whether `c` may be in an identifier: what is past ASCII is left to the compiler, as the names of
-// resources have the characters that Unicode has for identifiers (Xid.h).
-bool isOfIdentifier(char c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || isDigit(c) || c == '_' ||
-         static_cast<unsigned char>(c) >= 0x80;
+Character firstOf(std::string_view text) {
+  res::detail::Utf8Reader reader(text);
+  const uint32_t c = reader.next();
+  if (reader.invalid()) return {0, 1};
+  return {c, c < 0x80 ? size_t{1} : c < 0x800 ? size_t{2} : c < 0x10000 ? size_t{3} : size_t{4}};
+}
+
+// Whether every language here takes the character in an identifier, and as the first of one. Past
+// ASCII, C++ and Swift take what Unicode has for that, XID_Continue and XID_Start, of which Xid.h
+// has those to U+FFFF. C# goes by the general category, and takes a few of them not, or not first.
+bool isOfIdentifier(uint32_t c) {
+  if (c < 0x80) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+  }
+  const bool isNotInCSharp = c == 0xb7 || c == 0x387 || (c >= 0x1369 && c <= 0x1371) ||
+                             c == 0x19da || c == 0x2118 || c == 0x212e;
+  return !isNotInCSharp && res::detail::isXidContinue(c);
+}
+
+bool isFirstOfIdentifier(uint32_t c) {
+  if (c < 0x80) return isOfIdentifier(c) && !(c >= '0' && c <= '9');
+  return c != 0x1885 && c != 0x1886 && isOfIdentifier(c) && res::detail::isXidStart(c);
 }
 
 // Keywords, each list in the order of its bytes. A name that is one gets an underscore after it in
@@ -126,20 +150,25 @@ constexpr std::string_view kCppKeywords[] = {
 };
 
 // Macros with no arguments, which a header before that of the constants may have, or one before the
-// code that uses them: of <windows.h> and what it includes, the headers of C, Objective-C, and GCC
-// itself (linux). They get an underscore on every platform, for the same code to compile on all.
+// code that uses them: of <windows.h> and what it includes, the headers of C, Objective-C, Xlib.h
+// of X11, and GCC itself (linux). They get an underscore on every platform, for the same code to
+// compile on all.
 constexpr std::string_view kCppMacros[] = {
-    "ABSOLUTE",     "ALTERNATE",  "APIENTRY",    "BUFSIZ",   "CALLBACK",  "CONST",
-    "DELETE",       "DIFFERENCE", "DOMAIN",      "EOF",      "ERROR",     "EXIT_FAILURE",
-    "EXIT_SUCCESS", "FALSE",      "FAR",         "HUGE",     "I",         "IGNORE",
-    "IN",           "INFINITE",   "INFINITY",    "NAN",      "NEAR",      "NO",
-    "NO_ERROR",     "NULL",       "Nil",         "OPAQUE",   "OPTIONAL",  "OUT",
-    "OVERFLOW",     "PASCAL",     "RAND_MAX",    "RELATIVE", "SING",      "STRICT",
-    "SYNCHRONIZE",  "THIS",       "TRANSPARENT", "TRUE",     "UNDERFLOW", "UNICODE",
-    "VOID",         "WINAPI",     "WINDING",     "YES",      "cdecl",     "complex",
-    "errno",        "far",        "hyper",       "i386",     "imaginary", "interface",
-    "linux",        "near",       "nil",         "noreturn", "pascal",    "small",
-    "stderr",       "stdin",      "stdout",      "unix",
+    "ABSOLUTE",    "ALTERNATE", "APIENTRY", "Always",       "BUFSIZ",
+    "Bool",        "CALLBACK",  "CONST",    "DELETE",       "DIFFERENCE",
+    "DOMAIN",      "EOF",       "ERROR",    "EXIT_FAILURE", "EXIT_SUCCESS",
+    "FALSE",       "FAR",       "False",    "HUGE",         "I",
+    "IGNORE",      "IN",        "INFINITE", "INFINITY",     "NAN",
+    "NEAR",        "NO",        "NO_ERROR", "NULL",         "Nil",
+    "None",        "OPAQUE",    "OPTIONAL", "OUT",          "OVERFLOW",
+    "PASCAL",      "RAND_MAX",  "RELATIVE", "SING",         "STRICT",
+    "SYNCHRONIZE", "Status",    "Success",  "THIS",         "THIS_",
+    "TRANSPARENT", "TRUE",      "True",     "UNDERFLOW",    "UNICODE",
+    "VOID",        "WINAPI",    "WINDING",  "YES",          "cdecl",
+    "complex",     "errno",     "far",      "hyper",        "i386",
+    "imaginary",   "interface", "linux",    "near",         "nil",
+    "noreturn",    "pascal",    "small",    "stderr",       "stdin",
+    "stdout",      "unix",
 };
 
 constexpr std::string_view kSwiftKeywords[] = {
@@ -189,10 +218,13 @@ bool isIn(const std::string_view (&names)[N], std::string_view name) {
 
 // A field of R as an identifier of `language`.
 std::string identifier(std::string field, Language language) {
-  if (field.empty() || isDigit(field[0])) field.insert(0, 1, '_');  // raw/1st.txt
+  if (field.empty() || !isFirstOfIdentifier(firstOf(field).codePoint)) {
+    field.insert(0, 1, '_');  // raw/1st.txt
+  }
   switch (language) {
     case Language::Cpp:
-      if (isIn(kCppKeywords, field) || isIn(kCppMacros, field)) return field + '_';
+      // More than one for THIS, as THIS_ is a macro too.
+      while (isIn(kCppKeywords, field) || isIn(kCppMacros, field)) field += '_';
       break;
     case Language::Swift:
       if (isIn(kSwiftMembers, field)) return field + '_';
@@ -265,6 +297,7 @@ std::vector<Group> groupsOf(const Constants& constants, Language language) {
       const Constants::Styleable::Attr& attr = styleable.attrs[i];
       // One that is there twice has the last of its places, as in R.java.
       if (i + 1 < styleable.attrs.size() && styleable.attrs[i + 1].id == attr.id) continue;
+      if (!attr.hasPlace) continue;
       Constant index;
       index.name = named(group, fieldName(styleable, attr));
       index.of = (attr.package.empty() ? "" : attr.package + ':') + attr.name + " of " + of;
@@ -304,6 +337,7 @@ constexpr std::string_view kAbout =
     "Made by hydroid-rc: do not edit. The ids are those of the .hrt file made of the same "
     "resources, and of no other.";
 
+// What R is in may be called Int, so the types are named with their module. codeOf takes no Swift.
 std::string swift(const std::vector<Group>& groups, const CodeOptions& options) {
   const std::string access = options.isPublic ? "public " : "";
   std::string text = "// " + std::string(kAbout) + "\n\n";
@@ -323,11 +357,13 @@ std::string swift(const std::vector<Group>& groups, const CodeOptions& options) 
     for (const Constant& constant : group.constants) {
       text += indent + access + "static let " + constant.name;
       switch (constant.kind) {
-        case Constant::Kind::Id: text += ": UInt32 = " + hex(constant.id); break;
+        case Constant::Kind::Id: text += ": Swift.UInt32 = " + hex(constant.id); break;
         case Constant::Kind::Ids:
-          text += ": [UInt32] = [" + list(constant.ids, indent) + ']';
+          text += ": [Swift.UInt32] = [" + list(constant.ids, indent) + ']';
           break;
-        case Constant::Kind::Index: text += ": Int = " + std::to_string(constant.index); break;
+        case Constant::Kind::Index:
+          text += ": Swift.Int = " + std::to_string(constant.index);
+          break;
       }
       text += '\n';
     }
@@ -337,6 +373,7 @@ std::string swift(const std::vector<Group>& groups, const CodeOptions& options) 
   return text;
 }
 
+// What R is in may have a part called std, so that of the library is ::std.
 std::string cpp(const std::vector<Group>& groups, const CodeOptions& options, bool hasStyleables) {
   std::string in;
   for (const std::string& name : options.in) in += identifier(name, Language::Cpp) + "::";
@@ -351,12 +388,12 @@ std::string cpp(const std::vector<Group>& groups, const CodeOptions& options, bo
         "// The attributes of a <declare-styleable>, as hydroid::res::obtainStyledAttributes takes "
         "them, and\n"
         "// with data() and size() hydroid_res_obtain_styled_attributes.\n"
-        "template <std::size_t N>\n"
+        "template <::std::size_t N>\n"
         "struct Styleable {\n"
-        "  std::array<std::uint32_t, N> ids;\n\n"
-        "  constexpr const std::uint32_t* data() const { return ids.data(); }\n"
-        "  constexpr std::size_t size() const { return N; }\n"
-        "  operator std::vector<std::uint32_t>() const { return {ids.begin(), ids.end()}; }\n"
+        "  ::std::array<::std::uint32_t, N> ids;\n\n"
+        "  constexpr const ::std::uint32_t* data() const { return ids.data(); }\n"
+        "  constexpr ::std::size_t size() const { return N; }\n"
+        "  operator ::std::vector<::std::uint32_t>() const { return {ids.begin(), ids.end()}; }\n"
         "};\n\n";
   }
   for (const Group& group : groups) {
@@ -365,7 +402,7 @@ std::string cpp(const std::vector<Group>& groups, const CodeOptions& options, bo
       text += "inline constexpr ";
       switch (constant.kind) {
         case Constant::Kind::Id:
-          text += "std::uint32_t " + constant.name + " = " + hex(constant.id);
+          text += "::std::uint32_t " + constant.name + " = " + hex(constant.id);
           break;
         case Constant::Kind::Ids:
           // By its whole name, as a styleable may be called Styleable, or R.
@@ -375,7 +412,7 @@ std::string cpp(const std::vector<Group>& groups, const CodeOptions& options, bo
           text += '}';
           break;
         case Constant::Kind::Index:
-          text += "std::size_t " + constant.name + " = " + std::to_string(constant.index);
+          text += "::std::size_t " + constant.name + " = " + std::to_string(constant.index);
           break;
       }
       text += ";\n";
@@ -471,7 +508,7 @@ Constants constantsOf(const res::ResourceTable& table, const res::Package& packa
           const res::Entry* const attr = of == nullptr ? nullptr : of->entry(id);
           if (attr == nullptr) continue;  // the table has every one it was made with
           styleable.attrs.push_back({of == &package ? std::string() : std::string(of->name),
-                                     std::string(attr->name), id});
+                                     std::string(attr->name), id, !publicAlone || attr->isPublic});
         }
       }
       std::stable_sort(styleable.attrs.begin(), styleable.attrs.end(),
@@ -484,9 +521,15 @@ Constants constantsOf(const res::ResourceTable& table, const res::Package& packa
 }
 
 std::string fieldName(std::string_view name) {
-  std::string field(name);
-  for (char& c : field) {
-    if (!isOfIdentifier(c)) c = '_';
+  std::string field;
+  while (!name.empty()) {
+    const Character c = firstOf(name);
+    if (isOfIdentifier(c.codePoint)) {
+      field += name.substr(0, c.size);
+    } else {
+      field += '_';
+    }
+    name.remove_prefix(c.size);
   }
   return field;
 }
@@ -503,7 +546,9 @@ std::optional<std::vector<std::string>> parseNamespace(std::string_view text) {
   while (true) {
     const size_t dot = text.find('.');
     const std::string part(text.substr(0, dot));
-    if (part.empty() || isDigit(part[0]) || fieldName(part) != part) return std::nullopt;
+    if (part.empty() || !isFirstOfIdentifier(firstOf(part).codePoint) || fieldName(part) != part) {
+      return std::nullopt;
+    }
     parts.push_back(part);
     if (dot == std::string_view::npos) return parts;
     text.remove_prefix(dot + 1);
@@ -512,6 +557,13 @@ std::optional<std::vector<std::string>> parseNamespace(std::string_view text) {
 
 std::optional<std::string> codeOf(const Constants& constants, Language language,
                                   const CodeOptions& options, std::vector<std::string>& errors) {
+  if (language == Language::Swift &&
+      std::find(options.in.begin(), options.in.end(), "Swift") != options.in.end()) {
+    errors.push_back(
+        "--r-namespace Swift would hide the module Swift, which --r-swift needs: give another "
+        "name");
+    return std::nullopt;
+  }
   const std::vector<Group> groups = groupsOf(constants, language);
   bool clashes = false;
   for (const Group& group : groups) {

@@ -10,7 +10,7 @@ string(REPLACE "|" ";" includes "${INCLUDES}")
 list(GET includes 0 include)
 list(TRANSFORM includes PREPEND "-I")
 get_filename_component(folder "${LIBRARY}" DIRECTORY)
-set(code "${MADE}/R.swift" "${MADE}/android_R.swift")
+set(code "${MADE}/R.swift" "${MADE}/android_R.swift" "${MADE}/files_R.swift")
 
 # Runs the command after WHAT, which must end with 0.
 function(run what)
@@ -26,7 +26,7 @@ run("The constants do not compile in Swift"
   ${code} "${SOURCE}/main.swift" "${LIBRARY}" -lc++ -Xlinker -rpath -Xlinker "${folder}"
   -o constants)
 run("The constants of Swift are not those of the .hrt file"
-  "${DIR}/constants" "${MADE}/framework.hrt" "${MADE}/constants.hrt")
+  "${DIR}/constants" "${MADE}/framework.hrt" "${MADE}/constants.hrt" "${MADE}/files.hrt")
 
 # In the Swift 6 language mode a constant that is not safe in every thread is an error.
 execute_process(COMMAND "${SWIFTC}" --version OUTPUT_VARIABLE version ERROR_QUIET)

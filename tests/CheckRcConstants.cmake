@@ -53,7 +53,7 @@ run(0 "" compile app/res -o app.hrt ${one} ${in})
 run(0 "" constants app/res ${two} ${in})
 run(0 "" constants app.hrt ${three} ${in})
 expect_text(one/R.swift "public enum app {\n    public enum views {\n        public enum R {\n")
-expect_text(one/R.swift " s: UInt32 = 0x7f020000\n")
+expect_text(one/R.swift " s: Swift.UInt32 = 0x7f020000\n")
 expect_text(one/R.h "namespace app::views::R {\n")
 expect_text(one/R.h " s = 0x7f020000;\n")
 expect_text(one/R.cs "namespace app.views\n{\n    public static class R\n")
@@ -80,11 +80,23 @@ endif()
 run(0 "" compile fw/res -o fw.hrt android)
 run(0 "" constants fw.hrt --r-cpp android_R.h --r-namespace android)
 expect_text(android_R.h "namespace android::R {\n")
-expect_text(android_R.h "inline constexpr std::uint32_t id = 0x010100d0;\n")
+expect_text(android_R.h "inline constexpr ::std::uint32_t id = 0x010100d0;\n")
 file(READ "${DIR}/android_R.h" read)
 if(read MATCHES "hidden")
   message(FATAL_ERROR "android_R.h has what is not public")
 endif()
+
+# As in the README, for an app that names an attribute of the framework.
+file(WRITE "${DIR}/view/res/values/v.xml" "<resources xmlns:android=\"http://schemas.android.com/apk/res/android\">
+  <string name=\"title\">x</string>
+  <declare-styleable name=\"MyView\"><attr name=\"android:id\"/></declare-styleable>
+  </resources>\n")
+file(MAKE_DIRECTORY "${DIR}/view/made")
+run(0 "" compile view/res -o view/made/app.hrt --framework fw.hrt --r-cpp view/made/R.h
+  --r-swift view/made/R.swift --r-csharp view/made/R.cs com.example)
+expect_text(view/made/R.h " MyView_android_id = 0;\n")
+expect_text(view/made/R.swift " MyView_android_id: Swift.Int = 0\n")
+expect_text(view/made/R.cs " MyView_android_id = 0;\n")
 
 # A file that is as it should be is not written, and has the time it had. One that is not is written:
 # with other text, and with more after its own.
@@ -156,6 +168,8 @@ foreach(name IN ITEMS app::views app. 1st a-b)
   run(1 "^error: --r-namespace takes a name, as app or app\\.views\n$"
     compile app/res ${no} --files new --r-cpp no.h --r-namespace ${name})
 endforeach()
+run(1 "^error: --r-namespace Swift would hide the module Swift, [^\n]*\n$"
+  compile app/res ${no} --files new --r-swift no.h --r-namespace app.Swift)
 run(1 "none/R.h: cannot write the file: [Nn]o such file or directory\n$"
   compile app/res ${no} --r-cpp none/R.h)
 

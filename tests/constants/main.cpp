@@ -1,7 +1,7 @@
-// The constants that hydroid-rc makes of res/, in a C++ program that uses them, as main.swift and
-// Program.cs do in theirs: each is the id that the library finds for the name, and the array of a
-// styleable goes into obtainStyledAttributes of C++ and of C as it is. The arguments are the .hrt
-// files of framework/ and of res/.
+// The constants that hydroid-rc makes of res/ and files/, in a C++ program that uses them, as
+// main.swift and Program.cs do in theirs: each is the id that the library finds for the name, and
+// the array of a styleable goes into obtainStyledAttributes of C++ and of C as it is. The arguments
+// are the .hrt files of framework/, of res/ and of files/.
 
 #include <cerrno>
 #include <cmath>
@@ -22,11 +22,24 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+// As X11's Xlib.h has them, which is not there on every machine.
+#define Always 2
+#define Bool int
+#define False 0
+#define None 0L
+#define Status int
+#define Success 0
+#define True 1
 
 #include "R.h"
 #include "android_R.h"
+#include "files_R.h"
 
 namespace {
+
+namespace files = app::std::Int::UInt32::R;
+
+constexpr int kFiles = 3;
 
 int failures = 0;
 
@@ -54,6 +67,9 @@ const Named kNames[] = {
     {R::string::with_dash, "string/with-dash"},
     {R::string::_, "string/_"},
     {R::string::한글, "string/한글"},
+    {R::string::col_leccio, "string/col·leccio"},
+    {R::string::a_, "string/a፩"},
+    {R::string::_a, "string/℘a"},
     {R::string::func, "string/func"},
     {R::string::nil_, "string/nil"},
     {R::string::Any, "string/Any"},
@@ -81,10 +97,24 @@ const Named kNames[] = {
     {R::string::NULL_, "string/NULL"},
     {R::string::small_, "string/small"},
     {R::string::errno_, "string/errno"},
+    {R::string::THIS__, "string/THIS"},
+    {R::string::None_, "string/None"},
+    {R::string::Bool_, "string/Bool"},
+    {R::string::Status_, "string/Status"},
+    {R::string::True_, "string/True"},
+    {R::string::False_, "string/False"},
+    {R::string::Success_, "string/Success"},
+    {R::string::Always_, "string/Always"},
     {R::string::max, "string/max"},
     {R::style::Theme_App, "style/Theme.App"},
     {android::R::attr::text, "android:attr/text"},
     {android::R::attr::textColor, "android:attr/textColor"},
+    {files::attr::own, "com.example.files:attr/own"},
+    {files::drawable::a_b, "com.example.files:drawable/a–b"},
+    {files::raw::a_b, "com.example.files:raw/a–b"},
+    {files::raw::안내_1_, "com.example.files:raw/안내（1）"},
+    {files::raw::_١, "com.example.files:raw/١"},
+    {files::raw::_, "com.example.files:raw/😀"},
 };
 
 // Known as it is compiled, in the order of the ids and not in that written.
@@ -100,13 +130,18 @@ static_assert(R::styleable::My_Dotted.ids[R::styleable::My_Dotted_own] == R::att
 static_assert(R::styleable::Styleable.ids[R::styleable::Styleable_Styleable] == R::attr::Styleable);
 static_assert(R::styleable::std.ids[R::styleable::std_own] == R::attr::own);
 static_assert(R::styleable::R.size() == 0);
-static_assert(android::R::styleable::TextView.size() == 2);
+static_assert(files::styleable::Files.ids[files::styleable::Files_own] == files::attr::own);
+// With that which is private, of whose place there is no constant.
+static_assert(android::R::styleable::TextView.size() == 3);
+static_assert(android::R::styleable::TextView.ids[android::R::styleable::TextView_text] ==
+              android::R::attr::text);
 
-void checkCpp(const char* framework, const char* file) {
+void checkCpp(char* const* paths) {
   namespace res = hydroid::res;
   res::ResourceTable table;
   std::vector<res::Diagnostic> errors;
-  const bool loaded = table.addHrt(framework, &errors) && table.addHrt(file, &errors);
+  bool loaded = true;
+  for (int i = 0; i < kFiles; i++) loaded = loaded && table.addHrt(paths[i], &errors);
   check(loaded, "the .hrt files load");
   if (!loaded) return;
   for (const Named& named : kNames) {
@@ -124,10 +159,12 @@ void checkCpp(const char* framework, const char* file) {
   check(res::obtainStyledAttributes(theme, nullptr, R::styleable::R).size() == 0, "R");
 }
 
-void checkC(const char* framework, const char* file) {
+void checkC(char* const* paths) {
   hydroid_res_table* const table = hydroid_res_table_create();
-  const bool loaded = table != nullptr && hydroid_res_table_add_hrt(table, framework) != 0 &&
-                      hydroid_res_table_add_hrt(table, file) != 0;
+  bool loaded = table != nullptr;
+  for (int i = 0; i < kFiles; i++) {
+    loaded = loaded && hydroid_res_table_add_hrt(table, paths[i]) != 0;
+  }
   check(loaded, "the .hrt files load with the C API");
   if (loaded) {
     for (const Named& named : kNames) {
@@ -154,11 +191,12 @@ void checkC(const char* framework, const char* file) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 3) {
-    std::fprintf(stderr, "usage: hydroid-res-constants-test <framework.hrt> <constants.hrt>\n");
+  if (argc != 1 + kFiles) {
+    std::fprintf(stderr,
+                 "usage: hydroid-res-constants-test <framework.hrt> <constants.hrt> <files.hrt>\n");
     return 2;
   }
-  checkCpp(argv[1], argv[2]);
-  checkC(argv[1], argv[2]);
+  checkCpp(argv + 1);
+  checkC(argv + 1);
   return failures == 0 ? 0 : 1;
 }

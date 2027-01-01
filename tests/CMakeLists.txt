@@ -32,7 +32,8 @@ add_executable(hydroid-res-tests
   ValueTest.cpp
   WhitespaceTest.cpp
   XmlTreeTest.cpp
-  # Of the tool, for ConstantsTest.cpp.
+  # Of the tool, for ConstantsTest.cpp, with what it takes of the library (tools/hydroid-rc).
+  ${PROJECT_SOURCE_DIR}/src/core/Xid.cpp
   ${PROJECT_SOURCE_DIR}/tools/hydroid-rc/Constants.cpp)
 # src/ for the internal headers some tests use, as core/FieldCount.h.
 target_include_directories(hydroid-res-tests PRIVATE
@@ -311,13 +312,23 @@ if(TARGET hydroid-rc)
 endif()
 
 # The constants of hydroid-rc in a program of each language (#463): C++ here, with the compiler of the
-# build, and Swift and C# where there is a compiler of theirs. Without one its test is left out, or
-# configure fails with HYDROID_RES_REQUIRE_LANGUAGE_TESTS.
+# build, and Swift, on macOS, and C# where there is a compiler of theirs. Without one its test is left
+# out, or configure fails with HYDROID_RES_REQUIRE_LANGUAGE_TESTS.
+
+# Leaves out the test NAME for WHY, or fails.
+function(leave_out_language_test name why)
+  if(HYDROID_RES_REQUIRE_LANGUAGE_TESTS)
+    message(FATAL_ERROR "${name}: ${why} (HYDROID_RES_REQUIRE_LANGUAGE_TESTS is ON)")
+  endif()
+  message(STATUS "${name}: ${why}, left out")
+endfunction()
+
 if(TARGET hydroid-rc)
   set(constants ${CMAKE_CURRENT_SOURCE_DIR}/constants)
   set(made ${CMAKE_CURRENT_BINARY_DIR}/constants)
   file(MAKE_DIRECTORY ${made})
-  file(GLOB_RECURSE constants_res CONFIGURE_DEPENDS ${constants}/res/* ${constants}/framework/*)
+  file(GLOB_RECURSE constants_res CONFIGURE_DEPENDS
+    ${constants}/files/* ${constants}/framework/* ${constants}/res/*)
   # The files of constants are no OUTPUT, as one that is as it should be keeps its time.
   add_custom_command(OUTPUT ${made}/framework.hrt
     BYPRODUCTS ${made}/android_R.h ${made}/android_R.swift ${made}/android_R.cs
@@ -335,7 +346,16 @@ if(TARGET hydroid-rc)
       --r-cpp ${made}/R.h --r-swift ${made}/R.swift --r-csharp ${made}/R.cs com.example
     DEPENDS ${constants_res} ${made}/framework.hrt hydroid-rc
     VERBATIM)
-  add_custom_target(hydroid-res-constants ALL DEPENDS ${made}/framework.hrt ${made}/constants.hrt)
+  # In a namespace that has the names of what the constants are made of.
+  add_custom_command(OUTPUT ${made}/files.hrt
+    BYPRODUCTS ${made}/files_R.h ${made}/files_R.swift ${made}/files_R.cs
+    COMMAND hydroid-rc compile ${constants}/files -o ${made}/files.hrt --package-id 0x80
+      --r-cpp ${made}/files_R.h --r-swift ${made}/files_R.swift --r-csharp ${made}/files_R.cs
+      --r-namespace app.std.Int.UInt32 com.example.files
+    DEPENDS ${constants_res} hydroid-rc
+    VERBATIM)
+  add_custom_target(hydroid-res-constants ALL
+    DEPENDS ${made}/framework.hrt ${made}/constants.hrt ${made}/files.hrt)
 
   add_executable(hydroid-res-constants-test constants/main.cpp)
   add_dependencies(hydroid-res-constants-test hydroid-res-constants)
@@ -343,16 +363,23 @@ if(TARGET hydroid-rc)
   target_link_libraries(hydroid-res-constants-test PRIVATE hydroid::res)
   hydroid_set_warnings(hydroid-res-constants-test)
   add_test(NAME Constants.WorkInCpp
-    COMMAND hydroid-res-constants-test ${made}/framework.hrt ${made}/constants.hrt)
+    COMMAND hydroid-res-constants-test
+      ${made}/framework.hrt ${made}/constants.hrt ${made}/files.hrt)
 
   # swiftc links the library with none of the options that this build may have for it, and none of
   # the libraries it may need.
   get_target_property(type hydroid-res TYPE)
-  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize="
-      AND (type STREQUAL "SHARED_LIBRARY"
-        OR (HYDROID_RES_INSTALL AND hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat)))
+  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     find_program(HYDROID_RES_SWIFTC swiftc DOC "The Swift compiler for Constants.WorkInSwift")
-    if(HYDROID_RES_SWIFTC)
+    if(NOT HYDROID_RES_SWIFTC)
+      leave_out_language_test(Constants.WorkInSwift "no swiftc")
+    elseif(CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
+      leave_out_language_test(Constants.WorkInSwift "the library has a sanitizer")
+    elseif(NOT type STREQUAL "SHARED_LIBRARY" AND NOT
+        (HYDROID_RES_INSTALL AND hydroid_res_fetched_pugixml AND hydroid_res_fetched_expat))
+      leave_out_language_test(Constants.WorkInSwift
+        "the library is static, without the pugixml and expat of its build in it")
+    else()
       add_test(NAME Constants.WorkInSwift
         COMMAND ${CMAKE_COMMAND}
           "-DSWIFTC=${HYDROID_RES_SWIFTC}"
@@ -362,11 +389,6 @@ if(TARGET hydroid-rc)
           "-DMADE=${made}"
           "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/constants-swift"
           -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckConstantsSwift.cmake)
-    elseif(HYDROID_RES_REQUIRE_LANGUAGE_TESTS)
-      message(FATAL_ERROR "Constants.WorkInSwift needs swiftc "
-        "(HYDROID_RES_REQUIRE_LANGUAGE_TESTS is ON)")
-    else()
-      message(STATUS "Constants.WorkInSwift: no swiftc, left out")
     endif()
   endif()
 
@@ -386,12 +408,11 @@ if(TARGET hydroid-rc)
         "-DMADE=${made}"
         "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/constants-csharp"
         -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckConstantsCSharp.cmake)
-  elseif(HYDROID_RES_REQUIRE_LANGUAGE_TESTS)
-    message(FATAL_ERROR "Constants.WorkInCSharp needs a .NET SDK "
-      "(HYDROID_RES_REQUIRE_LANGUAGE_TESTS is ON)")
   else()
-    message(STATUS "Constants.WorkInCSharp: no .NET SDK, left out")
+    leave_out_language_test(Constants.WorkInCSharp "no .NET SDK")
   endif()
+else()
+  leave_out_language_test(Constants "no hydroid-rc, without HYDROID_RES_BUILD_TOOLS")
 endif()
 
 # What cmake --install writes is all that a project needs which has neither the source nor the
