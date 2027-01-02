@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -260,9 +261,11 @@ TEST(Shrink, KeepsWhatIsPublicAndWhatThatLeadsTo) {
 TEST(Shrink, ReadsTheNamesToKeep) {
   const TempDir dir;
   dir.write("res/values/v.xml", R"(<resources><string name="a">a</string><string name="b">b</string>
-  <style name="A.B"/><attr name="c"/></resources>)");
+  <style name="A.B" parent=""/><attr name="c"/></resources>)");
   ResourceTable table;
-  ASSERT_TRUE(table.addPackage(dir.path() / "res", "com.example", 0x7f));
+  std::vector<Diagnostic> errors;
+  ASSERT_TRUE(table.addPackage(dir.path() / "res", "com.example", 0x7f, {}, &errors))
+      << errorsOf(errors);
   const Package& package = table.packages().back();
   std::map<int, std::string> wrong;
   const auto named = [&](std::string_view text) {
@@ -377,6 +380,18 @@ TEST(Shrink, TheFrameworkIsTheSameToAnApp) {
       << errorsOf(errors);
   expectTheSame(withApp.packages().back(), wholeWithApp.packages().back());
 
+  // Compiled with the whole one, it is linked again with the smaller one to what that makes of it.
+  res::HrtOptions relinking;
+  relinking.relink = true;
+  const std::filesystem::path file = dir.path() / "app.hrt";
+  ASSERT_NO_FATAL_FAILURE(writeBytes(file, toHrt(wholeWithApp.packages().back())));
+  {
+    ResourceTable linked = table;
+    EXPECT_FALSE(linked.addHrt(file));
+    ASSERT_TRUE(linked.addHrt(file, relinking, &errors)) << errorsOf(errors);
+    EXPECT_TRUE(toHrt(linked.packages().back()) == toHrt(withApp.packages().back()));
+  }
+
   // Its themes have the same values, by themselves and where they name others.
   const res::Resources resources(withApp);
   const res::Resources resourcesOfWhole(wholeWithApp);
@@ -461,7 +476,13 @@ TEST(Shrink, TheFrameworkIsTheSameToAnApp) {
   ASSERT_NE(left, "");
   dir.write("private/values/v.xml",
             "<resources><string name='s'>@*android:string/" + left + "</string></resources>");
-  EXPECT_TRUE(ResourceTable(wholeTable).addPackage(dir.path() / "private", "com.example", 0x7f));
+  ResourceTable wholeWithPrivate = wholeTable;
+  ASSERT_TRUE(wholeWithPrivate.addPackage(dir.path() / "private", "com.example", 0x7f));
+  ASSERT_NO_FATAL_FAILURE(writeBytes(file, toHrt(wholeWithPrivate.packages().back())));
+  errors.clear();
+  EXPECT_FALSE(ResourceTable(table).addHrt(file, relinking, &errors));
+  EXPECT_NE(errorsOf(errors).find("android:string/" + left), std::string::npos) << errorsOf(errors);
+  errors.clear();
   EXPECT_FALSE(
       ResourceTable(table).addPackage(dir.path() / "private", "com.example", 0x7f, {}, &errors));
   EXPECT_NE(errorsOf(errors).find("android:string/" + left + " not found"), std::string::npos)

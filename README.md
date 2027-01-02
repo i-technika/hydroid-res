@@ -1151,6 +1151,7 @@ in each of its languages. `hydroid-rc shrink` writes another with what is `<publ
 leads to, as the private styles, colors and images that the public themes are made of. That is 2 MB:
 
 ```sh
+mkdir small
 hydroid-rc shrink framework.hrt -o small/framework.hrt
 hydroid-rc compile app/src/main/res -o app.hrt --framework small/framework.hrt com.example
 ```
@@ -1169,6 +1170,7 @@ every language and for every device.
   ```sh
   hydroid-rc compile app/src/main/res -o app.hrt --framework framework.hrt com.example
   hydroid-rc needs app.hrt > needs.txt
+  mkdir small
   hydroid-rc shrink framework.hrt -o small/framework.hrt --keep needs.txt
   hydroid-rc compile app/src/main/res -o app.hrt --framework small/framework.hrt com.example
   ```
