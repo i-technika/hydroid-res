@@ -16,11 +16,11 @@ let package = Package(
   targets: [
     .binaryTarget(
       name: "CHydroidRes",
-      url: "https://github.com/i-technika/hydroid-res/releases/download/v1.2.0/CHydroidRes.xcframework.zip",
+      url: "https://github.com/i-technika/hydroid-res/releases/download/v1.3.0/CHydroidRes.xcframework.zip",
       checksum: "af7e47233826c51d4f82989cc39e8b9443af97dbad8083c491cc797c90ab6cf6"),
     .plugin(name: "HydroidResPlugin", capability: .buildTool(), dependencies: ["hydroid-rc"]),
     .binaryTarget(
       name: "hydroid-rc",
-      url: "https://github.com/i-technika/hydroid-res/releases/download/v1.2.0/hydroid-rc.artifactbundle.zip",
+      url: "https://github.com/i-technika/hydroid-res/releases/download/v1.3.0/hydroid-rc.artifactbundle.zip",
       checksum: "eff4a9757e8c19679f84e2064a25e495c7a0a2f3454a04e7df7a76cf5794a14c"),
   ])

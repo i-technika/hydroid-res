@@ -17,7 +17,7 @@
  *     hydroid_res_table_error and hydroid_res_locale_config_error may change, and so may an answer
  *     where Android itself changed it: the answers are those of the Android release that
  *     hydroid-res follows, kEmulatedSdkVersion and kEmulatedMinorVersion (hydroid/res/Version.h),
- *     and a later 1.x may follow a later one: 1.0 followed 37.0, and 1.1 and 1.2 follow 37.2. A
+ *     and a later 1.x may follow a later one: 1.0 followed 37.0, and 1.1 to 1.3 follow 37.2. A
  *     device that gives no version, an sdk_version and a minor_version of 0, is of that release
  *     too.
  *   - no struct changes its size or its fields, but hydroid_res_load_options, which says its own

@@ -186,7 +186,7 @@ add_link_options(-fwasm-exceptions)
 include(FetchContent)
 FetchContent_Declare(hydroid-res
   GIT_REPOSITORY https://github.com/i-technika/hydroid-res.git
-  GIT_TAG v1.2.0)
+  GIT_TAG v1.3.0)
 FetchContent_MakeAvailable(hydroid-res)
 
 set(HYDROID_RC "" CACHE FILEPATH "The hydroid-rc of this machine")
@@ -455,7 +455,7 @@ code. The plugin needs Xcode 14, and has been tried with 16.4 and later. To make
 nothing:
 
 1. In Xcode, File > New > Project, an iOS App, of Swift.
-2. File > Add Package Dependencies, `https://github.com/i-technika/hydroid-res`, from 1.2.0, and add
+2. File > Add Package Dependencies, `https://github.com/i-technika/hydroid-res`, from 1.3.0, and add
    `CHydroidRes` to the app.
 3. In the app's target, Build Phases > Run Build Tool Plug-ins, add `HydroidResPlugin`. Xcode asks
    once whether to trust it.
@@ -646,10 +646,10 @@ From 1.0, and until 2.0:
   - What Android itself changes. The answers are those of the release that hydroid-res follows
     (`kEmulatedSdkVersion` and `kEmulatedMinorVersion`), its rules and its tables of languages and
     plurals included, and a minor release may follow a later one: 1.0 follows Android 37.0, and 1.1
-    and 1.2 follow 37.2. A device that gives no version (`sdk_version` and `minor_version` both 0)
+    to 1.3 follow 37.2. A device that gives no version (`sdk_version` and `minor_version` both 0)
     is of it too; one that gives 37 alone is of 37.0 in all of them. Read back
     (`hydroid_res_resources_configuration`, `Resources::configuration`), the configuration of a
-    device that gave none has both numbers, 37 and 2 in 1.1 and 1.2: to give it another version, or
+    device that gave none has both numbers, 37 and 2 in 1.1 to 1.3: to give it another version, or
     none, set both.
 - **`.hrt` files** that 1.2 or a later 1.x makes are read by every 1.x after it, so an app and what
   it downloads need not be updated together. From 1.2 on, an older 1.x reads a newer file too,
