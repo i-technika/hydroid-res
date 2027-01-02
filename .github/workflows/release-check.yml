@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: The version, as 1.2.0
+        description: The version, as 1.3.0
         required: true
 
 permissions:

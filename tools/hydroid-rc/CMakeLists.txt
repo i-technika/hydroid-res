@@ -1,11 +1,12 @@
-add_executable(hydroid-rc main.cpp Constants.cpp)
+add_executable(hydroid-rc main.cpp Constants.cpp Shrink.cpp)
 add_executable(hydroid::rc ALIAS hydroid-rc)
 target_link_libraries(hydroid-rc PRIVATE hydroid::res)
 # For core/PackageImage.h, what a .hrt file has that the library tells in no header of its own,
 # core/Formats.h, core/FullPath.h and core/FileOffsetBits.h.
 target_include_directories(hydroid-rc PRIVATE ${PROJECT_SOURCE_DIR}/src)
 # A shared library keeps what is in it to itself, so hydroid-rc then has these of its own: Xid.cpp
-# for Constants.cpp, and the others to open a .hrt file without the packages it names.
+# for Constants.cpp, and the others to open a .hrt file without the packages it names, and for
+# Shrink.cpp to make one.
 set(hydroid_rc_core
   ${PROJECT_SOURCE_DIR}/src/core/MappedFile.cpp
   ${PROJECT_SOURCE_DIR}/src/core/PackageImage.cpp

@@ -1,16 +1,19 @@
 // hydroid-rc: compiles an Android res/ folder into a .hrt file (ResourceTable::addHrt), writes the
 // constants that code names its resources by (Constants.h), and prints such a folder or file as
 // `aapt2 dump resources` does, its XML files as `aapt2 dump xmltree` does, the values of it that a
-// device picks, or what a file names of other packages.
+// device picks, or what a file names of other packages. It also makes the .hrt file of the
+// framework smaller (Shrink.h).
 
 #include "core/FileOffsetBits.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -37,6 +40,7 @@
 #endif
 
 #include "Constants.h"
+#include "Shrink.h"
 #include "core/Formats.h"
 #include "core/FullPath.h"
 #include "core/PackageImage.h"
@@ -82,6 +86,8 @@ int usage() {
       "                       [--feature-flags <flag=true|false,...>]... [--resolve]\n"
       "                       [--then <qualifiers> [--locales <tag,...>]]... [<package>]\n"
       "       hydroid-rc needs <file.hrt>\n"
+      "       hydroid-rc shrink <framework.hrt> -o <file.hrt> [--keep <file>]...\n"
+      "                       [--files-from <folder> --files <folder>]\n"
       "  <res>  a res/ folder, or a .hrt file that compile made of one, which has its\n"
       "        package, --package-id, --min-sdk, --feature-flags and --library in it, so\n"
       "        that none is given.\n"
@@ -167,7 +173,20 @@ int usage() {
       "        text too, each that the file gives it, as a string of JSON. Where such a\n"
       "        text is the name of an <enum> or <flag> now, the file is not linked again\n"
       "        either. None of the packages has to be there, so no --framework or -I is\n"
-      "        given\n",
+      "        given\n"
+      "  shrink  writes the .hrt file of the framework to another with only what is public\n"
+      "        in it, which an app may name, and what that leads to, all with the same ids\n"
+      "        and values. The app has that one in place of the whole one, and is compiled\n"
+      "        with it. A .hrt file compiled with the whole one is linked again as it loads\n"
+      "        (relink), or compiled again\n"
+      "    --keep  a file that names resources to keep too, as android:string/ok, one in\n"
+      "        each line, as needs prints them. Those of another package, lines that start\n"
+      "        with # or a space and what follows a space in a line are passed over. Each\n"
+      "        --keep adds one\n"
+      "    --files-from  the folder that has the images, fonts and raw files of the whole\n"
+      "        one, each at its path in the APK, as --files of compile copies them and a\n"
+      "        release has them in files/\n"
+      "    --files  the folder to copy those of them to that are still named\n",
       res::kEmulatedSdkVersion, res::kEmulatedMinorVersion);
   return 2;
 }
@@ -664,6 +683,7 @@ bool mayWrite(const res::Package& package, const Input& input, const std::vector
     }
   }
   if (!files) return true;
+  const bool isFromFile = isHrt(input.from);
   std::set<fs::path> folders = {*files / "res"};
   for (const res::FileRef& file : package.files) {
     const std::optional<fs::path> copy = copyOf(file, *files);
@@ -673,6 +693,9 @@ bool mayWrite(const res::Package& package, const Input& input, const std::vector
       if (isSame(*copy, output.path)) {
         return refuseOutput(output, "replace a file that --files copies");
       }
+    }
+    if (isFromFile && isSame(*copy, input.from)) {
+      return refuse(*copy, "a copy would replace the file it is made from: give --files another");
     }
     for (const Given& given : withFiles) {
       if (isSame(*copy, given.path)) {
@@ -710,11 +733,12 @@ fs::path sourceOf(const res::FileRef& file, const Input& input) {
   return own;  // gone since it was read, which the copy tells of
 }
 
-// Copies the files of `package`, which is of the folder of `input`, that a .hrt file has only the
-// paths of, each to its path in the APK under `to`. They are copied as they are in the folder,
-// which is not all that aapt2 does: it packs PNGs anew, and makes the border of a .9.png a chunk of
-// its own.
-bool copyFiles(const res::Package& package, const Input& input, const fs::path& to) {
+// Copies the files of `package` that a .hrt file has only the paths of, each from where `source`
+// says to its path in the APK under `to`. They are copied as they are there, which for those of a
+// res/ folder is not all that aapt2 does: it packs PNGs anew, and makes the border of a .9.png a
+// chunk of its own.
+bool copyFiles(const res::Package& package,
+               const std::function<fs::path(const res::FileRef&)>& source, const fs::path& to) {
   for (const res::FileRef& file : package.files) {
     const std::optional<fs::path> target = copyOf(file, to);
     if (!target) continue;
@@ -723,7 +747,7 @@ bool copyFiles(const res::Package& package, const Input& input, const fs::path& 
     std::error_code error;
     fs::create_directories(extended(target->parent_path(), res::detail::kLongestFolder), error);
     if (error) return failed("copy the file here", *target, error);
-    if (!copyFile(sourceOf(file, input), *target)) return false;
+    if (!copyFile(source(file), *target)) return false;
   }
   return true;
 }
@@ -827,7 +851,8 @@ int compile(const Input& input, const fs::path& to, const std::optional<fs::path
   std::vector<Output> outputs = {{to, "the .hrt file", "-o"}};
   for (const CodeFile& file : code) outputs.push_back(file.output);
   if (!mayWrite(package, input, outputs, files) || !makeCode(*table, r, code)) return 1;
-  if (files && !copyFiles(package, input, *files)) return 1;
+  const auto source = [&](const res::FileRef& file) { return sourceOf(file, input); };
+  if (files && !copyFiles(package, source, *files)) return 1;
   if (!writeFiles(code) || !writeFile(to, res::toHrt(package))) return 1;
   if (package.types.empty()) warn(input.from, "no resources; expected a res/ folder");
   if ((res::detail::headerOf(package).flags & res::detail::kLeftAndroidAlone) != 0) {
@@ -1104,6 +1129,103 @@ int needs(const fs::path& from) {
   return 0;
 }
 
+// Whether each file of `package` has a path in res/, as what is made of a res/ folder has: one that
+// leads out of it would be copied over anything.
+bool areFilesInRes(const res::Package& package) {
+  return std::all_of(package.files.begin(), package.files.end(), [](const res::FileRef& file) {
+    try {
+      const fs::path path = fs::u8path(file.path.view());
+      return !path.empty() && !path.has_root_path() && *path.begin() == "res" &&
+             std::find(path.begin(), path.end(), "..") == path.end();
+    } catch (const std::system_error&) {
+      return false;  // not Unicode text
+    }
+  });
+}
+
+// The ids of the resources of `package` of `table` that the file `from`, of --keep, names. nullopt,
+// with each line that names none said on stderr, if there is one, or the file cannot be read.
+std::optional<std::vector<res::ResId>> keptBy(const fs::path& from, const res::ResourceTable& table,
+                                              const res::Package& package) {
+  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> in(openFile(extended(from)), &std::fclose);
+  if (!in) {
+    failed("read the file", from, lastError());
+    return std::nullopt;
+  }
+  std::string text;
+  std::vector<char> bytes(size_t{1} << 16);
+  while (const size_t size = std::fread(bytes.data(), 1, bytes.size(), in.get())) {
+    text.append(bytes.data(), size);
+  }
+  if (std::ferror(in.get())) {
+    failed("read the file", from, lastError());
+    return std::nullopt;
+  }
+  const auto refuse = [&](int line, const std::string& why) {
+    std::cerr << "error: " << res::Diagnostic{from, line, why} << '\n';
+  };
+  // What > writes in Windows PowerShell.
+  if (text.substr(0, 2) == "\xff\xfe" || text.substr(0, 2) == "\xfe\xff") {
+    refuse(0, "the file is UTF-16: write it in UTF-8");
+    return std::nullopt;
+  }
+  bool isRight = true;
+  std::vector<res::ResId> ids =
+      rc::namedIn(text, table, package, [&](int line, const std::string& why) {
+        refuse(line, why);
+        isRight = false;
+      });
+  if (!isRight) return std::nullopt;
+  return ids;
+}
+
+// Writes the framework of the .hrt file `from` to `to` without what no app can name, and what
+// `keep` does not, and the files it has then from the folder `filesFrom` to `files`, if they are
+// given. The .hrt file goes last, as that of compile.
+int shrink(const fs::path& from, const fs::path& to, const std::vector<fs::path>& keep,
+           const std::optional<fs::path>& filesFrom, const std::optional<fs::path>& files) {
+  const auto refuse = [&](const std::string& why) {
+    std::cerr << "error: " << res::Diagnostic{from, 0, why} << '\n';
+    return 1;
+  };
+  std::error_code error;
+  if (fs::is_directory(extended(from, res::detail::kLongestFile), error)) {
+    std::cerr << "error: shrink takes a .hrt file, not a folder\n";
+    return 1;
+  }
+  res::ResourceTable table;
+  std::vector<res::Diagnostic> errors;
+  const bool loaded = table.addHrt(from, &errors);
+  for (const res::Diagnostic& e : errors) std::cerr << "error: " << e << '\n';
+  if (!loaded) return 1;
+  // An app names its own by ids and names that nothing here knows, from code as well.
+  if (!hasFramework(table)) return refuse("not the framework, which is all that shrink takes");
+  const res::Package& whole = table.packages().back();
+  if (const std::string why = rc::whyNotShrunk(whole); !why.empty()) return refuse(why);
+
+  Input input;
+  input.from = from;
+  std::vector<res::ResId> kept;
+  for (const fs::path& path : keep) {
+    const std::optional<std::vector<res::ResId>> ids = keptBy(path, table, whole);
+    if (!ids) return 1;
+    kept.insert(kept.end(), ids->begin(), ids->end());
+    input.with.push_back({path, "--keep"});
+  }
+  const std::shared_ptr<const res::Package> package = rc::shrunk(whole, kept);
+  if (!package) return refuse("it takes 2 GB or more");
+  if (files) {
+    if (!areFilesInRes(*package)) return refuse("it has a file that is not in res/");
+    input.with.push_back({*filesFrom / "res", "--files-from"});
+  }
+  if (!mayWrite(*package, input, {{to, "the .hrt file", "-o"}}, files)) return 1;
+  const auto source = [&](const res::FileRef& file) {
+    return extended(copyOf(file, *filesFrom).value(), res::detail::kLongestFile);
+  };
+  if (files && !copyFiles(*package, source, *files)) return 1;
+  return writeFile(to, res::toHrt(*package)) ? 0 : 1;
+}
+
 // Whether `arg` is written as an option is. Nothing else that an argument gives starts so: a path
 // that does can be given as ./-name.
 bool isOption(const fs::path& arg) { return !arg.empty() && arg.native()[0] == '-'; }
@@ -1122,6 +1244,27 @@ int run(const std::vector<fs::path>& args) {
   const auto hasValue = [&](size_t i) { return i + 1 < args.size() && !isOption(args[i + 1]); };
   if (args.size() >= 3 && isOption(args[2])) return usage();
   if (args.size() == 3 && args[1] == "needs") return needs(args[2]);
+  if (args.size() >= 3 && args[1] == "shrink") {
+    std::optional<fs::path> output;
+    std::optional<fs::path> from;
+    std::optional<fs::path> copies;
+    std::vector<fs::path> keep;
+    for (size_t i = 3; i < args.size(); i += 2) {
+      if (!hasValue(i) || args[i + 1].empty()) return usage();
+      std::optional<fs::path>* const path = args[i] == "-o"             ? &output
+                                            : args[i] == "--files-from" ? &from
+                                            : args[i] == "--files"      ? &copies
+                                                                        : nullptr;
+      if (path ? path->has_value() : args[i] != "--keep") return usage();
+      if (path) {
+        *path = args[i + 1];
+      } else {
+        keep.push_back(args[i + 1]);
+      }
+    }
+    if (!output || from.has_value() != copies.has_value()) return usage();
+    return shrink(args[2], *output, keep, from, copies);
+  }
   if (args.size() >= 3 && (args[1] == "compile" || args[1] == "constants" || args[1] == "dump" ||
                            args[1] == "xmltree")) {
     const bool compiles = args[1] == "compile";

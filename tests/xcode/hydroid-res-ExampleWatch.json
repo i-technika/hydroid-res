@@ -1,5 +1,6 @@
 {
   "package": "com.example.app.watch",
   "res": "ExampleWatch/res",
+  "framework": "public",
   "arguments": ["--min-sdk", "24", "--r-namespace", "watch"]
 }

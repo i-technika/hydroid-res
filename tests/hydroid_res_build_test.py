@@ -10,6 +10,12 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FAKE = """#!/bin/sh
+if [ "$1" = shrink ]; then
+  printf '%s\\n' "$@" > "$(dirname "$0")/shrunk"
+  [ -f "$(dirname "$0")/bad" ] && exit 1
+  echo small > "$4"
+  exit
+fi
 printf '%s\\n' "$@" > "$(dirname "$0")/given"
 [ -f "$2/bad.xml" ] && exit 1
 echo table > "$4"
@@ -74,8 +80,25 @@ class HydroidResBuild(unittest.TestCase):
         self.assertEqual(self.build("--with-framework"),
                          ["NOTICE", "app.hrt", "files/res/a.png", "framework.hrt"])
         self.assertEqual(self.given()[6:], [
-            "--framework", str(self.tools / "framework.hrt"), "--min-sdk", "24", "com.example"
+            "--framework", f"{self.out}/framework.hrt", "--min-sdk", "24", "com.example"
         ])
+        self.assertEqual((self.out / "framework.hrt").read_text(encoding="utf-8"), "framework.hrt")
+        self.assertFalse((self.tools / "shrunk").exists())
+
+    def test_gives_what_is_public_in_the_framework(self):
+        self.assertEqual(self.build("--with-public-framework"),
+                         ["NOTICE", "app.hrt", "files/res/a.png", "framework.hrt"])
+        self.assertEqual((self.tools / "shrunk").read_text(encoding="utf-8").splitlines(), [
+            "shrink", str(self.tools / "framework.hrt"), "-o", f"{self.out}/framework.hrt"
+        ])
+        self.assertEqual(self.given()[6:], [
+            "--framework", f"{self.out}/framework.hrt", "--min-sdk", "24", "com.example"
+        ])
+        self.assertEqual((self.out / "framework.hrt").read_text(encoding="utf-8"), "small\n")
+        (self.tools / "bad").touch()
+        made = self.run_tool(self.out, "--with-public-framework", self.res, "com.example")
+        self.assertEqual(made.returncode, 1)
+        self.assertNotIn("app.hrt", self.made())
 
     def test_leaves_nothing_of_the_build_before(self):
         self.build("--with-framework")

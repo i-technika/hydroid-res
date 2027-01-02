@@ -66,10 +66,21 @@ made() {
 expect() {
   [ "$2" = "$3" ] || fail "$1 has $2, not $3"
 }
+unzip -q "$files/hydroid-rc.artifactbundle.zip" -d "$work"
+# That <folder> has what is public in the framework, which its resources name, and not all of it.
+check_framework() {
+  local size
+  "$work/hydroid-rc.artifactbundle/bin/hydroid-rc" pick "$1/app.hrt" "" \
+    --framework "$1/framework.hrt" --resolve | grep -E 'string/ok .* "OK"$' ||
+    fail "The watch app does not have the OK of the framework"
+  size=$(wc -c <"$1/framework.hrt")
+  [ "$size" -lt 2500000 ] || fail "The framework of the watch app has $size bytes"
+}
 check() {
   expect "The app" "$(made "$1")" \
     "./NOTICE ./app.hrt ./files/res/drawable-xhdpi-v4/icon.png ./files/res/raw/note.txt ./framework.hrt "
-  expect "The watch app" "$(made "$1/Watch/ExampleWatch.app")" "./app.hrt "
+  expect "The watch app" "$(made "$1/Watch/ExampleWatch.app")" "./NOTICE ./app.hrt ./framework.hrt "
+  check_framework "$1/Watch/ExampleWatch.app/hydroid-res"
   expect "The package" "$(made "$1/Kit_Kit.bundle")" "./app.hrt "
 }
 check "$work/derived-test/$app"
