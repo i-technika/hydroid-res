@@ -49,13 +49,21 @@ foreach(program fetched fetched-main)
   target_link_options(${program} PRIVATE -sALLOW_MEMORY_GROWTH -sMODULARIZE
     -sEXPORT_NAME=createApp -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString)
 endforeach()
+# With the whole framework: fetched_test.js looks whether the memory has room for two of it, which
+# the smaller one always leaves, as a program starts with 16 MB.
+add_custom_command(OUTPUT app-of-whole.hrt
+  COMMAND ${HYDROID_RC} compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app-of-whole.hrt
+    --framework ${FRAMEWORK_HRT} com.example
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt ${HYDROID_RC} ${FRAMEWORK_HRT}
+  VERBATIM)
+add_custom_target(app-of-whole-hrt ALL DEPENDS app-of-whole.hrt)
 
 enable_testing()
 # In the folder of app.data, where Node looks for it.
 add_test(NAME app COMMAND app)
 add_test(NAME fetched COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR}
   ${CMAKE_CURRENT_SOURCE_DIR}/fetched_test.js $<TARGET_FILE:fetched>
-  ${CMAKE_CURRENT_BINARY_DIR}/framework.hrt ${CMAKE_CURRENT_BINARY_DIR}/app.hrt)
+  ${FRAMEWORK_HRT} ${CMAKE_CURRENT_BINARY_DIR}/app-of-whole.hrt)
 add_test(NAME fetched-main COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR}
   ${CMAKE_CURRENT_SOURCE_DIR}/fetched_test.js $<TARGET_FILE:fetched-main>
-  ${CMAKE_CURRENT_BINARY_DIR}/framework.hrt ${CMAKE_CURRENT_BINARY_DIR}/app.hrt "main() ran")
+  ${FRAMEWORK_HRT} ${CMAKE_CURRENT_BINARY_DIR}/app-of-whole.hrt "main() ran")
