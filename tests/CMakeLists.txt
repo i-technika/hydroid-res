@@ -29,6 +29,7 @@ add_executable(hydroid-res-tests
   ResourceTableTest.cpp
   ResourcesTest.cpp
   SdkBaselineTest.cpp
+  ShrinkTest.cpp
   SmokeTest.cpp
   ThemeTest.cpp
   Utf8Test.cpp
@@ -36,9 +37,17 @@ add_executable(hydroid-res-tests
   ValueTest.cpp
   WhitespaceTest.cpp
   XmlTreeTest.cpp
-  # Of the tool, for ConstantsTest.cpp, with what it takes of the library (tools/hydroid-rc).
+  # Of the tool, for ConstantsTest.cpp and ShrinkTest.cpp, with what it takes of the library
+  # (tools/hydroid-rc).
   ${PROJECT_SOURCE_DIR}/src/core/Xid.cpp
-  ${PROJECT_SOURCE_DIR}/tools/hydroid-rc/Constants.cpp)
+  ${PROJECT_SOURCE_DIR}/tools/hydroid-rc/Constants.cpp
+  ${PROJECT_SOURCE_DIR}/tools/hydroid-rc/Shrink.cpp)
+get_target_property(hydroid_res_type hydroid-res TYPE)
+if(hydroid_res_type STREQUAL "SHARED_LIBRARY")
+  target_sources(hydroid-res-tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/core/MappedFile.cpp
+    ${PROJECT_SOURCE_DIR}/src/core/PackageImage.cpp)
+endif()
 # src/ for the internal headers some tests use, as core/FieldCount.h.
 target_include_directories(hydroid-res-tests PRIVATE
   ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/tools/hydroid-rc)
@@ -339,6 +348,12 @@ if(TARGET hydroid-rc)
       "-DLATER=${CMAKE_CURRENT_SOURCE_DIR}/needs/later.hrt"
       "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-needs"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcNeeds.cmake)
+  # It makes the .hrt file of the framework smaller, and copies the files that then has (#489).
+  add_test(NAME HydroidRc.ShrinksTheFramework
+    COMMAND ${CMAKE_COMMAND}
+      "-DRC=$<TARGET_FILE:hydroid-rc>"
+      "-DDIR=${CMAKE_CURRENT_BINARY_DIR}/rc-shrink"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckRcShrink.cmake)
   # It writes nothing but what it is asked for, also when several run at once, and says what is
   # wrong with what it is asked for (#407 to #412, #423, #424).
   add_test(NAME HydroidRc.WritesOnlyItsOwnFiles

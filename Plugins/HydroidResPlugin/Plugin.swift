@@ -20,11 +20,17 @@ struct HydroidResPlugin: BuildToolPlugin {
     // What it runs is beside it. They change with the version of the package, if not in their path.
     let tools = tool.removingLastComponent()
     let parts = ["hydroid-res-build", "hydroid-rc", "framework.hrt"].map { tools.appending($0) }
+    let framework: [String]
+    switch settings.framework {
+    case .none: framework = []
+    case .all: framework = ["--with-framework"]
+    case .public: framework = ["--with-public-framework"]
+    }
     return .buildCommand(
       displayName: "Compile the resources of \(target)",
       executable: tool,
       arguments: [folder.string]
-        + (settings.framework ? ["--with-framework"] : [])
+        + framework
         + [settings.res.path, "--r-swift", constants.string]
         + settings.arguments + [settings.package],
       inputFiles: [Path(settings.file.path)] + parts + settings.sources.flatMap(files),

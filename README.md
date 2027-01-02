@@ -14,7 +14,7 @@ resolves values exactly as Android does, for UIKit, GTK4 and WinUI 3. Design and
 | `src/core/` | Shared core: parsers, ResourceTable, Config matching, Theme/Style |
 | `src/capi/` | C API implementation |
 | `framework/` | The resources of the Android framework, AOSP's `core/res/res`, which `ResourceTable::addFramework` loads as the package `android` ([The framework](#the-framework)) |
-| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either; `needs` lists what a `.hrt` file names of other packages ([A screen that an app downloads](#a-screen-that-an-app-downloads)) |
+| `tools/hydroid-rc/` | `hydroid-rc compile <res-folder> -o <file.hrt>` makes a `res/` folder a `.hrt` file, which loads at once ([Compiled tables](#compiled-tables)); `constants` writes what code names its resources by, as Android's `R` ([Resource constants](#resource-constants)); `dump`, `pick` and `xmltree` print either; `needs` lists what a `.hrt` file names of other packages ([A screen that an app downloads](#a-screen-that-an-app-downloads)); `shrink` makes the framework's smaller ([A smaller framework](#a-smaller-framework)) |
 | `tests/` | GoogleTest unit and golden tests; `consumer/`, `csharp/`, `swift/` and `xcode/`, projects that use a package; `consumer-web/`, one for the web ([In a web project](#in-a-web-project)); `constants/`, programs that use the constants of `hydroid-rc`; and `abi/` and `source/`, a C program of an earlier version, which must run with this one, and a C++ one, which must compile with it ([Compatibility](#compatibility)) |
 | `scripts/package/` | Makes the packages of a release, and tries them ([Making a release](#making-a-release)) |
 | `scripts/xcode/` | What compiles `res/` in a build of Xcode ([In Xcode](#in-xcode)) |
@@ -192,22 +192,28 @@ FetchContent_MakeAvailable(hydroid-res)
 set(HYDROID_RC "" CACHE FILEPATH "The hydroid-rc of this machine")
 set(FRAMEWORK_HRT "" CACHE FILEPATH "The framework.hrt of the same version")
 
+# What an app may name of the framework: 2 MB of its 22.
+add_custom_command(OUTPUT framework.hrt
+  COMMAND ${HYDROID_RC} shrink ${FRAMEWORK_HRT} -o framework.hrt
+  DEPENDS ${HYDROID_RC} ${FRAMEWORK_HRT}
+  VERBATIM)
 file(GLOB_RECURSE res CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/*)
 file(CONFIGURE OUTPUT res.txt CONTENT "${res}")
 add_custom_command(OUTPUT app.hrt
   COMMAND ${HYDROID_RC} compile ${CMAKE_CURRENT_SOURCE_DIR}/res -o app.hrt
-    --framework ${FRAMEWORK_HRT} com.example
-  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt ${HYDROID_RC} ${FRAMEWORK_HRT}
+    --framework framework.hrt com.example
+  DEPENDS ${res} ${CMAKE_CURRENT_BINARY_DIR}/res.txt ${HYDROID_RC}
+    ${CMAKE_CURRENT_BINARY_DIR}/framework.hrt
   VERBATIM)
 add_custom_target(app-hrt DEPENDS app.hrt)
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE hydroid::res)
 target_link_options(app PRIVATE -sALLOW_MEMORY_GROWTH
-  "SHELL:--preload-file \"${FRAMEWORK_HRT}@/framework.hrt\""
+  "SHELL:--preload-file \"${CMAKE_CURRENT_BINARY_DIR}/framework.hrt@/framework.hrt\""
   "SHELL:--preload-file \"${CMAKE_CURRENT_BINARY_DIR}/app.hrt@/app.hrt\"")
 set_target_properties(app PROPERTIES
-  LINK_DEPENDS "${FRAMEWORK_HRT};${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
+  LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/framework.hrt;${CMAKE_CURRENT_BINARY_DIR}/app.hrt")
 add_dependencies(app app-hrt)
 ```
 
@@ -217,8 +223,8 @@ emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release \
 cmake --build build
 ```
 
-This makes `app.js`, `app.wasm` and `app.data`, which has the two `.hrt` files. The app opens them
-by the paths after the `@`:
+This makes `app.js`, `app.wasm` and `app.data`, which has the two `.hrt` files, that of the framework
+[made smaller](#a-smaller-framework). The app opens them by the paths after the `@`:
 
 ```cpp
 hydroid::res::ResourceTable table;
@@ -322,8 +328,9 @@ A `res/` folder that names resources of the framework (`@android:`, `?android:`)
 the `framework.hrt` of `hydroid-res-<version>-framework.zip`, unpacked: give the command
 `--framework <folder>/framework.hrt`, and add that file to its `DEPENDS`. The app loads
 `framework.hrt` before `app.hrt` when it runs, so it ships it too, and `files/` where it opens the
-images, fonts or raw files of the framework. The `res/` folders of AppCompat and other libraries are
-each given with `--library` ([Android libraries](#android-libraries)).
+images, fonts or raw files of the framework. Both can be [made smaller](#a-smaller-framework) first.
+The `res/` folders of AppCompat and other libraries are each given with `--library`
+([Android libraries](#android-libraries)).
 
 `hydroid::res` is the library with its headers, C++ and C, and `hydroid::rc` the `hydroid-rc` tool,
 which `COMPONENTS rc` asks for. `find_package(hydroid-res 1.0)` takes any later 1.x too, and
@@ -532,7 +539,7 @@ resources. It has these, and any other is an error:
 | --- | --- |
 | `package` | The name of the package. It has to be there |
 | `res` | The `res/` folder, `res` without this |
-| `framework` | `true` compiles with the framework of this version of hydroid-res, which `@android:` and `?android:` need, and puts that into the app as well, so that the two are always of one version. That is 22 MB, and some 7 MB of a download. It is `false` without this |
+| `framework` | `true` compiles with the framework of this version of hydroid-res, which `@android:` and `?android:` need, and puts that into the app as well, so that the two are always of one version. That is 22 MB, and some 7 MB of a download. `"public"` does so with what is public in it, and what that leads to, 2 MB ([A smaller framework](#a-smaller-framework)). It is `false` without this |
 | `arguments` | More options of `hydroid-rc compile`, as `["--min-sdk", "24", "--r-namespace", "app"]`, and the `--library` of each of the [Android libraries](#android-libraries) of the app, but for those that the plugin gives: `-o`, `--files`, `--framework` and the files of constants |
 
 Each path in it, in `arguments` that after `-I` and `--library` too, is from the folder that
@@ -545,7 +552,7 @@ withExtension: nil)` finds, and in a package `Bundle.module`:
 | --- | --- |
 | `app.hrt` | The resources |
 | `files/` | The images, fonts and raw files of `res/`, in folders named as in an APK. The value of such a resource, as `res/raw/note.txt`, is its path in `files/` |
-| `framework.hrt`, `NOTICE` | The framework, with `"framework": true`. Load it before `app.hrt`. The images that the framework names are not there: take `files/` of `hydroid-res-<version>-framework.zip` where the app opens them |
+| `framework.hrt`, `NOTICE` | The framework, with `"framework": true` or `"public"`. Load it before `app.hrt`. The images that the framework names are not there: take `files/` of `hydroid-res-<version>-framework.zip` where the app opens them |
 
 - The target needs a Copy Bundle Resources phase, if an empty one, as every app of Xcode has.
   Without it the folder is left out, and nothing says so.
@@ -579,7 +586,8 @@ another way, or one that wants the files elsewhere:
    ```
 
    After the path of the folder to make, whose name is to be `hydroid-res`, come `--with-framework`
-   if the app is to have that, the `res/` folder, and what `hydroid-rc compile` takes.
+   if the app is to have that, or `--with-public-framework` for what is public in it alone, the
+   `res/` folder, and what `hydroid-rc compile` takes.
 3. Name that folder and `$(SRCROOT)/R.swift` among the output files of the phase. Turn off "Based on
    dependency analysis", as Xcode does not see a change in a folder within `res/` otherwise.
 4. In Build Settings set "User Script Sandboxing" (`ENABLE_USER_SCRIPT_SANDBOXING`) to No, as the
@@ -1135,6 +1143,45 @@ more, or copies them if it is given none.
   `--files` too. That file can be deleted.
 - **Every later 1.x reads it**, from the files of 1.2 on ([Compatibility](#compatibility)). A file
   that this version cannot read, or one that is damaged, is an error that says so.
+
+### A smaller framework
+
+`framework.hrt` is 22 MB, and most of that no app can name, as the texts of the system's own screens
+in each of its languages. `hydroid-rc shrink` writes another with what is `<public>` and what that
+leads to, as the private styles, colors and images that the public themes are made of. That is 2 MB:
+
+```sh
+hydroid-rc shrink framework.hrt -o small/framework.hrt
+hydroid-rc compile app/src/main/res -o app.hrt --framework small/framework.hrt com.example
+```
+
+The app has that one in place of the whole one. What is in it has the same ids, names and values, in
+every language and for every device.
+
+- **The app is compiled with the same one**, and so are its libraries, as a `.hrt` file loads with the
+  packages it was compiled with alone. A [screen](#a-screen-that-an-app-downloads) that was compiled
+  with the whole framework is linked again as it loads, if it names nothing that is left out.
+- **What an app names that is private**, as `@*android:string/done_label`, is then not found as the
+  app is compiled. `--keep <file>` keeps what a file names, and what that leads to: a name in each
+  line, `android:string/done_label`. What `hydroid-rc needs` prints of the app, compiled with the
+  whole framework, is such a file:
+
+  ```sh
+  hydroid-rc compile app/src/main/res -o app.hrt --framework framework.hrt com.example
+  hydroid-rc needs app.hrt > needs.txt
+  hydroid-rc shrink framework.hrt -o small/framework.hrt --keep needs.txt
+  hydroid-rc compile app/src/main/res -o app.hrt --framework small/framework.hrt com.example
+  ```
+
+  What the code of the app finds by its name alone goes into another one, as no `.hrt` file says
+  that. Names of other packages, empty lines and lines that start with `#` or a space are passed
+  over. The file is in UTF-8, which is not what `>` writes in Windows PowerShell.
+- **The images, fonts and raw files** of the framework, `files/` of
+  `hydroid-res-<version>-framework.zip`, are fewer too, for an app that opens them: 3 MB of 15.
+  `--files-from files --files small/files` copies those that are still named.
+- **Only the framework** is made smaller. What an app or a library has is named by its code too.
+- **In Xcode**, `"framework": "public"` in `hydroid-res.json` does this ([In Xcode](#in-xcode)). It
+  has no `--keep`: an app that names what is private takes `true`.
 
 ### A screen that an app downloads
 

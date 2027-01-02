@@ -12,7 +12,7 @@ struct Settings {
   static let ofPlugin = [
     "-o": "the .hrt file is hydroid-res/app.hrt in the app",
     "--files": "the files are in hydroid-res/files in the app",
-    "--framework": "\"framework\": true gives the framework of this package",
+    "--framework": "\"framework\" gives the framework of this package",
     "--r-swift": "the constants are compiled into the target",
     "--r-cpp": "the plugin makes those of Swift alone",
     "--r-csharp": "the plugin makes those of Swift alone",
@@ -20,10 +20,18 @@ struct Settings {
   /// Those that a path follows.
   static let withPath = ["-I", "--library"]
 
+  /// What an app has of the framework.
+  enum Framework {
+    case none
+    case all
+    /// What is public, and what that leads to.
+    case `public`
+  }
+
   let file: URL
   let package: String
   let res: URL
-  let framework: Bool
+  let framework: Framework
   /// Of hydroid-rc compile, with the paths in them absolute.
   let arguments: [String]
   /// The folders and files that the .hrt file is made from.
@@ -112,7 +120,7 @@ struct Settings {
 private struct Content: Decodable {
   let package: String
   let res: String
-  let framework: Bool
+  let framework: Settings.Framework
   let arguments: [String]
 
   struct Key: CodingKey {
@@ -138,7 +146,14 @@ private struct Content: Decodable {
     }
     package = try value("package", or: "")
     res = try value("res", or: "res")
-    framework = try value("framework", or: false)
+    if let name = try? values.decode(String.self, forKey: Key(stringValue: "framework")) {
+      guard name == "public" else {
+        throw Settings.Problem("\"framework\" is \"\(name)\", and not true, false or \"public\"")
+      }
+      framework = .public
+    } else {
+      framework = try value("framework", or: false) ? .all : .none
+    }
     arguments = try value("arguments", or: [])
   }
 }

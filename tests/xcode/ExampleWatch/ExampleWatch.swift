@@ -7,8 +7,10 @@ struct ExampleWatch: App {
     let folder = Bundle.main.url(forResource: "hydroid-res", withExtension: nil)!
     let table = hydroid_res_table_create()!
     defer { hydroid_res_table_destroy(table) }
-    guard hydroid_res_table_add_hrt(table, folder.appendingPathComponent("app.hrt").path) == 1 else {
-      fatalError(String(cString: hydroid_res_table_error(table)))
+    for name in ["framework.hrt", "app.hrt"] {
+      guard hydroid_res_table_add_hrt(table, folder.appendingPathComponent(name).path) == 1 else {
+        fatalError(String(cString: hydroid_res_table_error(table)))
+      }
     }
     let resources = hydroid_res_resources_create(table)!
     defer { hydroid_res_resources_destroy(resources) }

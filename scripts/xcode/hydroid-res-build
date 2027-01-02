@@ -1,11 +1,13 @@
 #!/bin/sh
 # Compiles a res/ folder into a folder hydroid-res, for an app to have among its resources:
 #
-#   hydroid-res-build <path>/hydroid-res [--with-framework] <res-folder> <of hydroid-rc compile>
+#   hydroid-res-build <path>/hydroid-res [--with-framework | --with-public-framework] <res-folder> \
+#     <of hydroid-rc compile>
 #
 #   app.hrt                the resources
 #   files/res/...          the images, fonts and raw files, where it has any
-#   framework.hrt, NOTICE  the framework it was compiled with, and AOSP's notice, --with-framework
+#   framework.hrt, NOTICE  the framework it was compiled with, and AOSP's notice: all of it, or with
+#                          --with-public-framework what is public in it, and what that leads to
 #
 # It is in hydroid-rc.artifactbundle.zip of a release, beside the hydroid-rc and the framework.hrt
 # it uses. HydroidResPlugin runs it, and a Run Script phase of Xcode can (README.md, "In Xcode").
@@ -20,14 +22,16 @@ fail() {
   exit 1
 }
 
-[ $# -ge 3 ] || fail "needs <path>/hydroid-res [--with-framework] <res-folder> and a package"
+[ $# -ge 3 ] || fail "needs <path>/hydroid-res [--with-framework | --with-public-framework]" \
+  "<res-folder> and a package"
 out=$1
 shift
 framework=
-if [ "$1" = --with-framework ]; then
-  framework=yes
-  shift
-fi
+case $1 in
+  --with-framework) framework=all ;;
+  --with-public-framework) framework=public ;;
+esac
+[ -z "$framework" ] || shift
 res=$1
 shift
 here=$(cd "$(dirname "$0")" && pwd)
@@ -61,7 +65,12 @@ mkdir -p "$out"
 rm -rf "$out/files"
 rm -f "$out/app.hrt" "$out/framework.hrt" "$out/NOTICE" "$out"/hydroid-rc-*.tmp
 if [ "$framework" ]; then
-  cp "$here/framework.hrt" "$here/NOTICE" "$out"
-  set -- --framework "$here/framework.hrt" "$@"
+  cp "$here/NOTICE" "$out"
+  if [ "$framework" = public ]; then
+    "$here/hydroid-rc" shrink "$here/framework.hrt" -o "$out/framework.hrt"
+  else
+    cp "$here/framework.hrt" "$out"
+  fi
+  set -- --framework "$out/framework.hrt" "$@"
 fi
 "$here/hydroid-rc" compile "$res" -o "$out/app.hrt" --files "$out/files" "$@"

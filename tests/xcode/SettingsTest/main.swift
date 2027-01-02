@@ -47,7 +47,7 @@ try write(#"{"package": "com.example"}"#)
 var settings = try Settings(of: "App", in: folder)
 check(settings.package == "com.example", "the package")
 check(settings.res.path == folder.path + "/res", "the res/ that there is without one named")
-check(!settings.framework, "no framework, unless asked for")
+check(settings.framework == .none, "no framework, unless asked for")
 check(settings.arguments.isEmpty && settings.sources == [settings.res], "nothing else")
 
 try write(
@@ -57,7 +57,7 @@ try write(
   """, to: "hydroid-res-App.json")
 settings = try Settings(of: "App", in: folder)
 check(settings.package == "com.example.app", "those of the target before those of all")
-check(settings.framework, "the framework")
+check(settings.framework == .all, "the framework")
 check(settings.res.path == folder.path + "/other res", "res")
 check(
   settings.arguments == [
@@ -68,6 +68,11 @@ check(
 check(try Settings(of: "Other", in: folder).package == "com.example", "another target")
 try FileManager.default.removeItem(at: folder.appendingPathComponent("hydroid-res-App.json"))
 
+try write(#"{"package": "com.example", "framework": "public"}"#)
+check(try Settings(of: "App", in: folder).framework == .public, "what is public in the framework")
+try write(#"{"package": "com.example", "framework": false}"#)
+check(try Settings(of: "App", in: folder).framework == .none, "no framework, where that is said")
+
 try refuses("{\"package\": \"com.example\",", "it is not JSON")
 try refuses("", "it is not JSON")
 try refuses("[]", "found an array")
@@ -76,7 +81,9 @@ try refuses(#"{"package": ""}"#, "no name of a package")
 try refuses(#"{"package": "--files"}"#, "no name of a package")
 try refuses(#"{"package": 1}"#, "\"package\": ")
 try refuses(#"{"package": null}"#, "\"package\": ")
-try refuses(#"{"package": "a.b", "framework": "yes"}"#, "\"framework\": ")
+try refuses(#"{"package": "a.b", "framework": "yes"}"#, "\"framework\" is \"yes\"")
+try refuses(#"{"package": "a.b", "framework": "Public"}"#, "\"framework\" is \"Public\"")
+try refuses(#"{"package": "a.b", "framework": 1}"#, "\"framework\": ")
 try refuses(#"{"package": "a.b", "arguments": "--min-sdk 24"}"#, "\"arguments\": ")
 try refuses(#"{"package": "a.b", "frameworks": true}"#, "there is no setting \"frameworks\"")
 try refuses(#"{"package": "a.b", "res": "none"}"#, "there is no \(folder.path)/none")
